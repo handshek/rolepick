@@ -124,6 +124,35 @@ describe("board extraction", () => {
     expect(ex.jobs[0]!.listing).toContain("Remote Worldwide");
   });
 
+  test("a job's listing text stops at its neighbours (no leaking another job's location)", async () => {
+    const { listingAround } = await import("../src/board.ts");
+    // moaijobs style: everything inside the link text
+    const u1 = "https://m.example.com/job/research-engineer-openai-1";
+    const u2 = "https://m.example.com/job/creative-ai-engineer-harvey-2";
+    const md = `- [1 day ago\\\\ \\\\ **Research Engineer**\\\\ \\\\ OpenAI\\\\ \\\\ $380K - $500KSan Francisco, CA · Remote](${u1})\n- [2 days ago\\\\ \\\\ **Creative AI Engineer**\\\\ \\\\ Harvey\\\\ \\\\ $168K - $253KNew York, NY](${u2})`;
+    const harvey = listingAround(md, u2, [u1, u2])!;
+    expect(harvey).toContain("Harvey");
+    expect(harvey).toContain("New York");
+    expect(harvey).not.toContain("Remote");
+    expect(harvey).not.toContain("OpenAI");
+
+    // WWR style: a company-profile link sits before each job link
+    const w1 = "https://w.example.com/remote-jobs/bybit-country-manager";
+    const w2 = "https://w.example.com/remote-jobs/acme-frontend";
+    const wmd = `- [View Company Profile](https://w.example.com/company/bybit)\n\n [**Country Manager**\\\\ \\\\ Bybit \\\\ \\\\ HQ: Germany\\\\ \\\\ Anywhere in the World](${w1})\n- [View Company Profile](https://w.example.com/company/acme)\n\n [**Frontend Engineer**\\\\ \\\\ Acme \\\\ \\\\ HQ: United States\\\\ \\\\ USA Only](${w2})`;
+    const acme = listingAround(wmd, w2, [w1, w2])!;
+    expect(acme).toContain("USA Only");
+    expect(acme).not.toContain("Anywhere in the World");
+
+    // Plain text (e.g. a Hacker News comment): a window, cut at the next job's link
+    const h1 = "https://acme.example.com/jobs";
+    const h2 = "https://beta.example.com/careers";
+    const hmd = `Acme | Frontend Engineer | REMOTE (US only) | ${h1}\n\nBeta | Product Engineer | Remote, worldwide | ${h2}`;
+    const a = listingAround(hmd, h1, [h1, h2])!;
+    expect(a).toContain("US only");
+    expect(a).not.toContain("worldwide");
+  });
+
   test("a board with many pages uses one map call instead of reading every page", async () => {
     const md = `- [FE](https://m.example.com/job/fe-acme-1)\n[2](https://m.example.com/page/2) [22](https://m.example.com/page/22)`;
     const web = new FakeWeb({ "https://m.example.com/": md }, {}, new Budget(10), { "m.example.com": ["https://m.example.com/job/fe-acme-1", "https://m.example.com/job/applied-ai-engineer-openai-77"] });

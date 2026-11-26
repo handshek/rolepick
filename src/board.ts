@@ -154,7 +154,7 @@ PAGE>>>`,
       pay: j.pay ?? undefined,
       posted: j.posted ?? undefined,
       url,
-      listing: listingAround(page.markdown, j.url),
+      listing: listingAround(page.markdown, j.url, raw.map((r) => r.url)),
       from: "page",
     });
   }
@@ -212,16 +212,66 @@ const sameSite = (a: string, b: string) => {
   }
 };
 
-/** Verbatim board text around the job's link: evidence the deep check can quote from. */
-export function listingAround(md: string, url: string): string | undefined {
-  let i = md.indexOf(url);
-  if (i < 0) {
+/**
+ * Verbatim board text for ONE job: evidence the deep check can quote from.
+ *
+ * Most boards put title, company, location and pay inside the job's link text, so that's used
+ * when it's there. Otherwise it's the text around the link, cut at the neighbouring jobs' links.
+ * (It used to be a fixed window of 600 chars before and 1,200 after, which on moaijobs pulled the
+ * next job's "Remote" badge and city into Harvey's evidence.)
+ */
+export function listingAround(md: string, url: string, otherUrls: string[] = []): string | undefined {
+  let at = md.indexOf(url);
+  let len = url.length;
+  if (at < 0) {
     try {
-      i = md.indexOf(new URL(url, "https://x.invalid").pathname);
+      const path = new URL(url, "https://x.invalid").pathname;
+      at = md.indexOf(path);
+      len = path.length;
     } catch {}
   }
-  if (i < 0) return undefined;
-  return md.slice(Math.max(0, i - 600), i + 1200);
+  if (at < 0) return undefined;
+
+  const start = linkStart(md, at);
+  if (start < at) {
+    const text = md.slice(start + 1, at - 2);
+    if (text.replace(/[\s\\*#_[\]]/g, "").length >= 15) return text;
+  }
+
+  let lo = Math.max(0, start - 600);
+  let hi = Math.min(md.length, at + len + 1200);
+  for (const o of new Set(otherUrls)) {
+    if (!o || o === url) continue;
+    for (let k = md.indexOf(o); k >= 0; k = md.indexOf(o, k + 1)) {
+      if (k >= start && k < at + len) continue; // inside this job's own link
+      // Cut at paragraph edges: a plain-text post can put its link at the end of its own text.
+      if (k < start) lo = Math.max(lo, paraEnd(md, k));
+      else hi = Math.min(hi, paraStart(md, linkStart(md, k)));
+    }
+  }
+  return md.slice(lo, Math.max(lo, hi));
+}
+
+const paraStart = (md: string, i: number) => {
+  const p = md.lastIndexOf("\n\n", i);
+  return p < 0 ? 0 : p + 2;
+};
+const paraEnd = (md: string, i: number) => {
+  const p = md.indexOf("\n\n", i);
+  return p < 0 ? md.length : p;
+};
+
+/** If the URL at `at` is a markdown link target `[text](url)`, the index of its "[", else `at`. */
+function linkStart(md: string, at: number): number {
+  if (md.slice(at - 2, at) !== "](") return at;
+  let depth = 0;
+  for (let i = at - 2; i >= 0 && i > at - 3000; i--) {
+    const ch = md[i];
+    if (md[i - 1] === "\\") continue; // escaped bracket
+    if (ch === "]") depth++;
+    else if (ch === "[" && --depth === 0) return i;
+  }
+  return at;
 }
 
 /** The first path segment shared by most job links, e.g. "job" for /job/<slug>. */
