@@ -1,0 +1,133 @@
+// End to end with planted pages: board → filter → deep check → verdict → quote check → rule checks.
+
+import { describe, expect, test } from "bun:test";
+import { rmSync } from "node:fs";
+import { screenBoard } from "../src/run.ts";
+import { extract } from "../src/board.ts";
+import { checkRun } from "../src/invariants.ts";
+import { Usage } from "../src/llm.ts";
+import { Seen } from "../src/seen.ts";
+import { Budget } from "../src/web.ts";
+import { FakeWeb, json, scriptedModel, toolCall } from "./fakes.ts";
+
+const profile = { about: "", roles: ["frontend engineer"], levels: ["mid-level"], notLevels: ["senior"], location: "Remote from India", pay: "show it" };
+const BOARD = "https://board.example.com/jobs";
+const A = "https://board.example.com/job/frontend-engineer-acme-1";
+const B = "https://board.example.com/job/frontend-engineer-beta-2";
+const C = "https://board.example.com/job/data-scientist-gamma-3";
+const boardMd = `# Jobs\n- [**Frontend Engineer** Acme Remote, Anywhere $120K](${A})\n- [**Frontend Engineer** Beta Remote](${B})\n- [**Data Scientist** Gamma NYC](${C})`;
+
+function world(opts: { quoteCheckSays: boolean }) {
+  const web = new FakeWeb({
+    [BOARD]: boardMd,
+    [A]: "Frontend Engineer at Acme. We are remote-first and hire anywhere in the world, including India. Applications are open. Salary $100K - $120K.",
+    [B]: "Frontend Engineer at Beta. Remote, but you must be authorized to work in the United States. Applications are open.",
+  });
+  const { model } = scriptedModel((system, all) => {
+    if (system.includes("You read job-board pages"))
+      return [
+        json({
+          jobs: [
+            { title: "Frontend Engineer", company: "Acme", location: "Remote, Anywhere", pay: "$120K", posted: null, url: A },
+            { title: "Frontend Engineer", company: "Beta", location: "Remote", pay: null, posted: null, url: B },
+            { title: "Data Scientist", company: "Gamma", location: "NYC", pay: null, posted: null, url: C },
+            { title: "Ghost Job", company: "Nowhere", location: null, pay: null, posted: null, url: "https://board.example.com/job/invented-9" },
+          ],
+          filterUrl: null,
+          nextPages: [],
+          lastPage: null,
+        }),
+      ];
+    if (system.includes("You shortlist jobs")) {
+      const picks = [...all.matchAll(/#(\d+) \| Frontend Engineer/g)].map((m) => ({ i: Number(m[1]), fit: "strong", why: "frontend" }));
+      return [json({ picks: [...picks, { i: 99, fit: "ok", why: "bad index" }], skipped: "data roles" })];
+    }
+    if (system.includes("You check evidence")) return [json({ answers: [{ n: 0, supports: opts.quoteCheckSays, why: "" }, { n: 1, supports: opts.quoteCheckSays, why: "" }] })];
+    // The agent: read the link, then finish with what that page says.
+    const url = all.includes(`link: ${A}`) ? A : B;
+    if (!all.includes("tool: ")) return [toolCall("read_page", { url })];
+    return url === A
+      ? [toolCall("finish", { summary: "ok", claims: [
+          { check: "remote_abroad", status: "meets", quote: "hire anywhere in the world, including India", note: "" },
+          { check: "live", status: "meets", quote: "Applications are open", note: "" },
+          { check: "pay", status: "meets", quote: "Salary $100K - $120K", note: "" },
+        ] })]
+      : [toolCall("finish", { summary: "US only", claims: [
+          { check: "remote_abroad", status: "conflicts", quote: "must be authorized to work in the United States", note: "" },
+          { check: "live", status: "meets", quote: "Applications are open", note: "" },
+        ] })];
+  });
+  return { web, model };
+}
+
+const opts = { maxJobs: 5, maxPages: 3, maxToolsPerJob: 4, maxStepsPerJob: 6, concurrency: 1 };
+const seenFile = "/tmp/job-screener-test-seen.json";
+
+describe("screenBoard", () => {
+  test("planted board: Acme → apply, Beta (US work authorization) → skip, no rule violations", async () => {
+    rmSync(seenFile, { force: true });
+    const { web, model } = world({ quoteCheckSays: true });
+    const r = await screenBoard(BOARD, { web, model, modelId: "x", profile, seen: new Seen(seenFile), trace: () => {} }, opts);
+    expect(r.error).toBeUndefined();
+    expect(r.jobsOnBoard).toBe(3); // the invented link was dropped
+    expect(r.results.map((x) => [x.job.company, x.bucket])).toEqual([["Acme", "apply"], ["Beta", "skip"]]);
+    expect(r.results[0]!.payUsd).toBe(120000);
+    expect(r.violations).toEqual([]);
+    expect(r.creditsSpent).toBe(3); // board + 2 job pages
+  });
+
+  test("quote check says no → apply is demoted to maybe", async () => {
+    const { web, model } = world({ quoteCheckSays: false });
+    const r = await screenBoard(BOARD, { web, model, modelId: "x", profile, seen: new Seen("/tmp/job-screener-none.json"), trace: () => {} }, opts);
+    const acme = r.results.find((x) => x.job.company === "Acme")!;
+    expect(acme.bucket).toBe("maybe");
+    expect(acme.reasons[0]).toContain("doesn't support");
+  });
+
+  test("seen jobs are skipped on the next run (0 extra credits for them)", async () => {
+    rmSync(seenFile, { force: true });
+    const seen = new Seen(seenFile);
+    const w1 = world({ quoteCheckSays: true });
+    await screenBoard(BOARD, { ...w1, modelId: "x", profile, seen, trace: () => {} }, opts);
+    const w2 = world({ quoteCheckSays: true });
+    const r2 = await screenBoard(BOARD, { ...w2, modelId: "x", profile, seen, trace: () => {} }, opts);
+    expect(r2.seenBefore.length).toBe(2);
+    expect(w2.web.calls).toEqual([`scrape ${BOARD}`]);
+  });
+
+  test("rule checks catch an apply without verified evidence", () => {
+    const bad = checkRun({
+      creditsSpent: 9,
+      creditCap: 5,
+      boardUrls: new Set([A]),
+      results: [{ job: { title: "t", company: "c", url: A, from: "page" }, fit: "ok", bucket: "apply", reasons: [], summary: "", pages: [], claims: [{ check: "live", status: "meets", quote: "made up words here", note: "", grounding: "grounded", modelStatus: "meets" }], stats: {} as any }],
+    });
+    expect(bad.some((v) => v.includes("spent 9"))).toBe(true);
+    expect(bad.some((v) => v.includes("without a quote found"))).toBe(true);
+    expect(bad.some((v) => v.includes("apply without a verified remote_abroad"))).toBe(true);
+  });
+});
+
+describe("board extraction", () => {
+  test("relative links resolve, invented links drop, listing text is kept verbatim", async () => {
+    const page = { url: "https://b.example.com/list", title: "", markdown: "- [Frontend Dev, Remote Worldwide](/job/fe-1)\n- [Other](/job/other-2)" };
+    const { model } = scriptedModel(() => [json({ jobs: [{ title: "Frontend Dev", company: "X", location: "Remote Worldwide", pay: null, posted: null, url: "/job/fe-1" }, { title: "Fake", company: "Y", location: null, pay: null, posted: null, url: "/job/fake-3" }], filterUrl: null, nextPages: [], lastPage: null })]);
+    const ex = await extract(page, { model, usage: new Usage("x"), profile, trace: () => {} });
+    expect(ex.jobs.map((j) => j.url)).toEqual(["https://b.example.com/job/fe-1"]);
+    expect(ex.jobs[0]!.listing).toContain("Remote Worldwide");
+  });
+
+  test("a board with many pages uses one map call instead of reading every page", async () => {
+    const md = `- [FE](https://m.example.com/job/fe-acme-1)\n[2](https://m.example.com/page/2) [22](https://m.example.com/page/22)`;
+    const web = new FakeWeb({ "https://m.example.com/": md }, {}, new Budget(10), { "m.example.com": ["https://m.example.com/job/fe-acme-1", "https://m.example.com/job/applied-ai-engineer-openai-77"] });
+    const { model } = scriptedModel((system) =>
+      system.includes("You read job-board pages")
+        ? [json({ jobs: [{ title: "FE", company: "Acme", location: null, pay: null, posted: null, url: "https://m.example.com/job/fe-acme-1" }], filterUrl: null, nextPages: ["https://m.example.com/page/2"], lastPage: 22 })]
+        : [json({ picks: [], skipped: "" })],
+    );
+    const r = await screenBoard("https://m.example.com/", { web, model, modelId: "x", profile, seen: new Seen("/tmp/job-screener-none2.json"), trace: () => {} }, opts);
+    expect(web.calls).toEqual(["scrape https://m.example.com/", "map m.example.com"]);
+    expect(r.jobsOnBoard).toBe(2);
+    expect(r.strategy.join(" ")).toContain("mapped the site");
+  });
+});
