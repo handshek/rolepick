@@ -109,6 +109,7 @@ export async function deepCheck(c: Candidate, d: AgentDeps): Promise<AgentOutput
     const mustFinish = step === d.maxSteps - 1 || paidLeft <= 0;
     if (mustFinish) messages.push({ role: "user", content: `[app] ${paidLeft <= 0 ? "No paid calls left." : "This is your last turn."} Call finish now with your best answer for every check.` });
 
+    tr({ kind: "thinking", step });
     const r = await generateText({ model: d.model, system: system(d.profile), messages, tools, toolChoice: "auto", maxOutputTokens: 8_000 });
     modelCalls++;
     d.usage.add(r.usage);
@@ -180,6 +181,7 @@ export async function deepCheck(c: Candidate, d: AgentDeps): Promise<AgentOutput
       if (toolCalls >= d.maxTools) return "[app] No paid calls left. Call finish.";
       seenCalls.add(key);
       toolCalls++;
+      tr({ kind: "tool_start", tool: "search", query: q });
       const hits = await d.web.search(q, meter);
       snippets.push(...hits);
       tr({ kind: "tool", tool: "search", query: q, results: hits.length });
@@ -196,6 +198,7 @@ export async function deepCheck(c: Candidate, d: AgentDeps): Promise<AgentOutput
         if (offset) return "[app] Read the page from the start first (no offset).";
         if (toolCalls >= d.maxTools) return "[app] No paid calls left. Call finish.";
         toolCalls++;
+        tr({ kind: "tool_start", tool: "read_page", url });
         page = await d.web.scrape(url, meter);
         pages.set(key, page);
         pages.set(urlKey(page.url), page);

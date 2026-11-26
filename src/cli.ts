@@ -4,12 +4,13 @@
 import { parseArgs } from "node:util";
 import { appendFileSync, mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import type { Profile } from "./types.ts";
+import type { Profile, TraceEvent } from "./types.ts";
 import { Budget, ContextWeb } from "./web.ts";
-import { DEFAULT_MODEL, makeModel } from "./llm.ts";
+import { DEFAULT_MODEL, makeModel, Usage } from "./llm.ts";
 import { Seen } from "./seen.ts";
 import { screenBoard } from "./run.ts";
 import { terminal, writeOutputs } from "./report.ts";
+import { LiveView } from "./ui.ts";
 
 const { values, positionals } = parseArgs({
   allowPositionals: true,
@@ -38,21 +39,27 @@ const dir = join("runs", new Date().toISOString().replace(/[:.]/g, "-"));
 mkdirSync(dir, { recursive: true });
 mkdirSync("data", { recursive: true });
 const t0 = Date.now();
-const trace = (e: object) => appendFileSync(join(dir, "trace.jsonl"), JSON.stringify({ t: Date.now() - t0, ...e }) + "\n");
+const budget = new Budget(Number(values["max-credits"]));
+const usage = new Usage(values.model!);
+const view = new LiveView({ board, model: values.model!, maxJobs: Number(values["max-jobs"]), budget, usage });
 
-const web = new ContextWeb(new Budget(Number(values["max-credits"])), {
-  onCall: (e) => {
-    trace({ kind: "web", ...e });
-    if (!e.cached) process.stderr.write(`  · ${e.kind} ${String(e.key).slice(0, 90)} (${e.credits} credit${e.credits === 1 ? "" : "s"})\n`);
-  },
+// One stream of events: saved to trace.jsonl and shown live.
+const emit = (e: Omit<TraceEvent, "t">) => {
+  if (e.kind !== "web_start") appendFileSync(join(dir, "trace.jsonl"), JSON.stringify({ t: Date.now() - t0, ...e }) + "\n");
+  view.on(e as { kind: string });
+};
+
+const web = new ContextWeb(budget, {
+  onStart: (e) => emit({ kind: "web_start", call: e.kind, key: e.key }),
+  onCall: (e) => emit({ ...e, kind: "web", call: e.kind }),
 });
 // --fresh: ignore (but still update) the seen-jobs memory.
 const seen = new Seen(values.fresh ? "data/seen.fresh-run.json" : "data/seen.json");
 
-console.error(`Screening ${board} with ${values.model}, up to ${values["max-jobs"]} deep checks, ${values["max-credits"]} credits max…`);
+view.start();
 const report = await screenBoard(
   board,
-  { web, model: makeModel(values.model), modelId: values.model!, profile, seen, trace },
+  { web, model: makeModel(values.model), modelId: values.model!, profile, seen, trace: emit, usage },
   {
     maxJobs: Number(values["max-jobs"]),
     maxPages: Number(values.pages),
@@ -61,8 +68,8 @@ const report = await screenBoard(
     concurrency: Number(values.concurrency),
   },
 );
+view.stop();
 seen.save();
 writeOutputs(dir, report);
-console.log(terminal(report));
-console.log(`  Context.dev balance: ${web.balance ?? "unknown"} · report: ${join(dir, "report.md")}`);
+process.stdout.write(terminal(report, { balance: web.balance, reportPath: join(dir, "report.md") }));
 process.exit(report.error || report.violations.length ? 1 : 0);

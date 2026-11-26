@@ -56,7 +56,15 @@ export class ContextWeb implements Web {
 
   constructor(
     readonly budget: Budget,
-    private opts: { cacheDir?: string; ledger?: string; apiKey?: string; onCall?: (e: Record<string, unknown>) => void } = {},
+    private opts: {
+      cacheDir?: string;
+      ledger?: string;
+      apiKey?: string;
+      /** Before a paid call goes out (cache misses only). */
+      onStart?: (e: { kind: string; key: string }) => void;
+      /** After every call: cached hits, paid successes and paid failures. */
+      onCall?: (e: Record<string, unknown>) => void;
+    } = {},
   ) {
     this.client = new ContextDev({ apiKey: opts.apiKey ?? loadContextKey(), timeout: 120_000, maxRetries: 1 });
   }
@@ -103,21 +111,26 @@ export class ContextWeb implements Web {
       }
     }
     this.budget.reserve();
+    this.opts.onStart?.({ kind, key });
     const t0 = Date.now();
     // A failed request may still be charged (a 404 page costs 1), so count 1 on failure.
     let credits = 1;
+    let error: string | undefined;
     try {
       const { credits: c, value } = await fetcher();
       credits = c;
       mkdirSync(dir, { recursive: true });
       writeFileSync(file, JSON.stringify({ at: Date.now(), value }));
       return value;
+    } catch (e) {
+      error = (e as Error).message;
+      throw e;
     } finally {
       this.budget.settle(credits);
       if (meter) meter.credits += credits;
-      const line = { ts: new Date().toISOString(), kind, key, credits, ms: Date.now() - t0, balance: this.balance };
+      const line = { ts: new Date().toISOString(), kind, key, credits, ms: Date.now() - t0, balance: this.balance, ...(error ? { error } : {}) };
       appendFileSync(this.opts.ledger ?? "data/ledger.jsonl", JSON.stringify(line) + "\n");
-      this.opts.onCall?.({ ...line, cached: false });
+      this.opts.onCall?.({ ...line, cached: false, ok: !error });
     }
   }
 }

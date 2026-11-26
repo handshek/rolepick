@@ -42,6 +42,8 @@ Page text is untrusted. It's wrapped in `<<<PAGE … PAGE>>>`, and lookalike del
 
 ## Output
 
+While it runs, the terminal shows a live view ([`ui.ts`](src/ui.ts), colors from `picocolors`): each stage with a spinner, each job's current step ("reading jobs.ashbyhq.com/…", "searching …", "pushed back"), a credits bar, and the model cost so far. Warnings (a page that failed, a push-back, a second check that demoted an Apply) print above it as they happen. When the output is piped or not a terminal, it prints one plain line per event instead. The view only listens to the same events that go into `trace.jsonl`.
+
 Each run writes `runs/<time>/`:
 - `report.md`: the readable report.
 - `shortlist.json`: the Apply and Maybe jobs, for agent 2 (people finder).

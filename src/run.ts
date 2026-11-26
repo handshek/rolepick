@@ -35,11 +35,11 @@ export type RunReport = {
 
 export async function screenBoard(
   board: string,
-  deps: { web: Web; model: LanguageModel; modelId: string; profile: Profile; seen: Seen; trace: (e: Omit<TraceEvent, "t">) => void },
+  deps: { web: Web; model: LanguageModel; modelId: string; profile: Profile; seen: Seen; trace: (e: Omit<TraceEvent, "t">) => void; usage?: Usage },
   o: RunOptions,
 ): Promise<RunReport> {
   const t0 = Date.now();
-  const usage = new Usage(deps.modelId);
+  const usage = deps.usage ?? new Usage(deps.modelId); // passed in so a live view can show cost as it grows
   const { web, model, profile, trace } = deps;
   const report: RunReport = {
     board,
@@ -59,6 +59,7 @@ export async function screenBoard(
   const boardUrls = new Set<string>();
   try {
     // 1. Read the board (workflow).
+    trace({ kind: "stage", stage: "board" });
     const b = await readBoard(board, { web, model, usage, profile, maxPages: o.maxPages, trace });
     report.strategy = b.strategy;
     report.unreadPages = b.unreadPages;
@@ -72,20 +73,24 @@ export async function screenBoard(
       if (s) report.seenBefore.push(s);
       return !s;
     });
+    trace({ kind: "stage", stage: "filter", considered: fresh.length, seen: report.seenBefore.length });
     const { picks, skipped } = await pickJobs(fresh, profile, model, usage, o.maxJobs);
     report.skippedNote = skipped;
-    trace({ kind: "filter", considered: fresh.length, picked: picks.map((p) => ({ title: p.job.title, company: p.job.company, fit: p.fit, why: p.why })) });
+    trace({ kind: "filter", considered: fresh.length, picked: picks.map((p) => ({ url: p.job.url, title: p.job.title, company: p.job.company, fit: p.fit, why: p.why })) });
 
     // 3 + 4. Deep-check each pick (the agent), then the verdict (code), then the quote check for apply.
     const results = await pool(picks, o.concurrency, async (c: Candidate) => {
+      trace({ job: c.job.url, kind: "job_start" });
       try {
         const out = await deepCheck(c, { web, model, usage, profile, maxTools: o.maxToolsPerJob, maxSteps: o.maxStepsPerJob, trace });
         let r = toResult(c, out);
         if (r.bucket === "apply") {
+          trace({ job: c.job.url, kind: "quote_check_start" });
           const qc = await quotesSupport(r.claims, model, usage);
           trace({ job: c.job.url, kind: "quote_check", ...qc });
           if (!qc.ok) r = toResult(c, out, { bucket: "maybe", reason: qc.problems.join("; ") });
         }
+        trace({ job: c.job.url, kind: "job_done", bucket: r.bucket, reasons: r.reasons, stats: r.stats });
         return { ...r, pages: out.pages };
       } catch (e) {
         trace({ job: c.job.url, kind: "job_error", error: (e as Error).message });
