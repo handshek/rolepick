@@ -171,3 +171,21 @@ describe("board extraction", () => {
     expect(r.strategy.join(" ")).toContain("mapped the site");
   });
 });
+
+describe("shortlist", () => {
+  test("code orders the model's picks by fit, then how promising the location is; duplicates drop", async () => {
+    const { pickJobs } = await import("../src/filter.ts");
+    const j = (title: string, company: string, location?: string) => ({ title, company, location, url: `https://b.example.com/${title}-${company}-${location}`.replace(/\s/g, "-"), from: "page" as const });
+    const jobs = [
+      j("Frontend Engineer", "OfficeCo", "San Francisco, CA"),
+      j("Frontend Engineer", "MaybeCo"),
+      j("Frontend Engineer", "RemoteCo", "Remote · New York"),
+      j("Frontend Engineer", "WorldCo", "Anywhere in the World"),
+      j("Frontend Engineer", "WorldCo", "Anywhere in the World"), // same opening, second link
+      j("Product Engineer", "WeakFit", "Anywhere in the World"),
+    ];
+    const { model } = scriptedModel(() => [json({ picks: [0, 1, 2, 3, 4, 5].map((i) => ({ i, fit: i === 5 ? "ok" : "strong", why: "" })), skipped: "" })]);
+    const { picks } = await pickJobs(jobs, profile, model, new Usage("x"), 4);
+    expect(picks.map((p) => p.job.company)).toEqual(["WorldCo", "RemoteCo", "MaybeCo", "OfficeCo"]);
+  });
+});
