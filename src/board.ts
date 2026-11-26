@@ -23,7 +23,7 @@ const Extracted = z.object({
     z.object({
       title: z.string(),
       company: z.string(),
-      location: z.string().nullable().describe("Location / remote text exactly as the board shows it"),
+      location: z.string().nullable().describe("ALL location / remote / region text the board shows for this job, verbatim, joined with ' · ' (e.g. 'HQ: United States · Anywhere in the World')"),
       pay: z.string().nullable(),
       posted: z.string().nullable().describe("e.g. '3 days ago' or a date, if shown"),
       url: z.string().describe("The job's own link, copied exactly from the page"),
