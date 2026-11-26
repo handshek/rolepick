@@ -9,6 +9,11 @@
 // Disagreements: an explicit sentence beats a generic tag. Boards like We Work Remotely put
 // "Anywhere in the World" on every listing, so the tag can't outvote "must live in the US".
 // Two explicit sentences that disagree are a real conflict -> maybe.
+// Two tags that disagree: the company's own page (its ATS chip, e.g. "Location Type: Hybrid")
+// beats the board's badge. Only when both come from the same kind of source is it a real "maybe".
+//
+// A bare "Remote" badge says nothing about who may take the job, so a remote tag only counts as
+// "meets" when it names a worldwide scope or India ("Anywhere in the World", "Remote - APAC").
 //
 // Inside each bucket: strong role fit first, then higher pay.
 
@@ -17,9 +22,22 @@ import type { AgentOutput } from "./agent.ts";
 
 const get = (cs: VerifiedClaim[], check: VerifiedClaim["check"]) => cs.filter((c) => c.check === check);
 
-export function decide(claims: VerifiedClaim[]): { bucket: Bucket; reasons: string[] } {
+/** Words that make a remote TAG mean "open to someone in India". */
+const ABROAD = /anywhere|world|global|international|india|asia|apac|any (country|location|timezone|time zone)|all countries|location[- ]independent|no location/i;
+export const tagSaysAbroad = (quote = "") => ABROAD.test(quote);
+
+const hostOf = (u?: string) => {
+  try {
+    return new URL(u ?? "").hostname.replace(/^www\./, "");
+  } catch {
+    return "";
+  }
+};
+
+export function decide(claims: VerifiedClaim[], boardHost = ""): { bucket: Bucket; reasons: string[] } {
   const reasons: string[] = [];
-  const remote = get(claims, "remote_abroad");
+  // A remote "meets" tag without a worldwide/India scope ("Remote", "San Francisco · Remote") proves nothing.
+  const remote = get(claims, "remote_abroad").filter((c) => !(c.status === "meets" && c.kind === "tag" && !tagSaysAbroad(c.quote)));
   const live = get(claims, "live");
   const fit = get(claims, "role_fit");
   const has = (cs: VerifiedClaim[], s: VerifiedClaim["status"]) => cs.some((c) => c.status === s);
@@ -36,6 +54,16 @@ export function decide(claims: VerifiedClaim[]): { bucket: Bucket; reasons: stri
     if (eM && !eC) {
       reasons.push(`${name}: the posting's own words overrule a board tag ("${cs.find((c) => c.status === "conflicts")?.quote}")`);
       return cs.filter((c) => c.status !== "conflicts");
+    }
+    if (!eM && !eC && boardHost) {
+      // Tag vs tag: the company's own page beats the board's badge.
+      const company = (s: VerifiedClaim["status"]) => cs.some((c) => c.status === s && hostOf(c.url) !== boardHost);
+      const [cC, cM] = [company("conflicts"), company("meets")];
+      if (cC !== cM) {
+        const lose = cC ? "meets" : "conflicts";
+        reasons.push(`${name}: the company's own page overrules the board's tag ("${cs.find((c) => c.status === lose)?.quote}")`);
+        return cs.filter((c) => c.status !== lose);
+      }
     }
     reasons.push(`${name}: sources disagree`);
     return [];
@@ -63,7 +91,7 @@ function decideResolved(remote: VerifiedClaim[], live: VerifiedClaim[], fit: Ver
 }
 
 export function toResult(c: Candidate, out: AgentOutput, override?: { bucket: Bucket; reason: string }): JobResult {
-  const { bucket, reasons } = decide(out.claims);
+  const { bucket, reasons } = decide(out.claims, hostOf(c.job.url));
   const payClaim = out.claims.find((x) => x.check === "pay" && x.status === "meets");
   return {
     job: c.job,

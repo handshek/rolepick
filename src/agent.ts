@@ -60,6 +60,7 @@ Rules:
 2. meets/conflicts need a quote copied word for word from a page you read (at least 3 words). The app checks every quote; a quote it can't find turns into unknown.
 3. The board's listing text is a source too. If two sources disagree (for example the board says "Anywhere in the World" but the posting says "must reside in the US"), report BOTH as separate claims for the same check: one "meets" quoting the first source and one "conflicts" quoting the second. Don't silently pick one; the app decides what a disagreement means.
    Label each claim's kind: "explicit" if the quote is a sentence stating a rule, "tag" if it's a label or badge.
+   Quote the rule itself: where the person may work from, who may apply, or that the job is on-site or hybrid. A perk ("in-office meals"), an office address or a company HQ is not a rule. A bare "Remote" badge doesn't say who may take the job, so on its own it is unknown for remote_abroad, not meets.
 4. Prefer the company's own posting over aggregators. Read long pages fully before saying a fact is missing.
 5. "unknown" is an honest answer when the posting doesn't say. Don't guess.
 6. Don't repeat a search or a page window you already have. Call finish when every check is answered or you're out of paid calls.

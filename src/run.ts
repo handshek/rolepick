@@ -9,7 +9,7 @@ import { readBoard } from "./board.ts";
 import { pickJobs } from "./filter.ts";
 import { deepCheck } from "./agent.ts";
 import { toResult, rank } from "./verdict.ts";
-import { quotesSupport } from "./quotecheck.ts";
+import { judge } from "./judge.ts";
 import { checkRun } from "./invariants.ts";
 import type { Seen, SeenEntry } from "./seen.ts";
 
@@ -78,18 +78,12 @@ export async function screenBoard(
     report.skippedNote = skipped;
     trace({ kind: "filter", considered: fresh.length, picked: picks.map((p) => ({ url: p.job.url, title: p.job.title, company: p.job.company, fit: p.fit, why: p.why })) });
 
-    // 3 + 4. Deep-check each pick (the agent), then the verdict (code), then the quote check for apply.
+    // 3 + 4. Deep-check each pick (the agent), then the verdict (code) and a second look at its quotes.
     const results = await pool(picks, o.concurrency, async (c: Candidate) => {
       trace({ job: c.job.url, kind: "job_start" });
       try {
         const out = await deepCheck(c, { web, model, usage, profile, maxTools: o.maxToolsPerJob, maxSteps: o.maxStepsPerJob, trace });
-        let r = toResult(c, out);
-        if (r.bucket === "apply") {
-          trace({ job: c.job.url, kind: "quote_check_start" });
-          const qc = await quotesSupport(r.claims, model, usage);
-          trace({ job: c.job.url, kind: "quote_check", ...qc });
-          if (!qc.ok) r = toResult(c, out, { bucket: "maybe", reason: qc.problems.join("; ") });
-        }
+        const r = await judge(c, out, model, usage, trace);
         trace({ job: c.job.url, kind: "job_done", bucket: r.bucket, reasons: r.reasons, stats: r.stats });
         return { ...r, pages: out.pages };
       } catch (e) {
