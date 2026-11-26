@@ -19,7 +19,8 @@ export function checkRun(r: RunFacts): string[] {
       for (const check of ["remote_abroad", "live"] as const) {
         if (!x.claims.some((c) => c.check === check && c.status === "meets")) bad.push(`${name}: apply without a verified ${check}`);
       }
-      if (x.claims.some((c) => (c.check === "remote_abroad" || c.check === "live") && c.status === "conflicts")) bad.push(`${name}: apply despite a verified conflict`);
+      if (!x.claims.some((c) => c.check === "remote_abroad" && c.status === "meets" && c.kind !== "tag")) bad.push(`${name}: apply on a board tag alone`);
+      if (x.claims.some((c) => (c.check === "remote_abroad" || c.check === "live") && c.status === "conflicts" && c.kind !== "tag")) bad.push(`${name}: apply despite an explicit verified conflict`);
     }
   }
   return bad;

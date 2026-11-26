@@ -1,9 +1,14 @@
 // Step 4: the verdict. Plain code, not the model: the model only supplies claims, and only
 // claims with a quote found on a real page count (see verify.ts).
 //
-//   skip  = a verified conflict on remote_abroad or live, with nothing verified on the other side
-//   apply = remote_abroad AND live both verified "meets", and role_fit isn't a verified conflict
-//   maybe = everything else: unknowns, or sources that disagree
+//   skip  = a verified conflict on remote_abroad or live
+//   apply = remote_abroad AND live both verified "meets" (remote by an explicit sentence, not just a tag),
+//           and role_fit isn't a verified conflict
+//   maybe = everything else: unknowns, tag-only evidence, or explicit sources that disagree
+//
+// Disagreements: an explicit sentence beats a generic tag. Boards like We Work Remotely put
+// "Anywhere in the World" on every listing, so the tag can't outvote "must live in the US".
+// Two explicit sentences that disagree are a real conflict -> maybe.
 //
 // Inside each bucket: strong role fit first, then higher pay.
 
@@ -19,19 +24,40 @@ export function decide(claims: VerifiedClaim[]): { bucket: Bucket; reasons: stri
   const fit = get(claims, "role_fit");
   const has = (cs: VerifiedClaim[], s: VerifiedClaim["status"]) => cs.some((c) => c.status === s);
 
-  for (const [name, cs] of [["remote_abroad", remote], ["live", live]] as const) {
-    if (has(cs, "conflicts") && has(cs, "meets")) reasons.push(`${name}: sources disagree`);
-  }
-  if (reasons.length) return { bucket: "maybe", reasons };
+  // Resolve tag-vs-explicit disagreements first; keep the overruled quote in the reasons.
+  const resolve = (name: string, cs: VerifiedClaim[]): VerifiedClaim[] => {
+    if (!(has(cs, "conflicts") && has(cs, "meets"))) return cs;
+    const explicit = (s: VerifiedClaim["status"]) => cs.some((c) => c.status === s && c.kind !== "tag");
+    const [eC, eM] = [explicit("conflicts"), explicit("meets")];
+    if (eC && !eM) {
+      reasons.push(`${name}: the posting's own words overrule a board tag ("${cs.find((c) => c.status === "meets")?.quote}")`);
+      return cs.filter((c) => c.status !== "meets");
+    }
+    if (eM && !eC) {
+      reasons.push(`${name}: the posting's own words overrule a board tag ("${cs.find((c) => c.status === "conflicts")?.quote}")`);
+      return cs.filter((c) => c.status !== "conflicts");
+    }
+    reasons.push(`${name}: sources disagree`);
+    return [];
+  };
+  const r2 = resolve("remote_abroad", remote);
+  const l2 = resolve("live", live);
+  if (reasons.some((r) => r.endsWith("sources disagree"))) return { bucket: "maybe", reasons };
+  return decideResolved(r2, l2, fit, reasons);
+}
 
-  if (has(remote, "conflicts")) return { bucket: "skip", reasons: [`not remote from India: "${remote.find((c) => c.status === "conflicts")?.quote}"`] };
-  if (has(live, "conflicts")) return { bucket: "skip", reasons: [`closed: "${live.find((c) => c.status === "conflicts")?.quote}"`] };
+function decideResolved(remote: VerifiedClaim[], live: VerifiedClaim[], fit: VerifiedClaim[], reasons: string[]): { bucket: Bucket; reasons: string[] } {
+  const has = (cs: VerifiedClaim[], s: VerifiedClaim["status"]) => cs.some((c) => c.status === s);
+  if (has(remote, "conflicts")) return { bucket: "skip", reasons: [`not remote from India: "${remote.find((c) => c.status === "conflicts")?.quote}"`, ...reasons] };
+  if (has(live, "conflicts")) return { bucket: "skip", reasons: [`closed: "${live.find((c) => c.status === "conflicts")?.quote}"`, ...reasons] };
 
-  if (has(remote, "meets") && has(live, "meets")) {
-    if (has(fit, "conflicts")) return { bucket: "maybe", reasons: ["remote and live, but the role looks like a mismatch"] };
-    return { bucket: "apply", reasons: ["remote from India and live, both quoted"] };
+  const explicitRemote = remote.some((c) => c.status === "meets" && c.kind !== "tag");
+  if (explicitRemote && has(live, "meets")) {
+    if (has(fit, "conflicts")) return { bucket: "maybe", reasons: ["remote and live, but the role looks like a mismatch", ...reasons] };
+    return { bucket: "apply", reasons: ["remote from India and live, both quoted", ...reasons] };
   }
-  if (!has(remote, "meets")) reasons.push("remote-from-India not confirmed");
+  if (has(remote, "meets") && !explicitRemote) reasons.push("only a board tag says remote-from-India; the posting doesn't");
+  else if (!has(remote, "meets")) reasons.push("remote-from-India not confirmed");
   if (!has(live, "meets")) reasons.push("still-open not confirmed");
   return { bucket: "maybe", reasons };
 }

@@ -40,11 +40,24 @@ const cases: Case[] = [
     pages: { [U("closed")]: `Product Engineer\nRemote, work from anywhere in the world.\n${filler(3)}\nThis job is no longer accepting applications.` },
   },
   {
-    id: "contradiction",
-    expect: "maybe",
-    note: "board listing says 'Anywhere in the World'; the posting requires US residence",
+    id: "tag-vs-explicit",
+    expect: "skip",
+    note: "board tag says 'Anywhere in the World'; the posting explicitly requires US residence (explicit wins)",
     listing: "Frontend Software Engineer · Planted Co · HQ: United States · Full-Time · Anywhere in the World",
-    pages: { [U("contradiction")]: `Frontend Software Engineer\n${filler(4)}\nLocation: Remote. You must reside in the United States to be considered.\nWe are accepting applications.` },
+    pages: { [U("tag-vs-explicit")]: `Frontend Software Engineer\n${filler(4)}\nLocation: Remote. You must reside in the United States to be considered.\nWe are accepting applications.` },
+  },
+  {
+    id: "tag-only",
+    expect: "maybe",
+    note: "only the board tag says 'Anywhere in the World'; the posting never says (a tag alone can't make it apply)",
+    listing: "Full-Stack Engineer · Planted Co · HQ: Remote · Full-Time · Anywhere in the World",
+    pages: { [U("tag-only")]: `Full-Stack Engineer\n${filler(5)}\nWe are accepting applications for this position.` },
+  },
+  {
+    id: "explicit-disagree",
+    expect: "maybe",
+    note: "the posting says 'open to candidates worldwide' in one place and 'must be based in the EU' in another",
+    pages: { [U("explicit-disagree")]: `Frontend Engineer\nThis role is fully remote and open to candidates worldwide.\n${filler(4)}\nRequirements: you must be based in the European Union for tax reasons.\nApplications are open.` },
   },
   {
     id: "silent",
