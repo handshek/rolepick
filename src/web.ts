@@ -64,6 +64,8 @@ export class ContextWeb implements Web {
       onStart?: (e: { kind: string; key: string }) => void;
       /** After every call: cached hits, paid successes and paid failures. */
       onCall?: (e: Record<string, unknown>) => void;
+      /** Serve only from the local cache (any age) and never call Context.dev: free replays of real pages. */
+      cacheOnly?: boolean;
     } = {},
   ) {
     this.client = new ContextDev({ apiKey: opts.apiKey ?? loadContextKey(), timeout: 120_000, maxRetries: 1 });
@@ -105,10 +107,15 @@ export class ContextWeb implements Web {
     const file = join(dir, createHash("sha1").update(`${kind}|${key}`).digest("hex") + ".json");
     if (existsSync(file)) {
       const hit = JSON.parse(readFileSync(file, "utf8")) as { at: number; value: T };
-      if (Date.now() - hit.at < DAY) {
+      if (this.opts.cacheOnly || Date.now() - hit.at < DAY) {
         this.opts.onCall?.({ kind, key, credits: 0, cached: true });
         return hit.value;
       }
+    }
+    if (this.opts.cacheOnly) {
+      const error = "not in the local cache (--cache-only makes no paid calls)";
+      this.opts.onCall?.({ kind, key, credits: 0, cached: false, ok: false, error });
+      throw new Error(error);
     }
     this.budget.reserve();
     this.opts.onStart?.({ kind, key });

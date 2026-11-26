@@ -5,44 +5,46 @@ import { join } from "node:path";
 import type { RunReport } from "./run.ts";
 import type { JobResult } from "./types.ts";
 import { createColors } from "picocolors";
-import { badge } from "./ui.ts";
+import { badge, shortReason } from "./ui.ts";
 
 const cut = (s: string, n: number) => (s.length > n ? s.slice(0, n - 1) + "…" : s);
-const CHECK_LABEL: Record<string, string> = { remote_abroad: "remote", live: "live", role_fit: "role", pay: "pay" };
+const CHECK_LABEL: Record<string, string> = { remote_abroad: "remote", live: "open" };
 
-/** The end-of-run summary. Colors switch off on their own when the output isn't a terminal. */
+/**
+ * The end-of-run summary: Apply and Maybe get their key quotes and link, Skip gets one line.
+ * Colors switch off on their own when the output isn't a terminal.
+ */
 export function terminal(r: RunReport, extra: { balance?: number; reportPath?: string } = {}): string {
   const c = createColors(!!process.stdout.isTTY && !("NO_COLOR" in process.env));
   const width = Math.max(60, (process.stdout.columns ?? 100) - 1);
   const n = (b: string) => r.results.filter((x) => x.bucket === b).length;
-  const lines = [
-    "",
-    ` ${c.bold("Results")}  ${c.green(`${n("apply")} apply`)} ${c.dim("·")} ${c.yellow(`${n("maybe")} maybe`)} ${c.dim("·")} ${c.dim(`${n("skip")} skip`)}   ${c.dim(`${r.jobsOnBoard} jobs on the board, ${r.seenBefore.length} seen before, ${r.results.length} checked`)}`,
-  ];
-  for (const x of r.results) {
-    const pay = x.job.pay ? c.dim(` · ${x.job.pay}`) : "";
-    lines.push("", ` ${badge(c, x.bucket)} ${c.bold(x.job.company ? `${x.job.company} · ${x.job.title}` : x.job.title)}${pay}`);
-    if (x.bucket === "skip") {
-      lines.push(`         ${c.dim(cut(x.reasons.join("; "), width - 10))}`);
-    } else {
-      lines.push(`         ${cut(x.reasons.join("; "), width - 10)}`);
-      for (const cl of x.claims) {
-        const mark = cl.status === "meets" ? c.green("✓") : cl.status === "conflicts" ? c.red("✗") : c.yellow("?");
-        const quote = cl.quote && cl.grounding === "grounded" ? `"${cl.quote.replace(/\s+/g, " ")}"` : c.dim(cl.note || "no quote found");
-        lines.push(`         ${mark} ${c.dim((CHECK_LABEL[cl.check] ?? cl.check).padEnd(7))}${cut(quote, width - 20)}`);
-      }
+  const name = (x: JobResult) => (x.job.company ? `${x.job.company} · ${x.job.title}` : x.job.title);
+  const lines = ["", ` ${c.bold("Results")}   ${c.green(`${n("apply")} apply`)}  ${c.yellow(`${n("maybe")} maybe`)}  ${c.dim(`${n("skip")} skip`)}`];
+
+  for (const x of r.results.filter((x) => x.bucket !== "skip")) {
+    lines.push("", ` ${badge(c, x.bucket)}${c.bold(name(x))}${x.job.pay ? c.dim(`   ${x.job.pay}`) : ""}`);
+    if (x.bucket === "maybe") lines.push(`        ${shortReason(x.reasons[0] ?? "")}`);
+    for (const cl of x.claims.filter((cl) => cl.check in CHECK_LABEL && cl.status !== "unknown")) {
+      const mark = cl.status === "meets" ? c.green("✓") : c.red("✗");
+      lines.push(`        ${mark} ${c.dim(CHECK_LABEL[cl.check]!.padEnd(7))}${cut(`"${(cl.quote ?? "").replace(/\s+/g, " ")}"`, width - 20)}`);
     }
-    lines.push(`         ${c.dim(c.underline(x.job.url))}`);
+    lines.push(`        ${c.dim(x.job.url)}`);
   }
+
+  const skips = r.results.filter((x) => x.bucket === "skip");
+  if (skips.length) {
+    lines.push("");
+    const w = Math.min(40, Math.max(...skips.map((x) => name(x).length)));
+    for (const x of skips) lines.push(` ${badge(c, "skip")}${cut(name(x), w).padEnd(w)}  ${c.dim(cut(shortReason(x.reasons[0] ?? ""), width - w - 12))}`);
+  }
+
   lines.push("");
-  if (r.violations.length) lines.push(` ${c.red("✖ Rule checks failed:")}`, ...r.violations.map((v) => `   ${c.red("-")} ${v}`));
-  else lines.push(` ${c.green("✔")} Rule checks passed ${c.dim("(no Apply without checked quotes, under the credit cap, every link was on the board)")}`);
-  if (r.error) lines.push(` ${c.red(`✖ Error: ${r.error}`)}`);
+  if (r.error) lines.push(` ${c.red(`✖ ${r.error}`)}`);
+  if (r.violations.length) lines.push(` ${c.red("✖ rule checks failed")}`, ...r.violations.map((v) => `   ${c.red("-")} ${v}`));
   const cost = r.usage.dollars !== undefined ? `$${r.usage.dollars.toFixed(3)}` : "?";
-  lines.push(
-    ` ${c.dim("Spent")}   ${r.creditsSpent} of ${r.creditCap} credits${extra.balance !== undefined ? c.dim(` (balance ${extra.balance.toLocaleString()})`) : ""} ${c.dim("·")} ${r.usage.calls} model calls, ${cost} ${c.dim("·")} ${(r.ms / 1000).toFixed(0)}s`,
-  );
-  if (extra.reportPath) lines.push(` ${c.dim("Report")}  ${extra.reportPath}`);
+  const balance = extra.balance !== undefined ? ` (${extra.balance.toLocaleString()} left)` : "";
+  lines.push(` ${r.violations.length ? "" : `${c.green("✔")} rule checks passed  `}${c.dim(`${r.creditsSpent}/${r.creditCap} credits${balance} · ${cost} · ${(r.ms / 1000).toFixed(0)}s`)}`);
+  if (extra.reportPath) lines.push(`   ${c.dim(`full report: ${extra.reportPath}`)}`);
   return lines.join("\n") + "\n";
 }
 
