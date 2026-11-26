@@ -4,3 +4,4 @@ runs/
 data/seen.json
 data/ledger.jsonl
 .env
+data/seen.fresh-run.json
