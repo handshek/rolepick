@@ -12,15 +12,17 @@ export class FakeWeb implements Web {
     readonly budget = new Budget(100),
     private maps: Record<string, string[]> = {},
   ) {}
-  async scrape(url: string): Promise<Page> {
+  async scrape(url: string, meter?: { credits: number }): Promise<Page> {
     this.budget.reserve();
+    if (meter) meter.credits++;
     this.calls.push(`scrape ${url}`);
     const md = this.pages[url];
     if (md === undefined) throw new Error(`404 ${url}`);
     return { url, title: `title of ${url}`, markdown: md };
   }
-  async search(q: string): Promise<SearchHit[]> {
+  async search(q: string, meter?: { credits: number }): Promise<SearchHit[]> {
     this.budget.reserve();
+    if (meter) meter.credits++;
     this.calls.push(`search ${q}`);
     return this.searches[q] ?? [];
   }

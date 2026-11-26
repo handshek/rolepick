@@ -16,6 +16,11 @@ describe("quote grounding", () => {
     expect(ground("remote", [page], []).grounding).toBe("too_short");
     expect(ground("US only", [page], []).grounding).toBe("too_short");
   });
+  test("pay quotes can be a bare number range", () => {
+    const pp = { url: "u", title: "", markdown: "Salary: $85,000–$100,000 per year" };
+    expect(ground("$85,000–$100,000", [pp], [], "pay").grounding).toBe("grounded");
+    expect(ground("$85,000–$100,000", [pp], [], "live").grounding).toBe("too_short");
+  });
   test("no partial-word matches", () => {
     expect(ground("e US citizens onl", [page], []).grounding).toBe("ungrounded");
   });
