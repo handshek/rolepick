@@ -46,15 +46,19 @@ function contains(hay: string, q: string): boolean {
   return new RegExp(`${pre}${esc}${post}`, "u").test(hay);
 }
 
-/** A quote must have at least 3 real words and 12 characters, or it can't prove much. */
-export function substantive(quote: string): boolean {
+/**
+ * A quote must have at least 3 real words and 12 characters, or it can't prove much.
+ * Pay is the exception: "$85,000–$100,000" is one "word" but very specific, so a number is enough.
+ */
+export function substantive(quote: string, check?: Claim["check"]): boolean {
   const q = norm(quote);
+  if (check === "pay") return q.length >= 4 && /\d/.test(q);
   return q.length >= 12 && q.split(" ").filter((w) => alnum.test(w)).length >= 3;
 }
 
-export function ground(quote: string | undefined, pages: Page[], snippets: SearchHit[]): { grounding: Grounding; url?: string } {
+export function ground(quote: string | undefined, pages: Page[], snippets: SearchHit[], check?: Claim["check"]): { grounding: Grounding; url?: string } {
   if (!quote?.trim()) return { grounding: "no_quote" };
-  if (!substantive(quote)) return { grounding: "too_short" };
+  if (!substantive(quote, check)) return { grounding: "too_short" };
   const q = norm(quote);
   for (const p of pages) if (contains(norm(p.markdown), q)) return { grounding: "grounded", url: p.url };
   for (const s of snippets) if (contains(norm(`${s.title} ${s.description}`), q)) return { grounding: "snippet_only", url: s.url };
@@ -67,7 +71,7 @@ export function ground(quote: string | undefined, pages: Page[], snippets: Searc
  */
 export function verifyClaims(claims: Claim[], pages: Page[], snippets: SearchHit[]): VerifiedClaim[] {
   return claims.map((c) => {
-    const { grounding, url } = ground(c.quote, pages, snippets);
+    const { grounding, url } = ground(c.quote, pages, snippets, c.check);
     const trusted = grounding === "grounded";
     return {
       ...c,

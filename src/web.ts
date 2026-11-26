@@ -14,9 +14,12 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import type { Page, SearchHit } from "./types.ts";
 
+/** Per-job credit counter. The run's Budget is shared by jobs running in parallel, so it can't tell them apart. */
+export type Meter = { credits: number };
+
 export interface Web {
-  scrape(url: string): Promise<Page>;
-  search(query: string): Promise<SearchHit[]>;
+  scrape(url: string, meter?: Meter): Promise<Page>;
+  search(query: string, meter?: Meter): Promise<SearchHit[]>;
   /** Job-looking URLs on a domain, from its sitemap. */
   map(domain: string, urlRegex?: string): Promise<string[]>;
   readonly budget: Budget;
@@ -58,8 +61,8 @@ export class ContextWeb implements Web {
     this.client = new ContextDev({ apiKey: opts.apiKey ?? loadContextKey(), timeout: 120_000, maxRetries: 1 });
   }
 
-  async scrape(url: string): Promise<Page> {
-    return this.cached("scrape", url, async () => {
+  async scrape(url: string, meter?: Meter): Promise<Page> {
+    return this.cached("scrape", url, meter, async () => {
       const r = await this.client.web.scrape({ url, formats: { markdown: true } });
       this.note(r.key_metadata);
       const md = r.markdown?.data;
@@ -68,8 +71,8 @@ export class ContextWeb implements Web {
     });
   }
 
-  async search(query: string): Promise<SearchHit[]> {
-    return this.cached("search", query, async () => {
+  async search(query: string, meter?: Meter): Promise<SearchHit[]> {
+    return this.cached("search", query, meter, async () => {
       const r = await this.client.web.search({ query, numResults: 10 });
       this.note(r.key_metadata);
       const hits = r.results.map((x) => ({ title: x.title, url: x.url, description: x.description ?? "" }));
@@ -78,7 +81,7 @@ export class ContextWeb implements Web {
   }
 
   async map(domain: string, urlRegex?: string): Promise<string[]> {
-    return this.cached("map", `${domain} ${urlRegex ?? ""}`, async () => {
+    return this.cached("map", `${domain} ${urlRegex ?? ""}`, undefined, async () => {
       const r = await this.client.web.mapUrls({ domain, maxLinks: 500, ...(urlRegex ? { urlRegex } : {}) });
       this.note(r.key_metadata);
       return { credits: r.key_metadata?.credits_consumed ?? 1, value: r.urls.map((u) => u.url) };
@@ -89,7 +92,7 @@ export class ContextWeb implements Web {
     if (typeof meta?.credits_remaining === "number") this.balance = meta.credits_remaining;
   }
 
-  private async cached<T>(kind: string, key: string, fetcher: () => Promise<{ credits: number; value: T }>): Promise<T> {
+  private async cached<T>(kind: string, key: string, meter: Meter | undefined, fetcher: () => Promise<{ credits: number; value: T }>): Promise<T> {
     const dir = this.opts.cacheDir ?? ".cache/web";
     const file = join(dir, createHash("sha1").update(`${kind}|${key}`).digest("hex") + ".json");
     if (existsSync(file)) {
@@ -111,6 +114,7 @@ export class ContextWeb implements Web {
       return value;
     } finally {
       this.budget.settle(credits);
+      if (meter) meter.credits += credits;
       const line = { ts: new Date().toISOString(), kind, key, credits, ms: Date.now() - t0, balance: this.balance };
       appendFileSync(this.opts.ledger ?? "data/ledger.jsonl", JSON.stringify(line) + "\n");
       this.opts.onCall?.({ ...line, cached: false });

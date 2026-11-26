@@ -13,7 +13,7 @@ export function checkRun(r: RunFacts): string[] {
     const name = `${x.job.title} @ ${x.job.company}`;
     if (!r.boardUrls.has(x.job.url)) bad.push(`${name}: job link was not on the board`);
     for (const c of x.claims) {
-      if (c.status !== "unknown" && ground(c.quote, x.pages, []).grounding !== "grounded") bad.push(`${name}: ${c.check} is ${c.status} without a quote found on a page`);
+      if (c.status !== "unknown" && ground(c.quote, x.pages, [], c.check).grounding !== "grounded") bad.push(`${name}: ${c.check} is ${c.status} without a quote found on a page`);
     }
     if (x.bucket === "apply") {
       for (const check of ["remote_abroad", "live"] as const) {

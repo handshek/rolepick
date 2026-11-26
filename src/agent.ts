@@ -86,7 +86,7 @@ export const defang = (t: string) => String(t ?? "").replace(/<<<PAGE|PAGE>>>/g,
 
 export async function deepCheck(c: Candidate, d: AgentDeps): Promise<AgentOutput> {
   const t0 = Date.now();
-  const credits0 = d.web.budget.spent;
+  const meter = { credits: 0 };
   const tr = (e: Omit<TraceEvent, "t" | "job">) => d.trace({ job: c.job.url, ...e });
 
   // Evidence store. The board listing counts as a page the agent "read" (verbatim board text, 0 credits).
@@ -177,7 +177,7 @@ export async function deepCheck(c: Candidate, d: AgentDeps): Promise<AgentOutput
       if (toolCalls >= d.maxTools) return "[app] No paid calls left. Call finish.";
       seenCalls.add(key);
       toolCalls++;
-      const hits = await d.web.search(q);
+      const hits = await d.web.search(q, meter);
       snippets.push(...hits);
       tr({ kind: "tool", tool: "search", query: q, results: hits.length });
       if (!hits.length) return "No results.";
@@ -193,7 +193,7 @@ export async function deepCheck(c: Candidate, d: AgentDeps): Promise<AgentOutput
         if (offset) return "[app] Read the page from the start first (no offset).";
         if (toolCalls >= d.maxTools) return "[app] No paid calls left. Call finish.";
         toolCalls++;
-        page = await d.web.scrape(url);
+        page = await d.web.scrape(url, meter);
         pages.set(key, page);
         pages.set(urlKey(page.url), page);
       } else if (seenCalls.has(`read|${key}|${offset}`)) {
@@ -217,7 +217,7 @@ export async function deepCheck(c: Candidate, d: AgentDeps): Promise<AgentOutput
     summary: final?.summary ?? "The agent ran out of steps before finishing; every check is unknown.",
     pages: uniquePages(evidence),
     snippets,
-    stats: { toolCalls, modelCalls, credits: d.web.budget.spent - credits0, ms: Date.now() - t0, finished: !!final, challenged },
+    stats: { toolCalls, modelCalls, credits: meter.credits, ms: Date.now() - t0, finished: !!final, challenged },
   };
   tr({ kind: "verified", claims: out.claims, stats: out.stats });
   return out;
