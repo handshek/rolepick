@@ -1,0 +1,126 @@
+// The only file that talks to Context.dev. Everything else depends on the small `Web`
+// interface, so tests can swap in a fake web with planted pages (see test/fakes.ts).
+//
+// Three jobs live here:
+//   1. Budget: refuse a call before it would go over the run's credit cap.
+//   2. Cache: the same URL or query within 24h is served from disk for 0 credits.
+//      Context.dev charges for its own cache hits, so this local cache is what saves credits.
+//   3. Ledger: one line per paid call in data/ledger.jsonl, so spend can be audited.
+
+import ContextDev from "context.dev";
+import { createHash } from "node:crypto";
+import { mkdirSync, readFileSync, writeFileSync, appendFileSync, existsSync } from "node:fs";
+import { homedir } from "node:os";
+import { join } from "node:path";
+import type { Page, SearchHit } from "./types.ts";
+
+export interface Web {
+  scrape(url: string): Promise<Page>;
+  search(query: string): Promise<SearchHit[]>;
+  /** Job-looking URLs on a domain, from its sitemap. */
+  map(domain: string, urlRegex?: string): Promise<string[]>;
+  readonly budget: Budget;
+}
+
+export class BudgetError extends Error {}
+
+export class Budget {
+  spent = 0;
+  constructor(readonly max: number) {}
+  get left() {
+    return this.max - this.spent;
+  }
+  /**
+   * Every Context.dev call we make costs 1 credit (scrape, map, or search with 10 results).
+   * Reserve it BEFORE the call, so jobs checked in parallel can't both spend the last credit.
+   */
+  reserve() {
+    if (this.spent + 1 > this.max) throw new BudgetError(`credit cap reached (${this.spent}/${this.max})`);
+    this.spent += 1;
+  }
+  /** After the call: correct the reservation to what Context.dev actually charged. */
+  settle(actual: number) {
+    this.spent += actual - 1;
+  }
+}
+
+const DAY = 24 * 60 * 60 * 1000;
+
+export class ContextWeb implements Web {
+  private client: ContextDev;
+  /** Remaining balance as last reported by Context.dev (free to read; comes with every response). */
+  balance?: number;
+
+  constructor(
+    readonly budget: Budget,
+    private opts: { cacheDir?: string; ledger?: string; apiKey?: string; onCall?: (e: Record<string, unknown>) => void } = {},
+  ) {
+    this.client = new ContextDev({ apiKey: opts.apiKey ?? loadContextKey(), timeout: 120_000, maxRetries: 1 });
+  }
+
+  async scrape(url: string): Promise<Page> {
+    return this.cached("scrape", url, async () => {
+      const r = await this.client.web.scrape({ url, formats: { markdown: true } });
+      this.note(r.key_metadata);
+      const md = r.markdown?.data;
+      if (!r.markdown?.success || typeof md !== "string") throw new Error(`could not read ${url}: ${r.markdown?.message ?? "no markdown"}`);
+      return { credits: r.key_metadata?.credits_consumed ?? 1, value: { url: r.url || url, title: r.metadata?.title ?? "", markdown: md } };
+    });
+  }
+
+  async search(query: string): Promise<SearchHit[]> {
+    return this.cached("search", query, async () => {
+      const r = await this.client.web.search({ query, numResults: 10 });
+      this.note(r.key_metadata);
+      const hits = r.results.map((x) => ({ title: x.title, url: x.url, description: x.description ?? "" }));
+      return { credits: r.key_metadata?.credits_consumed ?? (hits.length ? 1 : 0), value: hits };
+    });
+  }
+
+  async map(domain: string, urlRegex?: string): Promise<string[]> {
+    return this.cached("map", `${domain} ${urlRegex ?? ""}`, async () => {
+      const r = await this.client.web.mapUrls({ domain, maxLinks: 500, ...(urlRegex ? { urlRegex } : {}) });
+      this.note(r.key_metadata);
+      return { credits: r.key_metadata?.credits_consumed ?? 1, value: r.urls.map((u) => u.url) };
+    });
+  }
+
+  private note(meta?: { credits_remaining?: number }) {
+    if (typeof meta?.credits_remaining === "number") this.balance = meta.credits_remaining;
+  }
+
+  private async cached<T>(kind: string, key: string, fetcher: () => Promise<{ credits: number; value: T }>): Promise<T> {
+    const dir = this.opts.cacheDir ?? ".cache/web";
+    const file = join(dir, createHash("sha1").update(`${kind}|${key}`).digest("hex") + ".json");
+    if (existsSync(file)) {
+      const hit = JSON.parse(readFileSync(file, "utf8")) as { at: number; value: T };
+      if (Date.now() - hit.at < DAY) {
+        this.opts.onCall?.({ kind, key, credits: 0, cached: true });
+        return hit.value;
+      }
+    }
+    this.budget.reserve();
+    const t0 = Date.now();
+    // A failed request may still be charged (a 404 page costs 1), so count 1 on failure.
+    let credits = 1;
+    try {
+      const { credits: c, value } = await fetcher();
+      credits = c;
+      mkdirSync(dir, { recursive: true });
+      writeFileSync(file, JSON.stringify({ at: Date.now(), value }));
+      return value;
+    } finally {
+      this.budget.settle(credits);
+      const line = { ts: new Date().toISOString(), kind, key, credits, ms: Date.now() - t0, balance: this.balance };
+      appendFileSync(this.opts.ledger ?? "data/ledger.jsonl", JSON.stringify(line) + "\n");
+      this.opts.onCall?.({ ...line, cached: false });
+    }
+  }
+}
+
+export function loadContextKey(): string {
+  if (process.env.CONTEXT_DEV_API_KEY) return process.env.CONTEXT_DEV_API_KEY;
+  const file = join(homedir(), ".config/context-dev/account1.key");
+  if (existsSync(file)) return readFileSync(file, "utf8").trim();
+  throw new Error("Set CONTEXT_DEV_API_KEY (or put the key in ~/.config/context-dev/account1.key)");
+}
