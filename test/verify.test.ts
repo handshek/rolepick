@@ -86,11 +86,33 @@ describe("verdict", () => {
   test("tag vs tag: the company's own page beats the board's badge", () => {
     const board = { ...vc("remote_abroad", "meets"), kind: "tag" as const, quote: "Anywhere in the World", url: "https://weworkremotely.com/remote-jobs/acme-fe" };
     const ats = { ...vc("remote_abroad", "conflicts"), kind: "tag" as const, quote: "Location: United States", url: "https://jobs.ashbyhq.com/acme/1" };
-    const r = decide([board, ats, vc("live", "meets")], "weworkremotely.com");
+    const r = decide([board, ats, vc("live", "meets")], "Acme");
     expect(r.bucket).toBe("skip");
     expect(r.reasons.join(" ")).toContain("company's own page overrules");
-    // Without knowing the board, it stays a disagreement.
-    expect(decide([board, ats, vc("live", "meets")]).bucket).toBe("maybe");
+    // The company's own site counts too; a random aggregator doesn't.
+    const site = { ...ats, url: "https://careers.acme.io/jobs/1" };
+    expect(decide([board, site, vc("live", "meets")], "Acme Inc").bucket).toBe("skip");
+    const aggregator = { ...ats, url: "https://builtin.com/job/acme-frontend/1" };
+    expect(decide([board, aggregator, vc("live", "meets")], "Acme").bucket).toBe("maybe");
+  });
+  test("the skip's basis is only the conflicts that survived (an overruled tag isn't rechecked)", () => {
+    const remoteOk = vc("remote_abroad", "meets"); // explicit: "hire anywhere, India included"
+    const sfTag = { ...vc("remote_abroad", "conflicts"), kind: "tag" as const, quote: "San Francisco, CA" };
+    const closed = { ...vc("live", "conflicts"), quote: "no longer accepting applications" };
+    const r = decide([remoteOk, sfTag, closed]);
+    expect(r.bucket).toBe("skip");
+    expect(r.basis).toEqual([closed]);
+  });
+  test("location words are word-bounded: Indiana isn't India, Global HQ isn't global", async () => {
+    const { saysAbroad, locationScore } = await import("../src/location.ts");
+    expect(saysAbroad("Remote – Indiana")).toBe(false);
+    expect(saysAbroad("Global HQ: Austin")).toBe(false);
+    expect(saysAbroad("Remote (Global)")).toBe(true);
+    expect(saysAbroad("Anywhere in the World")).toBe(true);
+    expect(saysAbroad("Remote - India")).toBe(true);
+    expect(locationScore("Indianapolis, IN")).toBe(0);
+    expect(locationScore("Remote · New York")).toBe(2);
+    expect(locationScore(undefined)).toBe(1);
   });
   test("role mismatch never skips, only demotes", () => {
     expect(decide([vc("remote_abroad", "meets"), vc("live", "meets"), vc("role_fit", "conflicts")]).bucket).toBe("maybe");

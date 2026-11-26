@@ -155,6 +155,7 @@ PAGE>>>`,
       posted: j.posted ?? undefined,
       url,
       listing: listingAround(page.markdown, j.url, raw.map((r) => r.url)),
+      listingUrl: page.url,
       from: "page",
     });
   }
@@ -249,7 +250,14 @@ export function listingAround(md: string, url: string, otherUrls: string[] = [])
       else hi = Math.min(hi, paraStart(md, linkStart(md, k)));
     }
   }
-  return md.slice(lo, Math.max(lo, hi));
+  // Rows with no blank lines between them (a table, a tight list) can make the paragraph cuts
+  // swallow the job itself; then its own line is the best evidence there is.
+  if (lo > start || hi < at + len) {
+    const ls = md.lastIndexOf("\n", start) + 1;
+    const le = md.indexOf("\n", at + len);
+    return md.slice(ls, le < 0 ? md.length : le);
+  }
+  return md.slice(lo, hi);
 }
 
 const paraStart = (md: string, i: number) => {

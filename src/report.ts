@@ -5,9 +5,8 @@ import { join } from "node:path";
 import type { RunReport } from "./run.ts";
 import type { JobResult } from "./types.ts";
 import { createColors } from "picocolors";
-import { badge, shortReason } from "./ui.ts";
+import { badge, cut, jobName, shortReason } from "./format.ts";
 
-const cut = (s: string, n: number) => (s.length > n ? s.slice(0, n - 1) + "…" : s);
 const CHECK_LABEL: Record<string, string> = { remote_abroad: "remote", live: "open" };
 
 /**
@@ -18,7 +17,7 @@ export function terminal(r: RunReport, extra: { balance?: number; reportPath?: s
   const c = createColors(!!process.stdout.isTTY && !("NO_COLOR" in process.env));
   const width = Math.max(60, (process.stdout.columns ?? 100) - 1);
   const n = (b: string) => r.results.filter((x) => x.bucket === b).length;
-  const name = (x: JobResult) => (x.job.company ? `${x.job.company} · ${x.job.title}` : x.job.title);
+  const name = (x: JobResult) => jobName(x.job);
   const lines = ["", ` ${c.bold("Results")}   ${c.green(`${n("apply")} apply`)}  ${c.yellow(`${n("maybe")} maybe`)}  ${c.dim(`${n("skip")} skip`)}`];
 
   for (const x of r.results.filter((x) => x.bucket !== "skip")) {

@@ -9,7 +9,7 @@ export type Profile = {
   pay: string;
 };
 
-/** One job as it appears on a board. `listing` is verbatim board text around the job's link. */
+/** One job as it appears on a board. `listing` is verbatim board text for this job; `listingUrl` is the board page it came from. */
 export type Job = {
   title: string;
   company: string;
@@ -18,6 +18,7 @@ export type Job = {
   posted?: string;
   url: string;
   listing?: string;
+  listingUrl?: string;
   from: "page" | "map";
 };
 

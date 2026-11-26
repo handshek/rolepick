@@ -15,6 +15,7 @@ import { generateText, Output, type LanguageModel } from "ai";
 import { z } from "zod";
 import type { VerifiedClaim } from "./types.ts";
 import type { Usage } from "./llm.ts";
+import { defang } from "./agent.ts";
 
 const Verdicts = z.object({ answers: z.array(z.object({ n: z.number().int(), supports: z.boolean(), why: z.string() })) });
 
@@ -54,7 +55,8 @@ export async function quotesSupport(
     prompt: key
       .map((c, i) => {
         const ctx = context(c);
-        return `#${i}\nClaim: ${CLAIM_TEXT[side][c.check as "live" | "remote_abroad"]}\nQuote: "${c.quote}"${ctx ? `\nPage text around it: "…${ctx}…"` : ""}`;
+        // Quotes and page text are web text: defanged, and the page text wrapped like every other page.
+        return `#${i}\nClaim: ${CLAIM_TEXT[side][c.check as "live" | "remote_abroad"]}\nQuote: "${defang(c.quote ?? "")}"${ctx ? `\nPage text around it:\n<<<PAGE\n…${defang(ctx)}…\nPAGE>>>` : ""}`;
       })
       .join("\n\n"),
   });
