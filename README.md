@@ -9,8 +9,11 @@ bun install
 export ANTHROPIC_API_KEY=...            # Context.dev key: CONTEXT_DEV_API_KEY or ~/.config/context-dev/account1.key
 bun run screen https://weworkremotely.com/categories/remote-front-end-programming-jobs
 bun run screen <board> --max-jobs 5 --max-credits 20 --pages 3 --model claude-haiku-5-5
+bun run screen <board> --cache-only     # replay pages saved by earlier runs: 0 credits, model calls only
+bun run screen <board> --fresh          # recheck jobs checked in the last 14 days
 bun test                                # offline, no model, no credits
 bun run eval                            # real model on planted pages, 0 credits, a few cents
+bun run eval --runs 3                   # each case 3 times, to see flaky ones (also --only a,b and --verbose)
 ```
 
 Your needs live in [`profile.json`](profile.json): target roles and levels, the location rule, how to treat pay.
@@ -23,9 +26,9 @@ board link ─▶ 1. read the board ─▶ 2. cheap filter ─▶ 3. deep check 
 ```
 
 1. **Read the board** ([`board.ts`](src/board.ts)) is a fixed workflow, not an agent. It reads the page and uses one model call to pull out the job list. Then, cheapest first: it uses the board's own filtered view if there is one, makes one sitemap "map" call for boards with many pages, or reads up to 3 listing pages. Any job link the model "found" that isn't really on the page is dropped.
-2. **Cheap filter** ([`filter.ts`](src/filter.ts)): one model call reads every title and picks up to 10 that match your roles and levels. It skips obvious location misses like "Remote (US)". Jobs checked in the last 14 days are skipped ([`seen.ts`](src/seen.ts)).
+2. **Cheap filter** ([`filter.ts`](src/filter.ts)): one model call reads every title and lists the ones that match your roles and levels, with a fit label. It skips obvious location misses like "Remote (US)". Code then orders that list (strong fit first, then how promising the board's location text is: remote + worldwide/APAC/India, then remote with an unclear region, then not shown, then a bare city), drops the same opening listed twice, and keeps the top 10. Jobs checked in the last 14 days are skipped ([`seen.ts`](src/seen.ts)).
 3. **Deep check** ([`agent.ts`](src/agent.ts)) is **the agent**. The model chooses between `search`, `read_page` and `finish`, and the app runs the calls. The loop is written by hand; the AI SDK is used only to call the model and define tools.
-4. **Verdict** ([`verdict.ts`](src/verdict.ts)) is code, not the model.
+4. **Verdict** ([`verdict.ts`](src/verdict.ts)) is code, not the model. Then a **second look** ([`judge.ts`](src/judge.ts), [`quotecheck.ts`](src/quotecheck.ts)): one small model call reads the quotes the verdict rests on. It can only move a job *toward* Maybe, never to Apply or Skip.
 
 ### What the model decides vs. what the app decides
 
@@ -34,15 +37,17 @@ board link ─▶ 1. read the board ─▶ 2. cheap filter ─▶ 3. deep check 
 | what to search, which page to read, when to page further | whether the call is allowed: no repeats, paid-call limit, the run's credit cap |
 | what each page says about each check, and which words to quote | **whether the quote exists**: it must appear word for word on a page that was read ([`verify.ts`](src/verify.ts)), or the claim becomes *unknown* |
 | when it's done | **one push-back** if it tries to finish while "remote" or "live" is still unknown and budget remains |
-| | **the bucket**: Apply needs *remote from India* and *still open* both quoted. A quoted conflict means Skip. Sources that disagree mean Maybe |
-| | **a second check before Apply** ([`quotecheck.ts`](src/quotecheck.ts)): does the quote actually *support* the claim? |
+| | **the bucket**: Apply needs *remote from India* (an explicit sentence, not just a badge) and *still open*, both quoted. A quoted conflict means Skip. Sources that disagree mean Maybe |
+| | **who wins a disagreement**: an explicit sentence beats a badge; between badges, the company's own page (its ATS or its site) beats any other site. A bare "Remote" badge proves nothing about working from abroad ([`location.ts`](src/location.ts)) |
+| whether a quote supports its claim (the second look) | **when the second look runs and what it can do**: on Apply (the remote and open quotes, quote only) and on Skip (the conflicts it rests on, with the page text around them). A "no" moves the job to Maybe |
+| which titles fit your roles | **the shortlist order**: fit label, then the board's location text |
 | | **rule checks on every run** ([`invariants.ts`](src/invariants.ts)): no Apply without quotes, never over budget, every job link was on the board |
 
 Page text is untrusted. It's wrapped in `<<<PAGE … PAGE>>>`, and lookalike delimiters or fake `[app]` messages are removed before the model sees it.
 
 ## Output
 
-While it runs, the terminal shows a live view ([`ui.ts`](src/ui.ts), colors from `picocolors`): each stage with a spinner, each job's current step ("reading jobs.ashbyhq.com/…", "searching …", "pushed back"), a credits bar, and the model cost so far. Warnings (a page that failed, a push-back, a second check that demoted an Apply) print above it as they happen. When the output is piped or not a terminal, it prints one plain line per event instead. The view only listens to the same events that go into `trace.jsonl`.
+While it runs, the terminal shows a live view ([`ui.ts`](src/ui.ts), colors from `picocolors`): each stage with a spinner, each job's current step ("reading jobs.ashbyhq.com/…", "searching …", "pushed back"), a credits bar, and the model cost so far. Only real warnings (a page that failed, the credit cap, a second look that moved a job to Maybe) print above it. When the output is piped or not a terminal, it prints one plain line per event instead. The view only listens to the same events that go into `trace.jsonl`.
 
 Each run writes `runs/<time>/`:
 - `report.md`: the readable report.
@@ -50,7 +55,7 @@ Each run writes `runs/<time>/`:
 - `trace.jsonl`: every model call, tool call, push-back and credit spent.
 - `run.json`: everything.
 
-Every paid Context.dev call is also logged to `data/ledger.jsonl`.
+Every paid Context.dev call is also logged to `data/ledger.jsonl`. Pages are cached in `.cache/web` for 24 hours. `--cache-only` replays them at any age and never calls Context.dev, so the whole agent can rerun on real pages for free (a page that isn't cached fails like a dead link).
 
 ## Lessons carried over from the first version
 
@@ -58,7 +63,7 @@ That was a single-role checker, built Oct 28–29:
 - **The model is overconfident**, so the verdict comes from checked quotes, not from the model's opinion.
 - **It stopped too early**, so it now gets one push-back.
 - **It couldn't see the answer** below the visible part of a long page, so it now pages through long pages at no credit cost.
-- **A real quote isn't always relevant**, so Apply jobs get the second check.
+- **A real quote isn't always relevant**, so Apply and Skip get a second look at their quotes.
 
 ## Failures found and fixed
 
@@ -69,21 +74,29 @@ That was a single-role checker, built Oct 28–29:
 4. **It swapped the board you pasted.** You pasted the *front-end* category, and the "use the board's own filter" step jumped to *full-stack* (218 jobs). Fix: it only follows a filter link from a board's front page.
 5. **The second check didn't know today's date.** It rejected "Apply before Dec 18th, 2026" as proof the job is open, which demoted a real fit: Volga Partners, AI/ML Engineer (India), fully remote, ₹15–22 LPA. Fix: the agent and the checker are told today's date. Replaying the saved claims, it now passes.
 6. **Small ones:** per-job credit counts were wrong when jobs ran in parallel, and pay quotes like "$85,000–$100,000" were rejected as "too short".
+7. **One job's board text leaked into the next** (moaijobs live run). The board text saved as evidence was a fixed window around the link, so Harvey's evidence held the next job's "San Francisco, CA · Remote" badge. Fix: the job's own link text, or the text around it cut at its neighbours. On the cached moaijobs and WWR pages, every job's text now holds exactly one job.
+8. **A weak quote hid a job** (moaijobs). Tutor Intelligence was skipped on "Regular in-office meals and team social events". Fix: Skip quotes get a second look too, and the agent is told a perk or an HQ isn't a location rule. A bare "Remote" badge no longer counts as remote-from-India either.
+9. **Credits went to office jobs** (moaijobs: 500 jobs, 470 from the sitemap with titles only). Fix: code orders the shortlist by the location the board shows. Only partly fixed: title-only jobs can't be sorted, so on boards like this paste a filtered (remote) link if the board has one.
+10. **The agent loop crashed on a bad tool call** (planted eval, while checking the fixes above). When the model sent invalid arguments, the AI SDK answered the call and so did our loop, and the API rejects two answers to one call. Fix: one reply per call, with a test.
 
 ## Measured (2026-11-26, Haiku 5.5)
 
 | run | Context.dev credits | model cost | time | result |
 |---|---|---|---|---|
 | planted eval, 8 cases (after fixes) | 0 | ~$0.01 | ~11 s | 8/8, on several reruns |
+| planted eval, 11 cases × 3 runs (after failures 7–10) | 0 | $0.04 | 35 s | 33/33 |
 | WWR front-end, 1st run | 1 | $0.003 | 19 s | 0 picked (failure 2) |
 | WWR front-end, 2nd run | 8 | $0.023 | 44 s | 2 Maybe (failure 3) |
 | WWR, 3rd run (5 jobs) | 16 (hit the cap) | $0.065 | 145 s | 2 Skip, 3 Maybe (failures 4–5) |
+| moaijobs (5 jobs) | 14 | $0.021 | 74 s | 5 Skip, all office or hybrid (failures 7–9) |
+| WWR, cache-only replay (after 7–10) | 0 | $0.017 | 38 s | 2 Skip, each on a clear US-only sentence that passed the second look |
 
-Deep checks cost 2–4 credits and 7–8 model calls per job. Total live spend for this build: 25 credits by our ledger (Context.dev's balance moved 25,859 → 25,835, so 24) and about $0.15 of Haiku.
+Deep checks cost 2–4 credits and 7–8 model calls per job. Total live spend for this build: 39 credits by our ledger (balance 25,859 → 25,820) and well under $1 of Haiku. Everything after the moaijobs run was tested on cached pages for 0 credits.
 
 ## Limits
 
-- A grounded quote proves the text exists, not what it means. The Apply-only second check helps, but read the quotes.
+- A grounded quote proves the text exists, not what it means. The second look helps, but read the quotes.
+- The model isn't deterministic (Haiku ignores temperature), so the shortlist and some verdicts can differ between runs. `bun run eval --runs 3` measures this on the planted cases.
 - Boards that need a login or JavaScript may come back thin. LinkedIn's guest search defaults to US locations, so paste your own search URL.
 - The filter only sees titles (and location or pay, when the board shows them), so it can miss a good job with an odd title.
 - Pay ranking uses rough exchange rates and the top of each range. It's for sorting only.
