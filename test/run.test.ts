@@ -109,6 +109,13 @@ describe("screenBoard", () => {
 });
 
 describe("board extraction", () => {
+  test("the board's own filter is only followed from a front page", async () => {
+    const { isFrontPage } = await import("../src/board.ts");
+    expect(isFrontPage("https://www.moaijobs.com/")).toBe(true);
+    expect(isFrontPage("https://weworkremotely.com/categories/remote-front-end-programming-jobs")).toBe(false);
+    expect(isFrontPage("https://www.linkedin.com/jobs/search/?keywords=frontend")).toBe(false);
+  });
+
   test("relative links resolve, invented links drop, listing text is kept verbatim", async () => {
     const page = { url: "https://b.example.com/list", title: "", markdown: "- [Frontend Dev, Remote Worldwide](/job/fe-1)\n- [Other](/job/other-2)" };
     const { model } = scriptedModel(() => [json({ jobs: [{ title: "Frontend Dev", company: "X", location: "Remote Worldwide", pay: null, posted: null, url: "/job/fe-1" }, { title: "Fake", company: "Y", location: null, pay: null, posted: null, url: "/job/fake-3" }], filterUrl: null, nextPages: [], lastPage: null })]);

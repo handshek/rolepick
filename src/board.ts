@@ -54,8 +54,9 @@ export async function readBoard(boardUrl: string, d: BoardDeps): Promise<BoardRe
   let ex = await extract(page, d);
   strategy.push(`read ${boardUrl}: ${ex.jobs.length} jobs`);
 
-  // b) the board's own filter
-  if (ex.filterUrl && urlKey(ex.filterUrl) !== urlKey(boardUrl) && sameSite(ex.filterUrl, boardUrl)) {
+  // b) the board's own filter, but only when you pasted the board's front page. If you pasted a
+  //    category or a search, that IS your filter (first live run: it swapped "front-end" for "full-stack").
+  if (ex.filterUrl && isFrontPage(boardUrl) && urlKey(ex.filterUrl) !== urlKey(boardUrl) && sameSite(ex.filterUrl, boardUrl)) {
     try {
       const fPage = await d.web.scrape(ex.filterUrl);
       pagesRead++;
@@ -194,6 +195,12 @@ function linkOnPage(abs: string, raw: string, md: string): boolean {
   if (!abs) return false;
   const u = new URL(abs);
   return [raw, abs, u.pathname + u.search, u.origin + u.pathname].some((c) => c.length > 1 && md.includes(c));
+}
+
+/** "https://site.com/" or "https://site.com/jobs", with no query string. */
+export function isFrontPage(u: string): boolean {
+  const x = new URL(u);
+  return !x.search && x.pathname.split("/").filter(Boolean).length <= 1;
 }
 
 const sameSite = (a: string, b: string) => {
