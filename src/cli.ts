@@ -22,13 +22,14 @@ const { values, positionals } = parseArgs({
     "steps-per-job": { type: "string", default: "10" },
     concurrency: { type: "string", default: "3" },
     profile: { type: "string", default: "profile.json" },
+    fresh: { type: "boolean", default: false },
     help: { type: "boolean", short: "h" },
   },
 });
 
 const board = positionals[0];
 if (values.help || !board) {
-  console.log("Usage: bun run screen <job-board-url> [--max-jobs 10] [--max-credits 50] [--pages 3] [--model claude-haiku-5-5]");
+  console.log("Usage: bun run screen <job-board-url> [--max-jobs 10] [--max-credits 50] [--pages 3] [--model claude-haiku-5-5] [--fresh]");
   process.exit(board ? 0 : 1);
 }
 
@@ -45,7 +46,8 @@ const web = new ContextWeb(new Budget(Number(values["max-credits"])), {
     if (!e.cached) process.stderr.write(`  · ${e.kind} ${String(e.key).slice(0, 90)} (${e.credits} credit${e.credits === 1 ? "" : "s"})\n`);
   },
 });
-const seen = new Seen();
+// --fresh: ignore (but still update) the seen-jobs memory.
+const seen = new Seen(values.fresh ? "data/seen.fresh-run.json" : "data/seen.json");
 
 console.error(`Screening ${board} with ${values.model}, up to ${values["max-jobs"]} deep checks, ${values["max-credits"]} credits max…`);
 const report = await screenBoard(
