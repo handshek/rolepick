@@ -62,6 +62,23 @@ That was a single-role checker, built Oct 28–29:
 
 1. **It hid a disagreement** (planted eval, first run, 5/6). The board said "Anywhere in the World" and the posting said "You must reside in the United States". The agent quoted only the posting, so the job went to Skip without showing the conflict. The rule said "report the stricter one", which let the model quietly pick a side. Fix: the board text counts as a source, and the agent must report **both** claims (one meets, one conflicts) so the app can call it a disagreement (Maybe). Result: 6/6 on three reruns.
 
+2. **The filter dropped every real frontend job** (first live run, We Work Remotely front-end board, 0 of 23 picked). The board lists "HQ: Remote - United States" next to "Anywhere in the World", and the filter treated the HQ as a hard no. Fix: mixed or unclear location text goes to the deep check, which exists to settle exactly that, and extraction keeps *all* location text.
+3. **A meaningless tag forced real no's into Maybe.** WWR tags every job "Anywhere in the World", even "Country Manager, Germany". With "any disagreement → Maybe", US-only jobs (Upstart, Cambridge Info Group) landed in Maybe. Fix: each quote is labelled *explicit* (a sentence stating a rule) or *tag* (a badge). An explicit sentence overrules a tag, and a tag alone can't make a job Apply. Two explicit sentences that disagree still go to Maybe.
+4. **It swapped the board you pasted.** You pasted the *front-end* category, and the "use the board's own filter" step jumped to *full-stack* (218 jobs). Fix: it only follows a filter link from a board's front page.
+5. **The second check didn't know today's date.** It rejected "Apply before Dec 18th, 2026" as proof the job is open, which demoted a real fit: Volga Partners, AI/ML Engineer (India), fully remote, ₹15–22 LPA. Fix: the agent and the checker are told today's date. Replaying the saved claims, it now passes.
+6. **Small ones:** per-job credit counts were wrong when jobs ran in parallel, and pay quotes like "$85,000–$100,000" were rejected as "too short".
+
+## Measured (2026-11-26, Haiku 5.5)
+
+| run | Context.dev credits | model cost | time | result |
+|---|---|---|---|---|
+| planted eval, 8 cases (after fixes) | 0 | ~$0.01 | ~11 s | 8/8, on several reruns |
+| WWR front-end, 1st run | 1 | $0.003 | 19 s | 0 picked (failure 2) |
+| WWR front-end, 2nd run | 8 | $0.023 | 44 s | 2 Maybe (failure 3) |
+| WWR, 3rd run (5 jobs) | 16 (hit the cap) | $0.065 | 145 s | 2 Skip, 3 Maybe (failures 4–5) |
+
+Deep checks cost 2–4 credits and 7–8 model calls per job. Total live spend for this build: 25 credits by our ledger (Context.dev's balance moved 25,859 → 25,835, so 24) and about $0.15 of Haiku.
+
 ## Limits
 
 - A grounded quote proves the text exists, not what it means. The Apply-only second check helps, but read the quotes.
