@@ -24,13 +24,14 @@ const { values, positionals } = parseArgs({
     concurrency: { type: "string", default: "3" },
     profile: { type: "string", default: "profile.json" },
     fresh: { type: "boolean", default: false },
+    "cache-only": { type: "boolean", default: false },
     help: { type: "boolean", short: "h" },
   },
 });
 
 const board = positionals[0];
 if (values.help || !board) {
-  console.log("Usage: bun run screen <job-board-url> [--max-jobs 10] [--max-credits 50] [--pages 3] [--model claude-haiku-5-5] [--fresh]");
+  console.log("Usage: bun run screen <job-board-url> [--max-jobs 10] [--max-credits 50] [--pages 3] [--model claude-haiku-5-5] [--fresh] [--cache-only]\n  --fresh       recheck jobs checked in the last 14 days\n  --cache-only  replay pages saved in .cache/web; makes no Context.dev calls (0 credits)");
   process.exit(board ? 0 : 1);
 }
 
@@ -41,7 +42,7 @@ mkdirSync("data", { recursive: true });
 const t0 = Date.now();
 const budget = new Budget(Number(values["max-credits"]));
 const usage = new Usage(values.model!);
-const view = new LiveView({ board, model: values.model!, maxJobs: Number(values["max-jobs"]), budget, usage });
+const view = new LiveView({ board, model: values.model!, maxJobs: Number(values["max-jobs"]), budget, usage, cacheOnly: values["cache-only"] });
 
 // One stream of events: saved to trace.jsonl and shown live.
 const emit = (e: Omit<TraceEvent, "t">) => {
@@ -52,9 +53,9 @@ const emit = (e: Omit<TraceEvent, "t">) => {
 const web = new ContextWeb(budget, {
   onStart: (e) => emit({ kind: "web_start", call: e.kind, key: e.key }),
   onCall: (e) => emit({ ...e, kind: "web", call: e.kind }),
+  cacheOnly: values["cache-only"],
 });
-// --fresh: ignore (but still update) the seen-jobs memory.
-const seen = new Seen(values.fresh ? "data/seen.fresh-run.json" : "data/seen.json");
+const seen = new Seen("data/seen.json", 14, { ignorePast: values.fresh, dryRun: values["cache-only"] });
 
 view.start();
 const report = await screenBoard(
