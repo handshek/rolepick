@@ -58,6 +58,10 @@ That was a single-role checker, built Oct 28–29:
 - **It couldn't see the answer** below the visible part of a long page, so it now pages through long pages at no credit cost.
 - **A real quote isn't always relevant**, so Apply jobs get the second check.
 
+## Failures found and fixed
+
+1. **It hid a disagreement** (planted eval, first run, 5/6). The board said "Anywhere in the World" and the posting said "You must reside in the United States". The agent quoted only the posting, so the job went to Skip without showing the conflict. The rule said "report the stricter one", which let the model quietly pick a side. Fix: the board text counts as a source, and the agent must report **both** claims (one meets, one conflicts) so the app can call it a disagreement (Maybe). Result: 6/6 on three reruns.
+
 ## Limits
 
 - A grounded quote proves the text exists, not what it means. The Apply-only second check helps, but read the quotes.
