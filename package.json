@@ -4,6 +4,7 @@
   "type": "module",
   "scripts": {
     "screen": "bun run src/cli.ts",
+    "eval": "bun run eval/planted.ts",
     "test": "bun test",
     "typecheck": "tsc --noEmit"
   },
