@@ -1,0 +1,63 @@
+// Shared shapes. Read this file first: every other file passes these around.
+
+export type Profile = {
+  about: string;
+  roles: string[];
+  levels: string[];
+  notLevels: string[];
+  location: string;
+  pay: string;
+};
+
+/** One job as it appears on a board. `listing` is verbatim board text around the job's link. */
+export type Job = {
+  title: string;
+  company: string;
+  location?: string;
+  pay?: string;
+  posted?: string;
+  url: string;
+  listing?: string;
+  from: "page" | "map";
+};
+
+export type Candidate = { job: Job; fit: "strong" | "ok"; why: string };
+
+/** The four things the deep check answers. */
+export const CHECKS = ["remote_abroad", "live", "role_fit", "pay"] as const;
+export type CheckId = (typeof CHECKS)[number];
+
+export type Claim = {
+  check: CheckId;
+  status: "meets" | "conflicts" | "unknown";
+  quote?: string;
+  url?: string;
+  note: string;
+};
+
+/**
+ * Did the quote really appear on a page the agent read?
+ * grounded: yes, verbatim. snippet_only: only in a search-result snippet (weaker).
+ * ungrounded: not found anywhere. too_short: under 3 words / 12 chars, can't prove much.
+ */
+export type Grounding = "grounded" | "snippet_only" | "ungrounded" | "too_short" | "no_quote";
+export type VerifiedClaim = Claim & { grounding: Grounding; modelStatus: Claim["status"] };
+
+export type Page = { url: string; title: string; markdown: string };
+export type SearchHit = { title: string; url: string; description: string };
+
+export type Bucket = "apply" | "maybe" | "skip";
+
+export type JobResult = {
+  job: Job;
+  fit: Candidate["fit"];
+  bucket: Bucket;
+  reasons: string[];
+  claims: VerifiedClaim[];
+  summary: string;
+  payUsd?: number;
+  stats: { toolCalls: number; modelCalls: number; credits: number; ms: number; finished: boolean; challenged: boolean };
+};
+
+/** One line of the run's trace.jsonl: everything the agent and the app did, in order. */
+export type TraceEvent = { t: number; job?: string; kind: string; [k: string]: unknown };
