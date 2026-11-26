@@ -1,0 +1,13 @@
+{
+  "about": "Product/frontend engineer who lives in Bengaluru, India and wants remote work they can do from India.",
+  "roles": [
+    "frontend / UI engineer (React, design systems, web UI)",
+    "product engineer or design engineer (owns features end to end, close to design)",
+    "full-stack engineer",
+    "AI / applied AI engineer (builds LLM apps and agents)"
+  ],
+  "levels": ["mid-level (plain 'Engineer', 'Engineer II')", "founding engineer"],
+  "notLevels": ["intern", "new grad", "senior", "staff", "principal", "lead", "manager", "director", "head of"],
+  "location": "Must be remote and open to someone living and working from India. Does NOT fit: on-site or hybrid only; remote limited to the US, Canada, EU, UK, the Americas or similar; requires US work authorization or a local address.",
+  "pay": "Report pay when stated. Higher is better. Never a dealbreaker."
+}

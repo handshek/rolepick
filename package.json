@@ -1,0 +1,20 @@
+{
+  "name": "job-screener",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "screen": "bun run src/cli.ts",
+    "test": "bun test",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@ai-sdk/anthropic": "4.0.103",
+    "ai": "7.0.171",
+    "context.dev": "3.29.0",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@types/bun": "^1.4.5",
+    "typescript": "5.9.3"
+  }
+}

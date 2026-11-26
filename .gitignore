@@ -1,0 +1,6 @@
+node_modules/
+.cache/
+runs/
+data/seen.json
+data/ledger.jsonl
+.env
