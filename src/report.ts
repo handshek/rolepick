@@ -14,7 +14,7 @@ const CHECK_LABEL: Record<string, string> = { remote_abroad: "remote", live: "op
  * The end-of-run summary: Apply and Maybe get their key quotes and link, Skip gets one line.
  * Colors switch off on their own when the output isn't a terminal.
  */
-export function terminal(r: RunReport, extra: { balance?: number; reportPath?: string } = {}): string {
+export function terminal(r: RunReport, extra: { balance?: number; reportPath?: string; cacheOnly?: boolean } = {}): string {
   const c = createColors(!!process.stdout.isTTY && !("NO_COLOR" in process.env));
   const width = Math.max(60, (process.stdout.columns ?? 100) - 1);
   const n = (b: string) => r.results.filter((x) => x.bucket === b).length;
@@ -43,7 +43,8 @@ export function terminal(r: RunReport, extra: { balance?: number; reportPath?: s
   if (r.violations.length) lines.push(` ${c.red("✖ rule checks failed")}`, ...r.violations.map((v) => `   ${c.red("-")} ${v}`));
   const cost = r.usage.dollars !== undefined ? `$${r.usage.dollars.toFixed(3)}` : "?";
   const balance = extra.balance !== undefined ? ` (${extra.balance.toLocaleString()} left)` : "";
-  lines.push(` ${r.violations.length ? "" : `${c.green("✔")} rule checks passed  `}${c.dim(`${r.creditsSpent}/${r.creditCap} credits${balance} · ${cost} · ${(r.ms / 1000).toFixed(0)}s`)}`);
+  const spend = extra.cacheOnly ? "cache only, 0 credits" : `${r.creditsSpent}/${r.creditCap} credits${balance}`;
+  lines.push(` ${r.violations.length ? "" : `${c.green("✔")} rule checks passed  `}${c.dim(`${spend} · ${cost} · ${(r.ms / 1000).toFixed(0)}s`)}`);
   if (extra.reportPath) lines.push(`   ${c.dim(`full report: ${extra.reportPath}`)}`);
   return lines.join("\n") + "\n";
 }

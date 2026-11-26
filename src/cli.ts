@@ -72,5 +72,5 @@ const report = await screenBoard(
 view.stop();
 seen.save();
 writeOutputs(dir, report);
-process.stdout.write(terminal(report, { balance: web.balance, reportPath: join(dir, "report.md") }));
+process.stdout.write(terminal(report, { balance: web.balance, reportPath: join(dir, "report.md"), cacheOnly: values["cache-only"] }));
 process.exit(report.error || report.violations.length ? 1 : 0);
