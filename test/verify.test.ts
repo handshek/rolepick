@@ -64,6 +64,18 @@ describe("verdict", () => {
     expect(r.bucket).toBe("maybe");
     expect(r.reasons[0]).toContain("disagree");
   });
+  test("an explicit sentence overrules a board tag, in both directions", () => {
+    const tag = (s: VerifiedClaim["status"]) => ({ ...vc("remote_abroad", s), kind: "tag" as const });
+    const r = decide([tag("meets"), vc("remote_abroad", "conflicts"), vc("live", "meets")]);
+    expect(r.bucket).toBe("skip");
+    expect(r.reasons.join(" ")).toContain("overrule a board tag");
+    expect(decide([vc("remote_abroad", "meets"), tag("conflicts"), vc("live", "meets")]).bucket).toBe("apply");
+  });
+  test("a board tag alone is not enough for apply", () => {
+    const r = decide([{ ...vc("remote_abroad", "meets"), kind: "tag" }, vc("live", "meets")]);
+    expect(r.bucket).toBe("maybe");
+    expect(r.reasons.join(" ")).toContain("only a board tag");
+  });
   test("role mismatch never skips, only demotes", () => {
     expect(decide([vc("remote_abroad", "meets"), vc("live", "meets"), vc("role_fit", "conflicts")]).bucket).toBe("maybe");
   });

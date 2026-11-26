@@ -32,6 +32,8 @@ export type Claim = {
   status: "meets" | "conflicts" | "unknown";
   quote?: string;
   url?: string;
+  /** explicit = a sentence stating a rule ("You must reside in the US"); tag = a label or badge ("Anywhere in the World"). */
+  kind?: "explicit" | "tag";
   note: string;
 };
 
