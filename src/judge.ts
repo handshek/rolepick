@@ -5,7 +5,7 @@ import type { LanguageModel } from "ai";
 import type { Candidate, JobResult, TraceEvent } from "./types.ts";
 import type { AgentOutput } from "./agent.ts";
 import type { Usage } from "./llm.ts";
-import { toResult } from "./verdict.ts";
+import { decide, toResult } from "./verdict.ts";
 import { quotesSupport } from "./quotecheck.ts";
 import { contextAround } from "./verify.ts";
 
@@ -20,9 +20,8 @@ export async function judge(c: Candidate, out: AgentOutput, model: LanguageModel
   }
 
   if (r.bucket === "skip") {
-    // The skip rests on remote conflicts if there are any, else on "closed".
-    const check = r.claims.some((x) => x.check === "remote_abroad" && x.status === "conflicts") ? "remote_abroad" : "live";
-    const basis = r.claims.filter((x) => x.check === check);
+    // Only the conflicts the skip actually rests on, not ones the rules already overruled.
+    const { basis } = decide(out.claims, c.job.company);
     trace({ job: c.job.url, kind: "quote_check_start" });
     const qc = await quotesSupport(basis, model, usage, "conflicts", (x) => contextAround(x.quote, out.pages));
     trace({ job: c.job.url, kind: "quote_check", side: "conflicts", ok: qc.supported.some(Boolean), problems: qc.problems, supported: qc.supported });

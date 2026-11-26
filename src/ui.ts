@@ -10,11 +10,12 @@
 import { createColors } from "picocolors";
 import type { Budget } from "./web.ts";
 import type { Usage } from "./llm.ts";
+import type { Bucket } from "./types.ts";
+import { badge, cut, jobName, shortReason, type Colors } from "./format.ts";
 
 type Ev = { kind: string; job?: string; [k: string]: unknown };
 type Status = "pending" | "running" | "done" | "failed";
 type Stage = { label: string; status: Status; detail: string; t0?: number; t1?: number };
-type Bucket = "apply" | "maybe" | "skip";
 type JobView = { title: string; company: string; status: "waiting" | "running" | "done" | "failed"; activity: string; bucket?: Bucket; reason?: string };
 
 const SPIN = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"];
@@ -49,7 +50,7 @@ export class LiveView {
     process.once("exit", () => this.out.write("\x1b[?25h"));
     process.once("SIGINT", () => {
       this.stop();
-      this.out.write(c.yellow("\n Stopped. Nothing from this run was saved.\n"));
+      this.out.write(c.yellow("\n Stopped. No report was written; the trace so far is in runs/.\n"));
       process.exit(130);
     });
     this.timer = setInterval(() => this.draw(), 80);
@@ -238,32 +239,13 @@ export class LiveView {
 
 // ---- small helpers ----
 
-type C = ReturnType<typeof createColors>;
-
-/** Fixed width (7) so names line up. */
-export const badge = (c: C, b: Bucket) => (b === "apply" ? c.bold(c.green("APPLY  ")) : b === "maybe" ? c.bold(c.yellow("MAYBE  ")) : c.dim("skip   "));
-
-function bar(c: C, n: number, max: number, w = 10) {
+function bar(c: Colors, n: number, max: number, w = 10) {
   const f = Math.min(w, Math.round((n / Math.max(1, max)) * w));
   const col = n / max > 0.85 ? c.red : n / max > 0.6 ? c.yellow : c.green;
   return col("━".repeat(f)) + c.dim("━".repeat(w - f));
 }
 
-/** The verdict's first reason, shortened for one line: `not remote from India: "…"` → `not remote · "…"`. */
-export function shortReason(r: string) {
-  return r
-    .replace(/^not remote from India: /, "not remote · ")
-    .replace(/^closed: /, "closed · ")
-    .replace(/^remote_abroad: sources disagree$/, "sources disagree on remote")
-    .replace(/^live: sources disagree$/, "sources disagree on open/closed")
-    .replace(/^remote from India and live, both quoted$/, "remote and open, both quoted")
-    .replace(/^remote-from-India not confirmed$/, "remote not confirmed")
-    .replace(/^only a board tag says remote-from-India; the posting doesn't$/, "only the board's tag says remote")
-    .replace(/remote_abroad/g, "remote");
-}
-
-const name = (j: { title: string; company: string }) => (j.company ? `${j.company} · ${j.title}` : j.title);
-const cut = (s: string, n: number) => (s.length > n ? s.slice(0, n - 1) + "…" : s);
+const name = jobName;
 const secs = (ms: number) => `${(ms / 1000).toFixed(1)}s`;
 const clock = (ms: number) => `${Math.floor(ms / 60000)}:${String(Math.floor((ms / 1000) % 60)).padStart(2, "0")}`;
 const stamp = (t0: number) => `[${secs(Date.now() - t0).padStart(6)}]`;

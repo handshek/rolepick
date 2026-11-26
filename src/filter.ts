@@ -6,6 +6,7 @@ import { generateText, Output, type LanguageModel } from "ai";
 import { z } from "zod";
 import type { Job, Candidate, Profile } from "./types.ts";
 import type { Usage } from "./llm.ts";
+import { locationScore } from "./location.ts";
 
 const Picks = z.object({
   picks: z.array(
@@ -60,20 +61,8 @@ ${lines.join("\n")}`,
   // ignores temperature.) Sort is stable, so the model's order breaks ties.
   const picks = listed
     .map((c, i) => ({ c, i }))
-    .sort((a, b) => Number(b.c.fit === "strong") - Number(a.c.fit === "strong") || locationScore(b.c.job) - locationScore(a.c.job) || a.i - b.i)
+    .sort((a, b) => Number(b.c.fit === "strong") - Number(a.c.fit === "strong") || locationScore(b.c.job.location) - locationScore(a.c.job.location) || a.i - b.i)
     .slice(0, max)
     .map((x) => x.c);
   return { picks, skipped: out.skipped };
-}
-
-/**
- * How promising the board's location text is for "remote from abroad", from what the listing shows:
- * 3 remote + worldwide/APAC/India · 2 remote, region unclear · 1 not shown · 0 a place, no "remote".
- */
-export function locationScore(j: Pick<Job, "location" | "listing">): number {
-  const t = `${j.location ?? ""}`.toLowerCase();
-  if (!t.trim()) return 1;
-  if (/anywhere|worldwide|world|global|apac|asia|india|international/.test(t)) return 3;
-  if (/remote|distributed|work from home|wfh/.test(t)) return 2;
-  return 0;
 }

@@ -95,7 +95,8 @@ export async function deepCheck(c: Candidate, d: AgentDeps): Promise<AgentOutput
 
   // Evidence store. The board listing counts as a page the agent "read" (verbatim board text, 0 credits).
   const pages = new Map<string, Page>();
-  const boardListing: Page | undefined = c.job.listing ? { url: c.job.url, title: "board listing", markdown: c.job.listing } : undefined;
+  // Filed under the board page it came from, so a quote from it is never mistaken for the company's own page.
+  const boardListing: Page | undefined = c.job.listing ? { url: c.job.listingUrl ?? c.job.url, title: "board listing", markdown: c.job.listing } : undefined;
   const snippets: SearchHit[] = [];
   const seenCalls = new Set<string>();
 
@@ -122,9 +123,18 @@ export async function deepCheck(c: Candidate, d: AgentDeps): Promise<AgentOutput
       continue;
     }
 
+    // The AI SDK already answers a call with invalid arguments (a tool-error result inside
+    // responseMessages). Answering it again makes the API reject the whole conversation
+    // ("each tool_use must have a single result"), so each call gets at most one reply.
+    const answered = new Set(
+      r.responseMessages.flatMap((m) => (m.role === "tool" ? m.content.flatMap((p) => (p.type === "tool-result" ? [p.toolCallId] : [])) : [])),
+    );
     const results: ToolResultPart[] = [];
-    const reply = (id: string, name: string, value: string, error = false) =>
+    const reply = (id: string, name: string, value: string, error = false) => {
+      if (answered.has(id)) return;
+      answered.add(id);
       results.push({ type: "tool-result", toolCallId: id, toolName: name, output: error ? { type: "error-text", value } : { type: "text", value } });
+    };
 
     // Run research calls first, finish last, so a finish in the same turn sees their results.
     const ordered = [...r.toolCalls].sort((a, b) => Number(a.toolName === "finish") - Number(b.toolName === "finish"));
@@ -171,7 +181,7 @@ export async function deepCheck(c: Candidate, d: AgentDeps): Promise<AgentOutput
         tr({ kind: "tool_error", tool: call.toolName, input, error: (e as Error).message });
       }
     }
-    messages.push({ role: "tool", content: results });
+    if (results.length) messages.push({ role: "tool", content: results });
   }
 
   async function runTool(name: string, input: Record<string, unknown>): Promise<string> {

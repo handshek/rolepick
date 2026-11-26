@@ -19,25 +19,21 @@
 
 import type { Bucket, Candidate, JobResult, VerifiedClaim } from "./types.ts";
 import type { AgentOutput } from "./agent.ts";
+import { isCompanySource, saysAbroad } from "./location.ts";
 
 const get = (cs: VerifiedClaim[], check: VerifiedClaim["check"]) => cs.filter((c) => c.check === check);
 
-/** Words that make a remote TAG mean "open to someone in India". */
-const ABROAD = /anywhere|world|global|international|india|asia|apac|any (country|location|timezone|time zone)|all countries|location[- ]independent|no location/i;
-export const tagSaysAbroad = (quote = "") => ABROAD.test(quote);
+/**
+ * `basis` = the claims a skip rests on (the surviving conflicts), so the second look checks the
+ * quote that actually decided it and not one the rules already overruled.
+ * `company` = the employer's name, to recognise its own site.
+ */
+export type Decision = { bucket: Bucket; reasons: string[]; basis: VerifiedClaim[] };
 
-const hostOf = (u?: string) => {
-  try {
-    return new URL(u ?? "").hostname.replace(/^www\./, "");
-  } catch {
-    return "";
-  }
-};
-
-export function decide(claims: VerifiedClaim[], boardHost = ""): { bucket: Bucket; reasons: string[] } {
+export function decide(claims: VerifiedClaim[], company = ""): Decision {
   const reasons: string[] = [];
   // A remote "meets" tag without a worldwide/India scope ("Remote", "San Francisco · Remote") proves nothing.
-  const remote = get(claims, "remote_abroad").filter((c) => !(c.status === "meets" && c.kind === "tag" && !tagSaysAbroad(c.quote)));
+  const remote = get(claims, "remote_abroad").filter((c) => !(c.status === "meets" && c.kind === "tag" && !saysAbroad(c.quote)));
   const live = get(claims, "live");
   const fit = get(claims, "role_fit");
   const has = (cs: VerifiedClaim[], s: VerifiedClaim["status"]) => cs.some((c) => c.status === s);
@@ -55,10 +51,10 @@ export function decide(claims: VerifiedClaim[], boardHost = ""): { bucket: Bucke
       reasons.push(`${name}: the posting's own words overrule a board tag ("${cs.find((c) => c.status === "conflicts")?.quote}")`);
       return cs.filter((c) => c.status !== "conflicts");
     }
-    if (!eM && !eC && boardHost) {
-      // Tag vs tag: the company's own page beats the board's badge.
-      const company = (s: VerifiedClaim["status"]) => cs.some((c) => c.status === s && hostOf(c.url) !== boardHost);
-      const [cC, cM] = [company("conflicts"), company("meets")];
+    if (!eM && !eC) {
+      // Tag vs tag: the company's own page (its ATS or its site) beats any other site's badge.
+      const own = (s: VerifiedClaim["status"]) => cs.some((c) => c.status === s && isCompanySource(c.url, company));
+      const [cC, cM] = [own("conflicts"), own("meets")];
       if (cC !== cM) {
         const lose = cC ? "meets" : "conflicts";
         reasons.push(`${name}: the company's own page overrules the board's tag ("${cs.find((c) => c.status === lose)?.quote}")`);
@@ -70,28 +66,29 @@ export function decide(claims: VerifiedClaim[], boardHost = ""): { bucket: Bucke
   };
   const r2 = resolve("remote_abroad", remote);
   const l2 = resolve("live", live);
-  if (reasons.some((r) => r.endsWith("sources disagree"))) return { bucket: "maybe", reasons };
+  if (reasons.some((r) => r.endsWith("sources disagree"))) return { bucket: "maybe", reasons, basis: [] };
   return decideResolved(r2, l2, fit, reasons);
 }
 
-function decideResolved(remote: VerifiedClaim[], live: VerifiedClaim[], fit: VerifiedClaim[], reasons: string[]): { bucket: Bucket; reasons: string[] } {
+function decideResolved(remote: VerifiedClaim[], live: VerifiedClaim[], fit: VerifiedClaim[], reasons: string[]): Decision {
   const has = (cs: VerifiedClaim[], s: VerifiedClaim["status"]) => cs.some((c) => c.status === s);
-  if (has(remote, "conflicts")) return { bucket: "skip", reasons: [`not remote from India: "${remote.find((c) => c.status === "conflicts")?.quote}"`, ...reasons] };
-  if (has(live, "conflicts")) return { bucket: "skip", reasons: [`closed: "${live.find((c) => c.status === "conflicts")?.quote}"`, ...reasons] };
+  const conflicts = (cs: VerifiedClaim[]) => cs.filter((c) => c.status === "conflicts");
+  if (has(remote, "conflicts")) return { bucket: "skip", reasons: [`not remote from India: "${conflicts(remote)[0]?.quote}"`, ...reasons], basis: conflicts(remote) };
+  if (has(live, "conflicts")) return { bucket: "skip", reasons: [`closed: "${conflicts(live)[0]?.quote}"`, ...reasons], basis: conflicts(live) };
 
   const explicitRemote = remote.some((c) => c.status === "meets" && c.kind !== "tag");
   if (explicitRemote && has(live, "meets")) {
-    if (has(fit, "conflicts")) return { bucket: "maybe", reasons: ["remote and live, but the role looks like a mismatch", ...reasons] };
-    return { bucket: "apply", reasons: ["remote from India and live, both quoted", ...reasons] };
+    if (has(fit, "conflicts")) return { bucket: "maybe", reasons: ["remote and live, but the role looks like a mismatch", ...reasons], basis: [] };
+    return { bucket: "apply", reasons: ["remote from India and live, both quoted", ...reasons], basis: [] };
   }
   if (has(remote, "meets") && !explicitRemote) reasons.push("only a board tag says remote-from-India; the posting doesn't");
   else if (!has(remote, "meets")) reasons.push("remote-from-India not confirmed");
   if (!has(live, "meets")) reasons.push("still-open not confirmed");
-  return { bucket: "maybe", reasons };
+  return { bucket: "maybe", reasons, basis: [] };
 }
 
 export function toResult(c: Candidate, out: AgentOutput, override?: { bucket: Bucket; reason: string }): JobResult {
-  const { bucket, reasons } = decide(out.claims, hostOf(c.job.url));
+  const { bucket, reasons } = decide(out.claims, c.job.company);
   const payClaim = out.claims.find((x) => x.check === "pay" && x.status === "meets");
   return {
     job: c.job,

@@ -155,6 +155,15 @@ describe("board extraction", () => {
     const a = listingAround(hmd, h1, [h1, h2])!;
     expect(a).toContain("US only");
     expect(a).not.toContain("worldwide");
+
+    // A table with short link text: falls back to the job's own row, never an empty string
+    const t1 = "https://t.example.com/j/1";
+    const t2 = "https://t.example.com/j/2";
+    const t3 = "https://t.example.com/j/3";
+    const tmd = `| Role | Location | |\n|---|---|---|\n| Frontend Engineer | Remote, India | [Apply](${t1}) |\n| Designer | Berlin | [Apply](${t2}) |\n| Backend | NYC | [Apply](${t3}) |`;
+    const row = listingAround(tmd, t2, [t1, t2, t3])!;
+    expect(row).toContain("Designer | Berlin");
+    expect(row).not.toContain("India");
   });
 
   test("a board with many pages uses one map call instead of reading every page", async () => {

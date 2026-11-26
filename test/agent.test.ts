@@ -6,6 +6,7 @@ import { toResult } from "../src/verdict.ts";
 import { Usage } from "../src/llm.ts";
 import type { Candidate } from "../src/types.ts";
 import { Budget } from "../src/web.ts";
+import { MockLanguageModelV4 } from "ai/test";
 import { FakeWeb, sequence, toolCall } from "./fakes.ts";
 
 const profile = { about: "", roles: ["frontend engineer"], levels: ["mid-level"], notLevels: [], location: "Remote from India", pay: "show it" };
@@ -115,4 +116,32 @@ describe("deep check loop", () => {
     const out = await deepCheck(c2, deps(web, model));
     expect(out.claims.find((c) => c.check === "remote_abroad")!.grounding).toBe("grounded");
   });
+
+  test("a call with invalid arguments gets exactly one reply (planted eval crash: 'each tool_use must have a single result')", async () => {
+    const web = new FakeWeb({ [URL_]: "Remote anywhere in the world, including India. Applications open." });
+    const { model, prompts } = rawModel(
+      [toolCall("read_page", { offset: "not a number" })], // no url, wrong type: the SDK marks it invalid
+      finish([{ check: "remote_abroad", status: "unknown", note: "" }]),
+    );
+    const out = await deepCheck(cand, deps(web, model, { maxTools: 0 }));
+    expect(out.stats.modelCalls).toBe(2);
+    const second = prompts[1]!;
+    const ids = second.flatMap((m: any) => (m.role === "tool" ? m.content.map((p: any) => p.toolCallId) : []));
+    expect(ids.length).toBeGreaterThan(0);
+    expect(new Set(ids).size).toBe(ids.length);
+  });
 });
+
+/** Like `sequence`, but keeps the raw prompts the model was sent. */
+function rawModel(...steps: ReturnType<typeof finish>[]) {
+  const prompts: any[] = [];
+  let i = 0;
+  const model = new MockLanguageModelV4({
+    doGenerate: async (opts: any) => {
+      prompts.push(opts.prompt);
+      const content = steps[Math.min(i++, steps.length - 1)]!;
+      return { content, finishReason: { unified: "tool-calls", raw: undefined }, usage: { inputTokens: { total: 1, noCache: 1 }, outputTokens: { total: 1, text: 1 } }, warnings: [] } as any;
+    },
+  });
+  return { model, prompts };
+}

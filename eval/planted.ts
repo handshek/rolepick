@@ -24,7 +24,9 @@ const profile = JSON.parse(readFileSync("profile.json", "utf8")) as Profile;
 const filler = (n: number) => "We build delightful tools for teams. Our stack is React, TypeScript and Node. ".repeat(n);
 
 type Case = { id: string; expect: Bucket; listing?: string; pages: Record<string, string>; note: string };
-const U = (id: string) => `https://jobs.planted.test/${id}`;
+// Postings live on the company's site (Planted Co: careers./ats.planted-co.test); board text comes from a separate board.
+const U = (id: string) => `https://careers.planted-co.test/${id}`;
+const BOARD_PAGE = "https://board.example-jobs.test/remote-jobs";
 
 const cases: Case[] = [
   {
@@ -135,7 +137,7 @@ async function limit<T>(fn: () => Promise<T>): Promise<T> {
 await Promise.all(
   picked.map(async (c) => {
     const url = U(c.id);
-    const cand: Candidate = { job: { title: "Frontend Engineer", company: "Planted Co", url, from: "page", ...(c.listing ? { listing: c.listing } : {}) }, fit: "strong", why: "frontend role" };
+    const cand: Candidate = { job: { title: "Frontend Engineer", company: "Planted Co", url, from: "page", ...(c.listing ? { listing: c.listing, listingUrl: BOARD_PAGE } : {}) }, fit: "strong", why: "frontend role" };
     // The model isn't deterministic, so each case can run several times (--runs) to show flakiness.
     const tries = await Promise.all(
       Array.from({ length: runs }, () => limit(async () => {
