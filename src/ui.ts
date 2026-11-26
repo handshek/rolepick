@@ -140,7 +140,7 @@ export class LiveView {
         if (job) job.activity = "double-checking quotes";
         break;
       case "quote_check":
-        if (job && !e.ok) this.warn(`${name(job)}: quotes didn't hold up on a second look, so Apply became Maybe`);
+        if (job && !e.ok) this.warn(`${name(job)}: its quotes didn't hold up on a second look, so ${e.side === "conflicts" ? "Skip" : "Apply"} became Maybe`);
         break;
       case "job_done":
         if (job) {

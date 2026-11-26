@@ -65,6 +65,18 @@ export function ground(quote: string | undefined, pages: Page[], snippets: Searc
   return { grounding: "ungrounded" };
 }
 
+/** Normalized page text around a grounded quote (for the second check on Skip), or undefined. */
+export function contextAround(quote: string | undefined, pages: Page[], chars = 220): string | undefined {
+  if (!quote) return undefined;
+  const q = norm(quote);
+  for (const p of pages) {
+    const t = norm(p.markdown);
+    const i = t.indexOf(q);
+    if (i >= 0) return t.slice(Math.max(0, i - chars), i + q.length + chars);
+  }
+  return undefined;
+}
+
 /**
  * Check every claim. The quote may be on any page the agent read (models often cite the wrong URL),
  * and the claim then points at the page where it really was found.

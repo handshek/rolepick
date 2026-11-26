@@ -76,12 +76,16 @@ describe("screenBoard", () => {
     expect(r.creditsSpent).toBe(3); // board + 2 job pages
   });
 
-  test("quote check says no → apply is demoted to maybe", async () => {
+  test("second look says no → apply AND skip are both demoted to maybe", async () => {
     const { web, model } = world({ quoteCheckSays: false });
     const r = await screenBoard(BOARD, { web, model, modelId: "x", profile, seen: new Seen("/tmp/job-screener-none.json"), trace: () => {} }, opts);
     const acme = r.results.find((x) => x.job.company === "Acme")!;
     expect(acme.bucket).toBe("maybe");
     expect(acme.reasons[0]).toContain("doesn't support");
+    // A weak quote can't hide a job either (moaijobs run: skipped on "Regular in-office meals").
+    const beta = r.results.find((x) => x.job.company === "Beta")!;
+    expect(beta.bucket).toBe("maybe");
+    expect(beta.reasons[0]).toContain("quote behind Skip doesn't hold up");
   });
 
   test("seen jobs are skipped on the next run (0 extra credits for them)", async () => {
