@@ -1,0 +1,76 @@
+import { describe, expect, test } from "bun:test";
+import { ground, urlKey, verifyClaims } from "../src/verify.ts";
+import { decide, parsePayUsd, rank } from "../src/verdict.ts";
+import type { VerifiedClaim, JobResult } from "../src/types.ts";
+
+const page = { url: "https://jobs.example.com/a?gh_jid=1", title: "A", markdown: "We are **fully remote**. Candidates must be US citizens only. Apply now — we’re hiring!" };
+
+describe("quote grounding", () => {
+  test("verbatim quote on a read page is grounded, ignoring markdown and case", () => {
+    expect(ground("we are fully remote", [page], []).grounding).toBe("grounded");
+  });
+  test("curly quotes and dashes match straight ones", () => {
+    expect(ground("Apply now - we're hiring", [page], []).grounding).toBe("grounded");
+  });
+  test("short quotes can't ground anything", () => {
+    expect(ground("remote", [page], []).grounding).toBe("too_short");
+    expect(ground("US only", [page], []).grounding).toBe("too_short");
+  });
+  test("no partial-word matches", () => {
+    expect(ground("e US citizens onl", [page], []).grounding).toBe("ungrounded");
+  });
+  test("quote only in a search snippet is weaker", () => {
+    const hit = { title: "Job", url: "https://x.com", description: "Remote anywhere in the world" };
+    expect(ground("remote anywhere in the world", [page], [hit]).grounding).toBe("snippet_only");
+  });
+  test("meets/conflicts without a found quote become unknown; quote found on another page re-points the url", () => {
+    const [a, b] = verifyClaims(
+      [
+        { check: "remote_abroad", status: "conflicts", quote: "must be US citizens only", url: "https://wrong.example.com", note: "" },
+        { check: "live", status: "meets", quote: "this posting is open", note: "" },
+      ],
+      [page],
+      [],
+    );
+    expect(a!.status).toBe("conflicts");
+    expect(a!.url).toBe(page.url);
+    expect(b!.status).toBe("unknown");
+    expect(b!.modelStatus).toBe("meets");
+  });
+  test("urlKey keeps posting ids, drops tracking", () => {
+    expect(urlKey("https://www.x.com/jobs/?gh_jid=1&utm_source=li#top")).toBe("x.com/jobs?gh_jid=1");
+    expect(urlKey("https://x.com/jobs?gh_jid=1")).not.toBe(urlKey("https://x.com/jobs?gh_jid=2"));
+  });
+});
+
+const vc = (check: VerifiedClaim["check"], status: VerifiedClaim["status"]): VerifiedClaim => ({ check, status, quote: "some quoted words here", note: "", grounding: "grounded", modelStatus: status });
+
+describe("verdict", () => {
+  test("apply needs remote and live both verified", () => {
+    expect(decide([vc("remote_abroad", "meets"), vc("live", "meets")]).bucket).toBe("apply");
+    expect(decide([vc("remote_abroad", "meets"), vc("live", "unknown")]).bucket).toBe("maybe");
+  });
+  test("a verified conflict skips", () => {
+    expect(decide([vc("remote_abroad", "conflicts"), vc("live", "meets")]).bucket).toBe("skip");
+    expect(decide([vc("remote_abroad", "meets"), vc("live", "conflicts")]).bucket).toBe("skip");
+  });
+  test("sources that disagree are maybe, not skip", () => {
+    const r = decide([vc("remote_abroad", "meets"), vc("remote_abroad", "conflicts"), vc("live", "meets")]);
+    expect(r.bucket).toBe("maybe");
+    expect(r.reasons[0]).toContain("disagree");
+  });
+  test("role mismatch never skips, only demotes", () => {
+    expect(decide([vc("remote_abroad", "meets"), vc("live", "meets"), vc("role_fit", "conflicts")]).bucket).toBe("maybe");
+  });
+  test("pay parsing for ranking", () => {
+    expect(parsePayUsd("$165K - $265K")).toBe(265000);
+    expect(parsePayUsd("₹30L – ₹50L")).toBe(60000);
+    expect(parsePayUsd("£140K - £355K")).toBe(461500);
+    expect(parsePayUsd("competitive")).toBeUndefined();
+  });
+  test("rank: bucket, then fit, then pay", () => {
+    const mk = (bucket: JobResult["bucket"], fit: JobResult["fit"], payUsd?: number) => ({ bucket, fit, payUsd, claims: [], job: { title: `${bucket}-${fit}-${payUsd}` } }) as unknown as JobResult;
+    const out = rank([mk("maybe", "strong"), mk("apply", "ok", 100), mk("apply", "strong", 50), mk("apply", "strong", 90)]).map((r) => r.job.title);
+    expect(out).toEqual(["apply-strong-90", "apply-strong-50", "apply-ok-100", "maybe-strong-undefined"]);
+  });
+});
