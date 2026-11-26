@@ -69,7 +69,7 @@ export function toResult(c: Candidate, out: AgentOutput, override?: { bucket: Bu
     job: c.job,
     fit: c.fit,
     bucket: override?.bucket ?? bucket,
-    reasons: override ? [override.reason, ...reasons] : reasons,
+    reasons: override ? [`${override.reason} (was ${bucket} before this check)`, ...reasons.filter((r) => !r.startsWith("remote from India and live"))] : reasons,
     claims: out.claims,
     summary: out.summary,
     payUsd: parsePayUsd(payClaim?.quote ?? c.job.pay),

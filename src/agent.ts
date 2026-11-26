@@ -47,6 +47,7 @@ const tools = {
 
 function system(p: Profile): string {
   return `You check one job posting for one person, using web search and page reading.
+Today is ${new Date().toISOString().slice(0, 10)}.
 
 Checks (report every one):
 - remote_abroad: ${p.location}
