@@ -32,7 +32,7 @@ const { values, positionals } = parseArgs({
 const board = positionals[0];
 if (values.help || !board) {
   console.log("Usage: bun run screen <job-board-url> [--max-jobs 10] [--max-credits 50] [--pages 3] [--model claude-haiku-5-5] [--fresh] [--cache-only]\n  --fresh       recheck jobs checked in the last 14 days\n  --cache-only  replay pages saved in .cache/web; makes no Context.dev calls (0 credits)");
-  process.exit(board ? 0 : 1);
+  process.exit(values.help ? 0 : 1);
 }
 
 const profile = JSON.parse(readFileSync(values.profile!, "utf8")) as Profile;
