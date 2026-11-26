@@ -52,7 +52,7 @@ ${lines.join("\n")}`,
     seen.add(p.i);
     // Boards often list one opening twice under different links; don't pay to check it twice.
     const key = `${job.title}|${job.company}|${job.location ?? ""}`.toLowerCase();
-    if (job.company && same.has(key)) continue;
+    if (same.has(key)) continue; // sitemap jobs have no company, but their slug title names it
     same.add(key);
     listed.push({ job, fit: p.fit, why: p.why });
   }
