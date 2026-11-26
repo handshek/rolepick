@@ -119,6 +119,7 @@ export async function readBoard(boardUrl: string, d: BoardDeps): Promise<BoardRe
 /** One model call per chunk of page text. Jobs whose link isn't really on the page are dropped. */
 export async function extract(page: Page, d: Pick<BoardDeps, "model" | "usage" | "profile" | "trace">): Promise<BoardPage> {
   const chunks = chunk(page.markdown, CHUNK);
+  d.trace({ kind: "extract_start", url: page.url, chunks: chunks.length });
   const parts = await Promise.all(
     chunks.map(async (text, i) => {
       const r = await generateText({

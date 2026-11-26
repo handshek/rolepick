@@ -4,22 +4,46 @@ import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { RunReport } from "./run.ts";
 import type { JobResult } from "./types.ts";
+import { createColors } from "picocolors";
+import { badge } from "./ui.ts";
 
-const ICON = { apply: "APPLY", maybe: "maybe", skip: "skip " } as const;
-const STATUS = { meets: "✓", conflicts: "✗", unknown: "?" } as const;
 const cut = (s: string, n: number) => (s.length > n ? s.slice(0, n - 1) + "…" : s);
+const CHECK_LABEL: Record<string, string> = { remote_abroad: "remote", live: "live", role_fit: "role", pay: "pay" };
 
-export function terminal(r: RunReport): string {
-  const lines = [`\n${r.board}`, `  ${r.jobsOnBoard} jobs on the board, ${r.seenBefore.length} seen before, ${r.results.length} deep-checked`];
+/** The end-of-run summary. Colors switch off on their own when the output isn't a terminal. */
+export function terminal(r: RunReport, extra: { balance?: number; reportPath?: string } = {}): string {
+  const c = createColors(!!process.stdout.isTTY && !("NO_COLOR" in process.env));
+  const width = Math.max(60, (process.stdout.columns ?? 100) - 1);
+  const n = (b: string) => r.results.filter((x) => x.bucket === b).length;
+  const lines = [
+    "",
+    ` ${c.bold("Results")}  ${c.green(`${n("apply")} apply`)} ${c.dim("·")} ${c.yellow(`${n("maybe")} maybe`)} ${c.dim("·")} ${c.dim(`${n("skip")} skip`)}   ${c.dim(`${r.jobsOnBoard} jobs on the board, ${r.seenBefore.length} seen before, ${r.results.length} checked`)}`,
+  ];
   for (const x of r.results) {
-    const marks = x.claims.map((c) => `${c.check.split("_")[0]}${STATUS[c.status]}`).join(" ");
-    lines.push(`  ${ICON[x.bucket]}  ${cut(`${x.job.title} @ ${x.job.company || "?"}`, 58).padEnd(58)} ${marks}`);
-    lines.push(`         ${cut(x.reasons.join("; "), 100)}`);
+    const pay = x.job.pay ? c.dim(` · ${x.job.pay}`) : "";
+    lines.push("", ` ${badge(c, x.bucket)} ${c.bold(x.job.company ? `${x.job.company} · ${x.job.title}` : x.job.title)}${pay}`);
+    if (x.bucket === "skip") {
+      lines.push(`         ${c.dim(cut(x.reasons.join("; "), width - 10))}`);
+    } else {
+      lines.push(`         ${cut(x.reasons.join("; "), width - 10)}`);
+      for (const cl of x.claims) {
+        const mark = cl.status === "meets" ? c.green("✓") : cl.status === "conflicts" ? c.red("✗") : c.yellow("?");
+        const quote = cl.quote && cl.grounding === "grounded" ? `"${cl.quote.replace(/\s+/g, " ")}"` : c.dim(cl.note || "no quote found");
+        lines.push(`         ${mark} ${c.dim((CHECK_LABEL[cl.check] ?? cl.check).padEnd(7))}${cut(quote, width - 20)}`);
+      }
+    }
+    lines.push(`         ${c.dim(c.underline(x.job.url))}`);
   }
-  lines.push(footer(r));
-  if (r.violations.length) lines.push(`  RULE CHECK FAILED:\n${r.violations.map((v) => `   - ${v}`).join("\n")}`);
-  if (r.error) lines.push(`  ERROR: ${r.error}`);
-  return lines.join("\n");
+  lines.push("");
+  if (r.violations.length) lines.push(` ${c.red("✖ Rule checks failed:")}`, ...r.violations.map((v) => `   ${c.red("-")} ${v}`));
+  else lines.push(` ${c.green("✔")} Rule checks passed ${c.dim("(no Apply without checked quotes, under the credit cap, every link was on the board)")}`);
+  if (r.error) lines.push(` ${c.red(`✖ Error: ${r.error}`)}`);
+  const cost = r.usage.dollars !== undefined ? `$${r.usage.dollars.toFixed(3)}` : "?";
+  lines.push(
+    ` ${c.dim("Spent")}   ${r.creditsSpent} of ${r.creditCap} credits${extra.balance !== undefined ? c.dim(` (balance ${extra.balance.toLocaleString()})`) : ""} ${c.dim("·")} ${r.usage.calls} model calls, ${cost} ${c.dim("·")} ${(r.ms / 1000).toFixed(0)}s`,
+  );
+  if (extra.reportPath) lines.push(` ${c.dim("Report")}  ${extra.reportPath}`);
+  return lines.join("\n") + "\n";
 }
 
 const footer = (r: RunReport) =>
