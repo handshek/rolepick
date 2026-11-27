@@ -13,6 +13,8 @@ import type { Usage } from "./llm.ts";
 import type { Bucket } from "./types.ts";
 import { badge, cut, jobName, shortReason, type Colors } from "./format.ts";
 
+/** Where the view draws: stderr, or a fake terminal in tests. */
+type Out = { write(s: string): unknown; isTTY?: boolean; columns?: number; rows?: number };
 type Ev = { kind: string; job?: string; [k: string]: unknown };
 type Status = "pending" | "running" | "done" | "failed";
 type Stage = { label: string; status: Status; detail: string; t0?: number; t1?: number };
@@ -23,7 +25,7 @@ const SPIN = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "�
 export class LiveView {
   private c;
   private tty: boolean;
-  private out = process.stderr;
+  private out: Out;
   private t0 = Date.now();
   private frame = 0;
   private drawn = 0;
@@ -37,7 +39,8 @@ export class LiveView {
   private jobs = new Map<string, JobView>();
   private misses = 0;
 
-  constructor(private o: { board: string; model: string; maxJobs: number; budget: Budget; usage: Usage; cacheOnly?: boolean }) {
+  constructor(private o: { board: string; model: string; maxJobs: number; budget: Budget; usage: Usage; cacheOnly?: boolean; out?: Out }) {
+    this.out = o.out ?? process.stderr;
     this.tty = !!this.out.isTTY && process.env.TERM !== "dumb";
     this.c = createColors(this.tty && !("NO_COLOR" in process.env));
   }

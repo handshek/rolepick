@@ -7,6 +7,8 @@ import { join } from "node:path";
 import { parseOptions } from "../src/options.ts";
 import { Seen } from "../src/seen.ts";
 import { Budget, ContextWeb } from "../src/web.ts";
+import { LiveView } from "../src/ui.ts";
+import { Usage } from "../src/llm.ts";
 
 const tmp = () => mkdtempSync(join(tmpdir(), "js-hard-"));
 const profileFile = (body: string) => {
@@ -83,5 +85,39 @@ describe("half-written files", () => {
     expect(seen.warning).toMatch(/^data in .*seen\.json was unreadable; moved it to .*seen\.json\.broken-\d+ and started fresh$/);
     const aside = readdirSync(dir).find((f) => f.startsWith("seen.json.broken-"))!;
     expect(readFileSync(join(dir, aside), "utf8")).toBe('{"broken": ');
+  });
+});
+
+describe("live view in a small terminal", () => {
+  // The view redraws by moving the cursor up one row per line it drew. A line wider than the
+  // terminal wraps onto two rows, and a block taller than the screen can't be climbed back over:
+  // either way the old frame stays on screen and the next one prints below it.
+  function lastFrame(columns: number, rows: number, jobs: number) {
+    let written = "";
+    const out = { isTTY: true, columns, rows, write: (s: string) => ((written += s), true) };
+    const view = new LiveView({ board: "https://weworkremotely.com/categories/x", model: "m", maxJobs: jobs, budget: new Budget(50), usage: new Usage("m"), out });
+    view.start();
+    const picked = Array.from({ length: jobs }, (_, i) => ({ url: `https://x.test/${i}`, title: `Senior Frontend Engineer, Growth Platform ${i}`, company: "Cambridge Information Group Inc" }));
+    view.on({ kind: "stage", stage: "board" });
+    view.on({ kind: "board", jobs: 23, strategy: [] });
+    view.on({ kind: "stage", stage: "filter", considered: 23, seen: 0 });
+    view.on({ kind: "filter", picked });
+    picked.forEach((p, i) => i < jobs - 2 && view.on({ kind: "job_done", job: p.url, bucket: "skip", reasons: ['not remote from India: "Fully remote within the United States."'], stats: { finished: true } }));
+    view.on({ kind: "job_start", job: picked[jobs - 1]!.url });
+    view.stop();
+    const frame = written.slice(written.lastIndexOf("\x1b[J") + 3).replace(/\x1b\[[0-9;?]*[A-Za-z]/g, "");
+    return frame.split("\n").slice(0, -1);
+  }
+
+  test("no line is wider than a 30-column terminal", () => {
+    const wide = lastFrame(30, 40, 3).filter((l) => Bun.stringWidth(l) > 29);
+    expect(wide).toEqual([]);
+  });
+
+  test("the block fits a 16-row terminal even with 12 jobs, and says how many it hid", () => {
+    const frame = lastFrame(100, 16, 12);
+    expect(frame.length).toBeLessThanOrEqual(15);
+    expect(frame.some((l) => /\+\d+ more/.test(l))).toBe(true);
+    expect(frame.filter((l) => l.includes("Growth Platform 11"))).toHaveLength(1);
   });
 });
