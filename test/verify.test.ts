@@ -105,6 +105,18 @@ describe("verdict", () => {
     const badge = { ...vc("remote_abroad", "meets"), kind: "explicit" as const, quote: "Remote: Anywhere in the World", url: job.listingUrl };
     expect(decide([badge, vc("live", "meets")], job).bucket).toBe("maybe");
   });
+  test("a label on some other site can't make a Skip (HN live run: Kaida skipped on jobleads.com's 'United States')", () => {
+    const job = { company: "Kaida", url: "https://kaida.dev/blog/looking-for-founding-team-members", listingUrl: "https://news.ycombinator.com/item?id=1" };
+    const open = { ...vc("live", "meets"), url: job.url };
+    const label = { ...vc("remote_abroad", "conflicts"), kind: "tag" as const, quote: "Founding Team Member | United States", url: "https://www.jobleads.com/us/job/founding-team-member" };
+    const r = decide([label, open], job);
+    expect(r.bucket).toBe("maybe");
+    expect(r.reasons).toContain('only another site\'s label says no ("Founding Team Member | United States"); the company\'s own pages don\'t');
+    // The same label on the company's own job system still decides.
+    expect(decide([{ ...label, url: "https://jobs.ashbyhq.com/kaida/1" }, open], job).bucket).toBe("skip");
+    // And a sentence stating a rule still decides, wherever it was copied from.
+    expect(decide([{ ...label, kind: "explicit" as const, quote: "You must be authorized to work in the United States." }, open], job).bucket).toBe("skip");
+  });
   test("a board tag alone is not enough for apply", () => {
     const r = decide([{ ...vc("remote_abroad", "meets"), kind: "tag", quote: "Anywhere in the World" }, vc("live", "meets")]);
     expect(r.bucket).toBe("maybe");
@@ -175,7 +187,8 @@ describe("verdict", () => {
     expect(toResult(cand, out([tag])).toCheck).toBe('Only a badge says it\'s open worldwide ("Anywhere in the World"). Ask whether they hire in India. Also check it\'s still open.');
     const disagree = [vc("remote_abroad", "meets"), { ...vc("remote_abroad", "conflicts"), quote: "Must live in the US." }, vc("live", "meets")];
     expect(toResult(cand, out(disagree)).toCheck).toBe('Two sources disagree on where you can work from ("We hire from anywhere in the world." vs "Must live in the US."). Ask which is right.');
-    expect(toResult(cand, out([vc("remote_abroad", "meets"), vc("live", "meets")]), { bucket: "maybe", reason: "remote_abroad: quote doesn't support it" }).toCheck).toBe("A quote didn't hold up on a second look. Read the quotes yourself before applying.");
+    expect(toResult(cand, out([vc("remote_abroad", "meets"), vc("live", "meets")]), { bucket: "maybe", reason: "remote_abroad: quote doesn't support it (x)" }).toCheck).toBe('The quote for working from India didn\'t hold up on a second look ("We hire from anywhere in the world."). Ask whether they hire in India.');
+    expect(toResult(cand, out([vc("remote_abroad", "meets"), { ...vc("live", "meets"), quote: "Apply right here:" }]), { bucket: "maybe", reason: "live: quote doesn't support it (x)" }).toCheck).toBe('The quote for still open didn\'t hold up on a second look ("Apply right here:"). Open the link to check it\'s still taking applications.');
     expect(toResult(cand, out([vc("remote_abroad", "meets"), vc("live", "meets")])).toCheck).toBe(undefined);
     // Saved HN run: Evaboot had "Telecommuting is OK" and "REMOTE worldwide"; show the one that says worldwide.
     const two = [{ ...tag, quote: "Telecommuting is OK" }, { ...tag, quote: "Agentic Python Engineer | REMOTE worldwide" }];
