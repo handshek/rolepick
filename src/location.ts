@@ -2,10 +2,12 @@
 // (ordering what to check first) and the verdict (whether a board tag counts as evidence).
 
 /** Words that make location text mean "open to someone in India". Word-bounded, so "Indiana" and "Global HQ" don't count. */
-const ABROAD = /\b(anywhere|worldwide|world|international|india|asia|apac|all countries|location[- ]independent|no location)\b|\bany (country|location|time ?zone)\b|\bglobal(ly)?\b(?!\s*(hq|headquarters))/i;
+const ABROAD = /\b(anywhere|worldwide|world-?wide|internationally|india|asia|asia-pacific|apac|all countries|location[- ]independent|no location)\b|\bany (country|location|time ?zone)\b|\bglobal(ly)?\b(?!\s*(hq|headquarters))/i;
+/** Text that narrows it to somewhere else: "anywhere in the U.S.", "US only", "(US/Canada)". These win over ABROAD. */
+const NARROWED = /\banywhere\s+(in|within|across)\s+(?!(the\s+)?(world|india|asia|apac)\b)|\b(us|u\.s\.?|usa|united states|canada|uk|eu|europe)\s*(-\s*)?(only|based)\b|\((us|usa|u\.s\.?)\b/i;
 const REMOTE = /\b(remote|distributed|work from home|wfh)\b/i;
 
-export const saysAbroad = (text = "") => ABROAD.test(text);
+export const saysAbroad = (text = "") => ABROAD.test(text) && !NARROWED.test(text);
 
 /**
  * How promising a board's location text is, for ordering the shortlist:
@@ -20,7 +22,7 @@ export function locationScore(location?: string): number {
 }
 
 /** Job-application systems: a page on one of these is the company's own posting. */
-const ATS = /(^|\.)(ashbyhq\.com|greenhouse\.io|lever\.co|workable\.com|smartrecruiters\.com|myworkdayjobs\.com|workday\.com|bamboohr\.com|recruitee\.com|teamtailor\.com|breezy\.hr|jobvite\.com|icims\.com|rippling-ats\.com|ats\.rippling\.com|personio\.(de|com)|pinpointhq\.com|dover\.com|wellfound\.com\/company)$/i;
+const ATS = /(^|\.)(ashbyhq\.com|greenhouse\.io|lever\.co|workable\.com|smartrecruiters\.com|myworkdayjobs\.com|workday\.com|bamboohr\.com|recruitee\.com|teamtailor\.com|breezy\.hr|jobvite\.com|icims\.com|rippling-ats\.com|ats\.rippling\.com|personio\.(de|com)|pinpointhq\.com|dover\.com)$/i;
 
 /**
  * Is this URL the company's own posting (its ATS or its own site)? Used to let the company's
