@@ -1,0 +1,146 @@
+// Getting past the first screen of a board (Abhi: "I don't want the agent to just look at those 10
+// results"). Live case: moaijobs' remote page says 263 jobs, shows 90, and its ?page=2 shows the same 90.
+
+import { describe, expect, test } from "bun:test";
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { screenBoard, type RunReport } from "../src/run.ts";
+import { parseFeed } from "../src/feed.ts";
+import { terminal } from "../src/report.ts";
+import { Seen } from "../src/seen.ts";
+import { Budget, ContextWeb } from "../src/web.ts";
+import { FakeWeb, json, scriptedModel } from "./fakes.ts";
+
+const profile = { about: "", roles: ["frontend engineer"], levels: ["mid-level"], notLevels: ["senior"], location: "Remote from India", pay: "show it" };
+const opts = { maxJobs: 5, maxPages: 3, maxToolsPerJob: 4, maxStepsPerJob: 6, concurrency: 1 };
+const seen = () => new Seen(join(mkdtempSync(join(tmpdir(), "js-cov-")), "seen.json"));
+
+/** A board-reading model that lists the jobs whose links are in the page text it was sent. */
+function boardModel(extra: (pageUrl: string) => { statedTotal?: number | null; nextPages?: string[]; lastPage?: number | null } = () => ({})) {
+  return scriptedModel((system, all) => {
+    if (!system.includes("You read job-board pages")) return [json({ picks: [], skipped: "nothing fit" })];
+    const pageUrl = all.match(/Board page (\S+)/)![1]!;
+    const urls = [...new Set([...all.matchAll(/\]\((https:\/\/[^)]+\/job\/[^)]+)\)/g)].map((m) => m[1]!))];
+    const e = extra(pageUrl);
+    return [json({ jobs: urls.map((url) => ({ title: "Frontend Engineer", company: url.split("-").pop(), location: "Remote", pay: null, posted: null, url })), filterUrl: null, nextPages: e.nextPages ?? [], lastPage: e.lastPage ?? null, statedTotal: e.statedTotal ?? null })];
+  });
+}
+const md = (urls: string[]) => `# Remote jobs\n${urls.map((u) => `- [Frontend Engineer, Remote](${u})`).join("\n")}`;
+const rss = (urls: string[]) => `<?xml version="1.0"?><rss><channel><title>Jobs</title>${urls.map((u, i) => `<item><title>Co${i}: Frontend Engineer</title><region>Anywhere in the World</region><link>${u}?utm_source=rss</link><description>&lt;p&gt;Remote role&lt;/p&gt;</description></item>`).join("")}</channel></rss>`;
+
+describe("a board that shows only part of its list", () => {
+  const P = "https://c.example.com/remote-jobs";
+  const J = (n: number) => `https://c.example.com/job/fe-${n}`;
+
+  test("reads the board's own feed for free when the page is cut short", async () => {
+    const web = new FakeWeb({ [P]: md([J(1), J(2)]) }, {}, new Budget(10), {}, {
+      [P]: `<html><head><link rel="alternate" type="application/rss+xml" href="/jobs.rss"></head><body>…</body></html>`,
+      "https://c.example.com/jobs.rss": rss([J(1), J(2), J(3), J(4), J(5)]),
+    });
+    const { model } = boardModel(() => ({ statedTotal: 5 }));
+    const r = await screenBoard(P, { web, model, modelId: "x", profile, seen: seen(), trace: () => {} }, opts);
+    expect(web.calls).toEqual([`scrape ${P}`]); // the feed cost no credits
+    expect(r.jobsOnBoard).toBe(5);
+    expect(r.strategy.join(" ")).toContain("feed https://c.example.com/jobs.rss");
+    expect(r.shortfall).toBe(undefined);
+  });
+
+  test("a feed that isn't this list (a blog feed) is ignored, and the gap is reported", async () => {
+    const web = new FakeWeb({ [P]: md([J(1), J(2)]) }, {}, new Budget(10), {}, {
+      [P]: `<link rel="alternate" type="application/rss+xml" href="https://c.example.com/blog/feed">`,
+      "https://c.example.com/blog/feed": rss(["https://c.example.com/blog/post-1", "https://c.example.com/blog/post-2"]),
+    });
+    const { model } = boardModel(() => ({ statedTotal: 263 }));
+    const r = await screenBoard(P, { web, model, modelId: "x", profile, seen: seen(), trace: () => {} }, opts);
+    expect(r.jobsOnBoard).toBe(2);
+    expect(r.shortfall).toContain("263");
+    expect(r.shortfall).toContain("narrower link");
+  });
+
+  test("guesses a page-2 link, checks it for free, and pays only once it shows new jobs", async () => {
+    const G = "https://g.example.com/jobs";
+    const html = (ns: number[]) => ns.map((n) => `<a href="/job/fe-${n}">FE</a>`).join("");
+    const gJ = (n: number) => `https://g.example.com/job/fe-${n}`;
+    const web = new FakeWeb({ [G]: md([gJ(1), gJ(2), gJ(3)]), [`${G}?page=2`]: md([gJ(4), gJ(5), gJ(6)]) }, {}, new Budget(10), {}, {
+      [G]: html([1, 2, 3]),
+      [`${G}?page=2`]: html([4, 5, 6]),
+    });
+    const { model } = boardModel((u) => ({ statedTotal: u === G ? 6 : null }));
+    const r = await screenBoard(G, { web, model, modelId: "x", profile, seen: seen(), trace: () => {} }, opts);
+    expect(web.calls).toEqual([`scrape ${G}`, `scrape ${G}?page=2`]);
+    expect(r.jobsOnBoard).toBe(6);
+  });
+
+  test("a page-2 guess that shows the same jobs costs nothing (live: moaijobs ?page=2)", async () => {
+    const M = "https://m2.example.com/remote-ai-jobs";
+    const mJ = (n: number) => `https://m2.example.com/job/fe-${n}`;
+    const same = [1, 2, 3].map((n) => `<a href="/job/fe-${n}">FE</a>`).join("");
+    const web = new FakeWeb({ [M]: md([mJ(1), mJ(2), mJ(3)]) }, {}, new Budget(10), {}, { [M]: same, [`${M}?page=2`]: same, [`${M}?p=2`]: same });
+    const { model } = boardModel(() => ({ statedTotal: 263 }));
+    const r = await screenBoard(M, { web, model, modelId: "x", profile, seen: seen(), trace: () => {} }, opts);
+    expect(web.calls).toEqual([`scrape ${M}`]);
+    expect(r.shortfall).toContain("lists 263 jobs");
+    expect(r.shortfall).toContain("read 3");
+  });
+
+  test("a list that isn't cut short is read once, with no extra probes", async () => {
+    const W = "https://w.example.com/categories/full-stack";
+    const web = new FakeWeb({ [W]: md(["https://w.example.com/job/fe-1"]) }, {}, new Budget(10), {}, {});
+    const { model } = boardModel(() => ({ statedTotal: 1 }));
+    await screenBoard(W, { web, model, modelId: "x", profile, seen: seen(), trace: () => {} }, opts);
+    expect(web.calls).toEqual([`scrape ${W}`]);
+    expect(web.rawCalls).toEqual([]);
+  });
+
+  test("page links are read (they show location) before the sitemap (titles only) fills in the rest (live: Wellfound, 19 pages, the map added 4)", async () => {
+    const H = "https://h.example.com/";
+    const hJ = (n: number) => `https://h.example.com/job/fe-${n}`;
+    const page = (n: number) => `https://h.example.com/page/${n}`;
+    const web = new FakeWeb({ [H]: md([hJ(1)]), [page(2)]: md([hJ(2)]), [page(3)]: md([hJ(3)]) }, {}, new Budget(10), { "h.example.com": [hJ(1), hJ(2), hJ(3), hJ(4)] });
+    const { model } = boardModel((u) => {
+      const n = u === H ? 1 : Number(u.split("/").pop());
+      return { nextPages: [page(n + 1)], lastPage: 19 };
+    });
+    const r = await screenBoard(H, { web, model, modelId: "x", profile, seen: seen(), trace: () => {} }, opts);
+    expect(web.calls).toEqual([`scrape ${H}`, `scrape ${page(2)}`, `scrape ${page(3)}`, "map h.example.com"]);
+    expect(r.jobsOnBoard).toBe(4);
+  });
+});
+
+describe("feeds", () => {
+  test("We Work Remotely style: 'Company: Title' and a <region> tag", () => {
+    const [j] = parseFeed(rss(["https://w.example.com/remote-jobs/acme-fe"]), "https://w.example.com/x.rss");
+    expect(j).toMatchObject({ title: "Frontend Engineer", company: "Co0", location: "Anywhere in the World", url: "https://w.example.com/remote-jobs/acme-fe", from: "feed", listingUrl: "https://w.example.com/x.rss" });
+  });
+
+  test("moaijobs style: company and location written inside the description", () => {
+    const xml = `<rss><channel><item><title><![CDATA[Data Engineer at Oddball]]></title><link>https://www.moaijobs.com/job/data-engineer-oddball-4299?utm_source=rss&amp;utm_medium=feed</link><guid isPermaLink="false">https://www.moaijobs.com/job/data-engineer-oddball-4299</guid><description><![CDATA[<h2>Data Engineer</h2><p><strong>Company:</strong> Oddball</p><p><strong>Location:</strong> Remote</p>]]></description></item></channel></rss>`;
+    const [j] = parseFeed(xml, "https://www.moaijobs.com/ai-jobs.rss");
+    expect(j).toMatchObject({ title: "Data Engineer", company: "Oddball", location: "Remote", url: "https://www.moaijobs.com/job/data-engineer-oddball-4299" });
+    expect(j!.listing).toContain("Location: Remote");
+  });
+
+  test("Atom entries work too, and anything that isn't a feed gives no jobs", () => {
+    const atom = `<feed xmlns="http://www.w3.org/2005/Atom"><entry><title>Frontend Engineer</title><link href="https://a.example.com/job/1"/><content type="html">Remote, India ok</content></entry></feed>`;
+    expect(parseFeed(atom, "https://a.example.com/feed")[0]).toMatchObject({ title: "Frontend Engineer", url: "https://a.example.com/job/1" });
+    expect(parseFeed("<!doctype html><html><body>hi</body></html>", "https://a.example.com/")).toEqual([]);
+  });
+
+  test("a --cache-only replay never fetches anything", async () => {
+    const web = new ContextWeb(new Budget(0), { cacheDir: mkdtempSync(join(tmpdir(), "js-cov-")), cacheOnly: true, apiKey: "unused" });
+    expect(await web.fetchRaw("https://example.com/jobs.rss")).toBe(null);
+  });
+});
+
+test("when nothing is picked, the terminal says why instead of just '0 apply' (moaijobs run)", () => {
+  const r: RunReport = {
+    board: "https://www.moaijobs.com/remote-ai-jobs", startedAt: "", model: "m", strategy: [], jobsOnBoard: 90,
+    seenBefore: [{ at: "", bucket: "skip", title: "", company: "", url: "", reasons: [] }, { at: "", bucket: "skip", title: "", company: "", url: "", reasons: [] }],
+    skippedNote: "Most remote roles are senior, or tied to US and European cities.", results: [], creditsSpent: 1, creditCap: 10,
+    usage: { calls: 2, input: 0, output: 0 }, ms: 1000, violations: [], shortfall: "the board lists 263 jobs here; read 90.",
+  };
+  const out = terminal(r);
+  expect(out).toContain("None of the 88 new jobs fit, so none were checked. Most remote roles are senior, or tied to US and European cities.");
+  expect(out).toContain("the board lists 263 jobs here; read 90.");
+});

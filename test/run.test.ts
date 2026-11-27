@@ -207,20 +207,6 @@ describe("board extraction", () => {
     expect(row).not.toContain("India");
   });
 
-  test("a board with many pages uses one map call instead of reading every page", async () => {
-    const md = `- [FE](https://m.example.com/job/fe-acme-1)\n[2](https://m.example.com/page/2) [22](https://m.example.com/page/22)`;
-    const web = new FakeWeb({ "https://m.example.com/": md }, {}, new Budget(10), { "m.example.com": ["https://m.example.com/job/fe-acme-1", "https://m.example.com/job/applied-ai-engineer-openai-77"] });
-    const { model } = scriptedModel((system) =>
-      system.includes("You read job-board pages")
-        ? [json({ jobs: [{ title: "FE", company: "Acme", location: null, pay: null, posted: null, url: "https://m.example.com/job/fe-acme-1" }], filterUrl: null, nextPages: ["https://m.example.com/page/2"], lastPage: 22 })]
-        : [json({ picks: [], skipped: "" })],
-    );
-    const r = await screenBoard("https://m.example.com/", { web, model, modelId: "x", profile, seen: new Seen("/tmp/job-screener-none2.json"), trace: () => {} }, opts);
-    expect(web.calls).toEqual(["scrape https://m.example.com/", "map m.example.com"]);
-    expect(r.jobsOnBoard).toBe(2);
-    expect(r.strategy.join(" ")).toContain("mapped the site");
-  });
-
   test("a page with no jobs isn't paged through (live run: a blog cost 3 credits for 0 jobs)", async () => {
     const md = `# Blog\n- [Our new SDK](https://b.example.com/blog/sdk)\n[Older posts](https://b.example.com/blog/page/2)`;
     const web = new FakeWeb({ "https://b.example.com/blog": md, "https://b.example.com/blog/page/2": "# Blog\n[Older](https://b.example.com/blog/page/3)" });
