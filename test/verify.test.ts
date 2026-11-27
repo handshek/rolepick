@@ -42,6 +42,11 @@ describe("quote grounding", () => {
     expect(b!.status).toBe("unknown");
     expect(b!.modelStatus).toBe("meets");
   });
+  test("cleanUrl shows a posting link without tracking (LinkedIn live run printed 200-character links)", async () => {
+    const { cleanUrl } = await import("../src/verify.ts");
+    expect(cleanUrl("https://in.linkedin.com/jobs/view/frontend-engineer-at-razorpay-4486837789?position=53&pageNum=0&refId=rf5HU%2BXNY&trackingId=pZNa%3D%3D")).toBe("https://in.linkedin.com/jobs/view/frontend-engineer-at-razorpay-4486837789");
+    expect(cleanUrl("https://boards.greenhouse.io/acme/jobs?gh_jid=123&utm_source=x#apply")).toBe("https://boards.greenhouse.io/acme/jobs?gh_jid=123");
+  });
   test("urlKey keeps posting ids, drops tracking", () => {
     expect(urlKey("https://www.x.com/jobs/?gh_jid=1&utm_source=li#top")).toBe("x.com/jobs?gh_jid=1");
     expect(urlKey("https://x.com/jobs?gh_jid=1")).not.toBe(urlKey("https://x.com/jobs?gh_jid=2"));
