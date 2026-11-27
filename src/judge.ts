@@ -21,7 +21,7 @@ export async function judge(c: Candidate, out: AgentOutput, model: LanguageModel
 
   if (r.bucket === "skip") {
     // Only the conflicts the skip actually rests on, not ones the rules already overruled.
-    const { basis } = decide(out.claims, c.job.company);
+    const { basis } = decide(out.claims, c.job);
     trace({ job: c.job.url, kind: "quote_check_start" });
     const qc = await quotesSupport(basis, model, usage, "conflicts", (x) => contextAround(x.quote, out.pages));
     trace({ job: c.job.url, kind: "quote_check", side: "conflicts", ok: qc.supported.some(Boolean), problems: qc.problems, supported: qc.supported });

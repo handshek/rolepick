@@ -17,9 +17,10 @@
 //
 // Inside each bucket: strong role fit first, then higher pay.
 
-import type { Bucket, Candidate, JobResult, VerifiedClaim } from "./types.ts";
+import type { Bucket, Candidate, Job, JobResult, VerifiedClaim } from "./types.ts";
 import type { AgentOutput } from "./agent.ts";
 import { isCompanySource, saysAbroad } from "./location.ts";
+import { isApplyButton, urlKey } from "./verify.ts";
 
 const get = (cs: VerifiedClaim[], check: VerifiedClaim["check"]) => cs.filter((c) => c.check === check);
 
@@ -39,13 +40,22 @@ function isLabel(quote = ""): boolean {
   return /[•·|]/.test(quote) || quote.split(/\s+/).filter((w) => /[\p{L}\p{N}]/u.test(w)).length <= 4;
 }
 
-export function decide(claims: VerifiedClaim[], company = ""): Decision {
+/**
+ * `job` says where the quotes came from: `listingUrl` is the board page (its text is the board's
+ * badges, whatever the model calls them), `url` the posting itself.
+ */
+export function decide(claims: VerifiedClaim[], job: Partial<Pick<Job, "company" | "url" | "listingUrl">> = {}): Decision {
   const reasons: string[] = [];
+  const company = job.company ?? "";
+  const same = (a?: string, b?: string) => !!a && !!b && urlKey(a) === urlKey(b);
+  const onBoard = (c: VerifiedClaim) => same(c.url, job.listingUrl) && !same(c.url, job.url);
   // A remote "meets" tag without a worldwide/India scope ("Remote", "San Francisco · Remote") proves nothing.
   const remote = get(claims, "remote_abroad")
-    .map((c) => (c.status === "meets" && c.kind !== "tag" && isLabel(c.quote) ? { ...c, kind: "tag" as const } : c))
+    .map((c) => (c.status === "meets" && c.kind !== "tag" && (isLabel(c.quote) || onBoard(c)) ? { ...c, kind: "tag" as const } : c))
     .filter((c) => !(c.status === "meets" && c.kind === "tag" && !saysAbroad(c.quote)));
-  const live = get(claims, "live");
+  // An apply button proves the job is open only on the posting itself or the company's page;
+  // on a board's list page it's some other job's button.
+  const live = get(claims, "live").filter((c) => !(c.status === "meets" && isApplyButton(c.quote) && !same(c.url, job.url) && !isCompanySource(c.url, company)));
   const fit = get(claims, "role_fit");
   const has = (cs: VerifiedClaim[], s: VerifiedClaim["status"]) => cs.some((c) => c.status === s);
 
@@ -99,7 +109,7 @@ function decideResolved(remote: VerifiedClaim[], live: VerifiedClaim[], fit: Ver
 }
 
 export function toResult(c: Candidate, out: AgentOutput, override?: { bucket: Bucket; reason: string }): JobResult {
-  const { bucket, reasons } = decide(out.claims, c.job.company);
+  const { bucket, reasons } = decide(out.claims, c.job);
   const payClaim = out.claims.find((x) => x.check === "pay" && x.status === "meets");
   return {
     job: c.job,

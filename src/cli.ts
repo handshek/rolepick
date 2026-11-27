@@ -5,7 +5,7 @@ import { appendFileSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import type { LanguageModel } from "ai";
 import type { TraceEvent } from "./types.ts";
-import { Budget, ContextWeb } from "./web.ts";
+import { Budget, ContextWeb, loadContextKey } from "./web.ts";
 import { makeModel, Usage } from "./llm.ts";
 import { Seen } from "./seen.ts";
 import { screenBoard } from "./run.ts";
@@ -24,13 +24,14 @@ if (!parsed.ok) {
 }
 const o = parsed.opts;
 
-// Missing keys fail here, before the live view starts, as one line.
+// Missing keys fail here, before the live view starts, as one line. A replay needs no Context.dev key.
 const budget = new Budget(o.maxCredits);
 const usage = new Usage(o.model);
 let emit: (e: Omit<TraceEvent, "t">) => void = () => {};
 let model: LanguageModel, web: ContextWeb;
 try {
   model = makeModel(o.model);
+  if (!o.cacheOnly) loadContextKey();
   web = new ContextWeb(budget, {
     onStart: (e) => emit({ kind: "web_start", call: e.kind, key: e.key }),
     onCall: (e) => emit({ ...e, kind: "web", call: e.kind }),

@@ -33,6 +33,20 @@ export const USAGE = `Usage: bun run screen <job-board-url> [options]
 
 const COUNTS = { "max-jobs": "10", "max-credits": "50", pages: "3", "tools-per-job": "6", "steps-per-job": "10", concurrency: "3" } as const;
 
+/** Every field the prompts use, so a typo fails here and not after the board was paid for. */
+function profileProblem(p: unknown): string | undefined {
+  const o = (p ?? {}) as Record<string, unknown>;
+  const list = (v: unknown) => Array.isArray(v) && v.every((x) => typeof x === "string");
+  const text = (v: unknown) => typeof v === "string" && v.trim() !== "";
+  if (!list(o.roles) || !(o.roles as string[]).length) return `"roles": a non-empty list of text`;
+  if (!list(o.levels)) return `"levels": a list of text`;
+  if (!list(o.notLevels)) return `"notLevels": a list of text`;
+  if (!text(o.location)) return `"location": text saying where you can work from`;
+  if (!text(o.pay)) return `"pay": text saying how to treat pay`;
+  if (o.about !== undefined && typeof o.about !== "string") return `"about" to be text`;
+  return undefined;
+}
+
 export function parseOptions(argv: string[]): Parsed {
   let parsed;
   try {
@@ -50,14 +64,16 @@ export function parseOptions(argv: string[]): Parsed {
     });
   } catch (e) {
     const msg = (e as Error).message;
-    const flag = msg.match(/'(--?[\w-]+)'/)?.[1] ?? "";
+    const flag = msg.match(/'(--?[\w-]+)[ ']/)?.[1] ?? "";
     if ((e as { code?: string }).code === "ERR_PARSE_ARGS_UNKNOWN_OPTION") return { ok: false, error: `unknown option ${flag} (see --help)` };
+    if (/does not take an argument/.test(msg)) return { ok: false, error: `${flag} doesn't take a value` };
     return { ok: false, error: flag ? `${flag} needs a value` : msg.split("\n")[0]! };
   }
   const { values: v, positionals } = parsed;
   if (v.help) return { ok: false, usage: true, exitCode: 0 };
   const board = positionals[0];
   if (!board) return { ok: false, usage: true, exitCode: 1 };
+  if (positionals.length > 1) return { ok: false, error: `one board link at a time, got ${positionals.length} ("${positionals.slice(1).join('", "')}")` };
   if (!/^https?:\/\/[^\s/]+/i.test(board)) return { ok: false, error: `the board must be a web link starting with http:// or https://, got "${board}"` };
 
   const n: Record<string, number> = {};
@@ -80,7 +96,8 @@ export function parseOptions(argv: string[]): Parsed {
   } catch {
     return { ok: false, error: `the profile ${file} isn't valid JSON` };
   }
-  if (!Array.isArray(profile?.roles) || !profile.roles.length) return { ok: false, error: `the profile ${file} needs a non-empty "roles" list` };
+  const bad = profileProblem(profile);
+  if (bad) return { ok: false, error: `the profile ${file} needs ${bad}` };
 
   return {
     ok: true,
