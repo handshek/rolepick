@@ -164,6 +164,28 @@ describe("verdict", () => {
     expect(parsePayUsd("£140K - £355K")).toBe(461500);
     expect(parsePayUsd("competitive")).toBeUndefined();
   });
+  test("each Maybe says what to check, in plain words", async () => {
+    const { toResult } = await import("../src/verdict.ts");
+    const cand = { job: { title: "FE", company: "Acme", url: "https://acme.com/jobs/1", from: "page" }, fit: "strong", why: "" } as const;
+    const out = (claims: VerifiedClaim[]) => ({ claims, summary: "", pages: [], stats: {} }) as never;
+    const tag = { ...vc("remote_abroad", "meets"), kind: "tag" as const, quote: "Anywhere in the World" };
+    expect(toResult(cand, out([vc("live", "meets")])).toCheck).toBe("The posting never says where you can work from. Ask whether they hire in India.");
+    expect(toResult(cand, out([tag, vc("live", "meets")])).toCheck).toBe('Only a badge says it\'s open worldwide ("Anywhere in the World"). Ask whether they hire in India.');
+    expect(toResult(cand, out([vc("remote_abroad", "meets")])).toCheck).toBe("Remote from India is quoted, but it's not confirmed the job is still open. Open the link and look for an apply button or a deadline.");
+    expect(toResult(cand, out([tag])).toCheck).toBe('Only a badge says it\'s open worldwide ("Anywhere in the World"). Ask whether they hire in India. Also check it\'s still open.');
+    const disagree = [vc("remote_abroad", "meets"), { ...vc("remote_abroad", "conflicts"), quote: "Must live in the US." }, vc("live", "meets")];
+    expect(toResult(cand, out(disagree)).toCheck).toBe('Two sources disagree on where you can work from ("We hire from anywhere in the world." vs "Must live in the US."). Ask which is right.');
+    expect(toResult(cand, out([vc("remote_abroad", "meets"), vc("live", "meets")]), { bucket: "maybe", reason: "remote_abroad: quote doesn't support it" }).toCheck).toBe("A quote didn't hold up on a second look. Read the quotes yourself before applying.");
+    expect(toResult(cand, out([vc("remote_abroad", "meets"), vc("live", "meets")])).toCheck).toBe(undefined);
+  });
+
+  test("Maybes closest to Apply come first: remote and open quoted, then one of them, then neither", () => {
+    const c = (check: VerifiedClaim["check"], kind?: "tag") => ({ ...vc(check, "meets"), ...(kind ? { kind, quote: "Anywhere in the World" } : {}) });
+    const mk = (title: string, claims: VerifiedClaim[]) => ({ bucket: "maybe", fit: "ok", claims, job: { title } }) as unknown as JobResult;
+    const out = rank([mk("neither", []), mk("open only", [c("live")]), mk("both, remote is a badge", [c("remote_abroad", "tag"), c("live")]), mk("remote only", [c("remote_abroad")])]).map((r) => r.job.title);
+    expect(out).toEqual(["both, remote is a badge", "remote only", "open only", "neither"]);
+  });
+
   test("rank: bucket, then fit, then pay", () => {
     const mk = (bucket: JobResult["bucket"], fit: JobResult["fit"], payUsd?: number) => ({ bucket, fit, payUsd, claims: [], job: { title: `${bucket}-${fit}-${payUsd}` } }) as unknown as JobResult;
     const out = rank([mk("maybe", "strong"), mk("apply", "ok", 100), mk("apply", "strong", 50), mk("apply", "strong", 90)]).map((r) => r.job.title);

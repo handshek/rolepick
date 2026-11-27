@@ -101,6 +101,20 @@ describe("deep check loop", () => {
     expect(seen[2]).toContain("already ran this search");
   });
 
+  test("a search hit on the company's own job system is pointed out (HN live run: Fly.io's Lever posting was found but not read)", async () => {
+    const web = new FakeWeb({}, { "acme frontend": [
+      { title: "Acme careers", url: "https://acme.com/careers", description: "Join us" },
+      { title: "Frontend Engineer - Acme", url: "https://jobs.lever.co/acme/123", description: "Remote" },
+      { title: "Acme on a job board", url: "https://remoterocketship.com/acme/frontend", description: "US" },
+    ] });
+    const { model, seen } = sequence([toolCall("search", { query: "acme frontend" })], finish([]), finish([]));
+    await deepCheck(cand, deps(web, model));
+    const result = seen[1]!;
+    expect(result).toContain("https://jobs.lever.co/acme/123 [the company's own job system: read this first]");
+    expect(result).toContain("https://acme.com/careers [the company's own site]");
+    expect(result).not.toContain("remoterocketship.com/acme/frontend [");
+  });
+
   test("a model that never finishes ends with every check unknown, not a crash", async () => {
     const web = new FakeWeb({});
     const { model } = sequence([{ type: "text", text: "thinking out loud" }]);
