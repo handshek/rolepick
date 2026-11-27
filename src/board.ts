@@ -4,10 +4,16 @@
 // page text into a list. Lesson: use an agent only where the path isn't known in advance.
 //
 // Cheapest first:
-//   a) read the page you pasted (1 credit) and extract jobs + any filter link + pagination
+//   a) read the page you pasted (1 credit) and extract jobs, filter link, pagination and the job
+//      count the page states ("263 jobs")
 //   b) if the board has its own filtered view that fits your roles better, read that instead (1 credit)
-//   c) if there are more pages than we'd read, try ONE sitemap map call (1 credit, up to 500 job links)
-//   d) otherwise read the next listing pages, up to --pages in total
+//   Then, only when the list looks cut short (fewer jobs than it states, or page links):
+//   c) the board's RSS/Atom feed, fetched directly (0 credits); used only if it holds this page's jobs
+//   d) the listing pages it links to, up to --pages in total (1 credit each; they show location)
+//   e) pages left beyond that: ONE sitemap map call (1 credit, up to 500 job links, titles only)
+//   f) no page links at all: guess ?page=2 and the like, peek at the raw HTML for free, and pay
+//      to read a guess only once it shows jobs page 1 didn't
+//   g) still short: say so, with how many the board states and how many were read
 
 import { generateText, NoObjectGeneratedError, Output, type LanguageModel } from "ai";
 import { z } from "zod";
@@ -15,6 +21,7 @@ import type { Job, Page, Profile, TraceEvent } from "./types.ts";
 import type { Web } from "./web.ts";
 import type { Usage } from "./llm.ts";
 import { urlKey } from "./verify.ts";
+import { feedLinks, parseFeed } from "./feed.ts";
 
 const CHUNK = 60_000; // chars of page text per extraction call
 
@@ -35,6 +42,7 @@ export const Extracted = z.object({
     .describe("A link ON THIS PAGE to the board's own filtered view (category, remote, role) that fits the target roles clearly better than this page. null if none or if this page is already filtered."),
   nextPages: z.array(z.string()).describe("Pagination links on this page (page 2, 3, next), in order"),
   lastPage: z.number().nullable().describe("The highest page number shown in pagination, if any"),
+  statedTotal: z.number().nullable().optional().describe("How many jobs the page says this list has, if it states a number (e.g. '263 active jobs' -> 263). null if no count is shown"),
 });
 type Extracted = z.infer<typeof Extracted>;
 type BoardPage = Omit<Extracted, "jobs"> & { jobs: Job[] };
@@ -45,7 +53,16 @@ Copy URLs exactly as they appear in the page's markdown links. Don't invent jobs
 If a post lists several roles at one company (e.g. Hacker News comments), list each role as its own job with the same url.`;
 
 export type BoardDeps = { web: Web; model: LanguageModel; usage: Usage; profile: Profile; maxPages: number; trace: (e: Omit<TraceEvent, "t">) => void };
-export type BoardResult = { jobs: Job[]; pagesRead: number; strategy: string[]; unreadPages?: number };
+export type BoardResult = {
+  jobs: Job[];
+  pagesRead: number;
+  strategy: string[];
+  unreadPages?: number;
+  /** The job count the board's page states, if it shows one. */
+  statedTotal?: number;
+  /** Set when fewer jobs were read than the board states: one plain sentence, with what to do. */
+  shortfall?: string;
+};
 
 export async function readBoard(boardUrl: string, d: BoardDeps): Promise<BoardResult> {
   const strategy: string[] = [];
@@ -71,49 +88,181 @@ export async function readBoard(boardUrl: string, d: BoardDeps): Promise<BoardRe
     }
   }
 
-  let jobs = ex.jobs;
-  const remaining = Math.max(0, (ex.lastPage ?? (ex.nextPages.length ? 2 : 1)) - 1);
+  let jobs = dedupe(ex.jobs);
+  const stated = ex.statedTotal && ex.statedTotal > 0 ? ex.statedTotal : undefined;
+  const pageLinks = ex.nextPages.filter((u) => sameSite(u, page.url) && urlKey(u) !== urlKey(page.url));
+  // Under 90% of the stated count is "cut short"; 865 of 866 (OpenAI's Ashby board) is a reading slip.
+  const missing = (n: number) => stated !== undefined && n < stated * 0.9;
+  // A page with no jobs isn't a list to page through (a blog's "older posts" isn't more jobs).
+  const cut = jobs.length > 0 && (missing(jobs.length) || pageLinks.length > 0);
+  if (!cut) return { jobs, pagesRead, strategy, statedTotal: stated };
 
-  // c) many pages: one map call can list the whole board's job links
-  if (remaining >= d.maxPages && jobs.length > 0) {
-    const seg = commonSegment(jobs.map((j) => j.url));
+  /** Adds new jobs. A feed or sitemap link already on the list is the same job under another title. */
+  const add = (more: Job[]) => {
+    const before = jobs.length;
+    const known = new Set(jobs.map((j) => urlKey(j.url)));
+    jobs = dedupe([...jobs, ...more.filter((j) => j.from === "page" || !known.has(urlKey(j.url)))]);
+    return jobs.length - before;
+  };
+  const queue = [...pageLinks];
+  const seenPages = new Set([urlKey(page.url), urlKey(boardUrl)]);
+  const lastPage = ex.lastPage ?? 0;
+  const pagesLeft = () => queue.some((u) => !seenPages.has(urlKey(u))) || lastPage > pagesRead;
+  const short = () => (stated !== undefined ? missing(jobs.length) : pagesLeft());
+
+  // c) the feed: free, often the whole list with places stated
+  const raw = await d.web.fetchRaw(page.url);
+  const feed = await findFeed(page.url, raw?.body, jobs, d.web);
+  if (feed) {
+    const added = add(feed.jobs);
+    strategy.push(`read the board's feed ${feed.url}: +${added} jobs (${feed.jobs.length} in it, 0 credits)`);
+  }
+
+  // d) the listing pages it links to, a few at a time
+  while (short() && pagesRead < d.maxPages && queue.length) {
+    const batch: string[] = [];
+    while (queue.length && batch.length < d.maxPages - pagesRead) {
+      const u = queue.shift()!;
+      if (!seenPages.has(urlKey(u))) (seenPages.add(urlKey(u)), batch.push(u));
+    }
+    if (!batch.length) break;
+    pagesRead += batch.length;
+    const read = await Promise.all(batch.map((u) => readListing(u, d).catch((e: Error) => ({ url: u, error: e.message }) as const)));
+    for (const r of read) {
+      if ("error" in r) {
+        strategy.push(`page ${r.url} failed: ${r.error}`);
+        continue;
+      }
+      strategy.push(`read ${r.url}: ${r.ex.jobs.length} jobs`);
+      add(r.ex.jobs);
+      for (const u of r.ex.nextPages) if (sameSite(u, r.url) && !seenPages.has(urlKey(u))) queue.push(u);
+    }
+  }
+
+  // e) more pages than we'll read: one map call lists the rest of the board's job links
+  if (short() && pagesLeft() && d.web.budget.left > 0) {
+    const seg = commonSegment(jobs.filter((j) => j.from === "page").map((j) => j.url));
     if (seg) {
       try {
         const urls = await d.web.map(new URL(page.url).hostname, `/${seg}/`);
         pagesRead++;
-        const known = new Set(jobs.map((j) => urlKey(j.url)));
-        const extra = urls.filter((u) => new URL(u).pathname.startsWith(`/${seg}/`) && !known.has(urlKey(u))).map(jobFromSlug);
-        if (extra.length) {
-          strategy.push(`mapped the site: +${extra.length} job links (titles from the link text only, no location)`);
-          return { jobs: dedupe([...jobs, ...extra]), pagesRead, strategy };
-        }
+        const extra = urls.filter((u) => new URL(u).pathname.startsWith(`/${seg}/`)).map(jobFromSlug);
+        const added = add(extra);
+        if (added) strategy.push(`mapped the site: +${added} job links (titles from the link text only, no location)`);
       } catch (e) {
         strategy.push(`map failed: ${(e as Error).message}`);
       }
     }
   }
 
-  // d) read more listing pages, only if this page had jobs (a blog's "older posts" isn't more jobs)
-  const queue = jobs.length === 0 ? [] : ex.nextPages.filter((u) => sameSite(u, page.url) && urlKey(u) !== urlKey(page.url));
-  const seenPages = new Set([urlKey(page.url)]);
-  while (pagesRead < d.maxPages && queue.length) {
-    const next = queue.shift()!;
-    if (seenPages.has(urlKey(next))) continue;
-    seenPages.add(urlKey(next));
-    try {
-      const p = await d.web.scrape(next);
-      pagesRead++;
-      const pe = await extract(p, d);
-      jobs = jobs.concat(pe.jobs);
-      strategy.push(`read ${next}: ${pe.jobs.length} jobs`);
-      for (const u of pe.nextPages) if (sameSite(u, p.url) && !seenPages.has(urlKey(u))) queue.push(u);
-    } catch (e) {
-      strategy.push(`page ${next} failed: ${(e as Error).message}`);
-      break;
+  // f) no page links at all, but fewer jobs than the page states: try the usual page-2 links
+  if (!feed && !pageLinks.length && short() && raw) {
+    const found = await guessPaging(page.url, raw.body, jobs, d.web);
+    if (found) {
+      strategy.push(`the board has unlisted pages (${found.example}); reading them`);
+      for (let n = 2; short() && pagesRead < d.maxPages; n++) {
+        const u = found.urlFor(n);
+        pagesRead++;
+        try {
+          const r = await readListing(u, d);
+          const added = add(r.ex.jobs);
+          strategy.push(`read ${u}: ${r.ex.jobs.length} jobs`);
+          if (!added) break; // past the end: the board repeats its last page or shows none
+        } catch (e) {
+          strategy.push(`page ${u} failed: ${(e as Error).message}`);
+          break;
+        }
+      }
     }
   }
-  const unreadPages = ex.lastPage ? Math.max(0, ex.lastPage - pagesRead) : undefined;
-  return { jobs: dedupe(jobs), pagesRead, strategy, unreadPages };
+
+  const unreadPages = lastPage ? Math.max(0, lastPage - pagesRead) : undefined;
+  const head = `the board lists ${stated} jobs here; read ${jobs.length}.`;
+  const shortfall =
+    !missing(jobs.length)
+      ? undefined
+      : pagesLeft() && pagesRead >= d.maxPages
+        ? `${head} More pages were left unread (the limit is --pages ${d.maxPages}, 1 credit each); raise it, or paste a narrower link (a category or a search).`
+        : `${head} The rest only show in a browser (scrolling, a button or a sign-in), so paste a narrower link (a category or a search) to reach them.`;
+  return { jobs, pagesRead, strategy, unreadPages, statedTotal: stated, shortfall };
+}
+
+async function readListing(url: string, d: BoardDeps) {
+  const p = await d.web.scrape(url);
+  return { url: p.url || url, ex: await extract(p, d) };
+}
+
+/**
+ * The board's feed, if it has one that IS this list: at least half of the page's jobs must be in it
+ * (so a blog feed, or a feed for another category, is never used) and it must add jobs.
+ */
+async function findFeed(pageUrl: string, html: string | undefined, jobs: Job[], web: Web): Promise<{ url: string; jobs: Job[] } | undefined> {
+  const u = new URL(pageUrl);
+  const path = u.pathname.replace(/\/+$/, "");
+  const candidates = [
+    ...(path && !u.search ? [`${u.origin}${path}.rss`] : []), // We Work Remotely, per category
+    ...(html ? feedLinks(html, pageUrl) : []),
+    `${u.origin}/feed`,
+  ];
+  const onPage = new Set(jobs.map((j) => urlKey(j.url)));
+  for (const c of [...new Set(candidates)]) {
+    const r = await web.fetchRaw(c);
+    if (!r) continue;
+    const items = parseFeed(r.body, c);
+    const keys = new Set(items.map((j) => urlKey(j.url)));
+    const covered = [...onPage].filter((k) => keys.has(k)).length;
+    if (covered >= Math.ceil(onPage.size / 2) && items.some((j) => !onPage.has(urlKey(j.url)))) return { url: c, jobs: items };
+  }
+  return undefined;
+}
+
+/**
+ * Pages a board has but doesn't link to (it loads them as you scroll). Each guess is fetched as raw
+ * HTML for free and counts only if it holds at least 3 job links page 1 doesn't (moaijobs' ?page=2
+ * repeats page 1, so it's refused without a credit spent). A page whose raw HTML shows no job links
+ * is built by JavaScript: nothing can be told from it, so nothing is guessed.
+ */
+async function guessPaging(pageUrl: string, html: string, jobs: Job[], web: Web): Promise<{ example: string; urlFor: (n: number) => string } | undefined> {
+  const seg = commonSegment(jobs.filter((j) => j.from === "page").map((j) => j.url));
+  if (!seg) return undefined;
+  const jobLinks = (body: string, base: string) => {
+    const out = new Set<string>();
+    for (const m of body.matchAll(/href=["']([^"'#]+)["']/gi)) {
+      try {
+        const x = new URL(m[1]!.replace(/&amp;/g, "&"), base);
+        if (x.pathname.startsWith(`/${seg}/`) && x.pathname.length > seg.length + 2) out.add(urlKey(x.toString()));
+      } catch {}
+    }
+    return out;
+  };
+  const first = jobLinks(html, pageUrl);
+  if (!first.size) return undefined;
+  const freshIn = async (u: string) => {
+    const r = await web.fetchRaw(u);
+    return r ? [...jobLinks(r.body, u)].filter((k) => !first.has(k)).length : 0;
+  };
+  const size = jobs.filter((j) => j.from === "page").length;
+  const withParam = (k: string, v: number) => {
+    const x = new URL(pageUrl);
+    x.searchParams.set(k, String(v));
+    return x.toString();
+  };
+  const shapes: ((n: number) => string)[] = [
+    (n) => withParam("page", n),
+    (n) => withParam("p", n),
+    (n) => `${pageUrl.replace(/[?#].*$/, "").replace(/\/+$/, "")}/page/${n}${new URL(pageUrl).search}`,
+    (n) => withParam("start", (n - 1) * size),
+    (n) => withParam("offset", (n - 1) * size),
+  ];
+  const enough = Math.min(3, size);
+  for (const urlFor of shapes) {
+    if ((await freshIn(urlFor(2))) < enough) continue;
+    // Control: the same page with a setting it can't know. If that shows new jobs too, the board
+    // shuffles on every load (LinkedIn did, and "&offset=60" looked like page 2), so nothing is guessed.
+    if ((await freshIn(withParam("js_control", 1))) >= enough) return undefined;
+    return { example: urlFor(2), urlFor };
+  }
+  return undefined;
 }
 
 /** One model call per chunk of page text. Jobs whose link isn't really on the page are dropped. */
@@ -174,6 +323,7 @@ PAGE>>>`,
     filterUrl: filterUrl ? absolute(filterUrl, page.url) : null,
     nextPages: [...new Set(parts.flatMap((p) => p.nextPages).map((u) => absolute(u, page.url)).filter((u): u is string => !!u))],
     lastPage: Math.max(0, ...parts.map((p) => p.lastPage ?? 0)) || null,
+    statedTotal: parts.map((p) => p.statedTotal).find((n) => n != null) ?? null,
   };
 }
 

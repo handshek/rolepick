@@ -20,6 +20,11 @@ export function terminal(r: RunReport, extra: { balance?: number; reportPath?: s
   const n = (b: string) => r.results.filter((x) => x.bucket === b).length;
   const name = (x: JobResult) => jobName(x.job);
   const lines = ["", ` ${c.bold("Results")}   ${c.green(`${n("apply")} apply`)}  ${c.yellow(`${n("maybe")} maybe`)}  ${c.dim(`${n("skip")} skip`)}`];
+  // "0 apply 0 maybe 0 skip" alone reads like a failure; say what the filter saw instead.
+  const considered = r.jobsOnBoard - r.seenBefore.length;
+  if (!r.results.length && !r.error && !r.stopped && considered > 0)
+    lines.push("", ` None of the ${considered} new jobs fit, so none were checked. ${r.skippedNote}`.trimEnd());
+  if (r.shortfall) lines.push("", ` ${c.yellow("Not every job was read:")} ${r.shortfall}`);
 
   for (const x of r.results.filter((x) => x.bucket !== "skip")) {
     lines.push("", ` ${badge(c, x.bucket)}${c.bold(name(x))}${x.job.pay ? c.dim(`   ${x.job.pay}`) : ""}`);
@@ -85,6 +90,7 @@ export function markdown(r: RunReport): string {
     "",
     ...(r.stopped ? [`**Stopped early (Ctrl+C).** Only the ${r.results.length} job${r.results.length === 1 ? "" : "s"} that finished ${r.results.length === 1 ? "is" : "are"} below.`, ""] : []),
     `**How the board was read:** ${r.strategy.join(" → ")}${r.unreadPages ? ` (${r.unreadPages} more pages not read)` : ""}`,
+    ...(r.shortfall ? ["", `**Not every job was read:** ${r.shortfall}`] : []),
     "",
     `**Filter:** ${r.jobsOnBoard} jobs on the board, ${r.seenBefore.length} skipped as seen before, ${r.results.length} picked. ${r.skippedNote}`,
     "",
