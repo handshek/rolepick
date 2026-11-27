@@ -179,6 +179,19 @@ describe("board extraction", () => {
     expect(r.jobsOnBoard).toBe(2);
     expect(r.strategy.join(" ")).toContain("mapped the site");
   });
+
+  test("a page with no jobs isn't paged through (live run: a blog cost 3 credits for 0 jobs)", async () => {
+    const md = `# Blog\n- [Our new SDK](https://b.example.com/blog/sdk)\n[Older posts](https://b.example.com/blog/page/2)`;
+    const web = new FakeWeb({ "https://b.example.com/blog": md, "https://b.example.com/blog/page/2": "# Blog\n[Older](https://b.example.com/blog/page/3)" });
+    const { model } = scriptedModel((system) =>
+      system.includes("You read job-board pages")
+        ? [json({ jobs: [], filterUrl: null, nextPages: ["https://b.example.com/blog/page/2"], lastPage: null })]
+        : [json({ picks: [], skipped: "" })],
+    );
+    const r = await screenBoard("https://b.example.com/blog", { web, model, modelId: "x", profile, seen: new Seen("/tmp/job-screener-none3.json"), trace: () => {} }, opts);
+    expect(web.calls).toEqual(["scrape https://b.example.com/blog"]);
+    expect(r.jobsOnBoard).toBe(0);
+  });
 });
 
 describe("shortlist", () => {

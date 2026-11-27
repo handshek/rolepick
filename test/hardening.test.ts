@@ -5,6 +5,7 @@ import { mkdtempSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { parseOptions } from "../src/options.ts";
+import { makeRunDir } from "../src/report.ts";
 import { Seen } from "../src/seen.ts";
 import { Budget, ContextWeb } from "../src/web.ts";
 import { LiveView } from "../src/ui.ts";
@@ -135,4 +136,11 @@ describe("two runs at once", () => {
     const after = new Seen(file);
     expect([after.get("https://x.test/job/1")?.title, after.get("https://x.test/job/2")?.title]).toEqual(["Job 1", "Job 2"]);
   });
+});
+
+test("two runs started in the same millisecond get their own folders (live run: YC's report overwrote the blog's)", () => {
+  const root = tmp();
+  const a = makeRunDir(root, new Date("2026-11-27T05:48:32.260Z"));
+  const b = makeRunDir(root, new Date("2026-11-27T05:48:32.260Z"));
+  expect([a, b].map((d) => d.slice(root.length + 1))).toEqual(["2026-11-27T05-48-32-260Z", "2026-11-27T05-48-32-260Z-2"]);
 });
