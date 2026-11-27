@@ -53,7 +53,11 @@ export class Budget {
 const DAY = 24 * 60 * 60 * 1000;
 
 export class ContextWeb implements Web {
-  private client: ContextDev;
+  private _client?: ContextDev;
+  /** Made on the first paid call, so a --cache-only replay needs no key. */
+  private get client(): ContextDev {
+    return (this._client ??= new ContextDev({ apiKey: this.opts.apiKey ?? loadContextKey(), timeout: 120_000, maxRetries: 1 }));
+  }
   /** Remaining balance as last reported by Context.dev (free to read; comes with every response). */
   balance?: number;
 
@@ -70,9 +74,7 @@ export class ContextWeb implements Web {
       /** Serve only from the local cache (any age) and never call Context.dev: free replays of real pages. */
       cacheOnly?: boolean;
     } = {},
-  ) {
-    this.client = new ContextDev({ apiKey: opts.apiKey ?? loadContextKey(), timeout: 120_000, maxRetries: 1 });
-  }
+  ) {}
 
   async scrape(url: string, meter?: Meter): Promise<Page> {
     return this.cached("scrape", url, meter, async () => {

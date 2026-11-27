@@ -3,11 +3,17 @@
 
 /** Words that make location text mean "open to someone in India". Word-bounded, so "Indiana" and "Global HQ" don't count. */
 const ABROAD = /\b(anywhere|everywhere|worldwide|world-?wide|internationally|india|asia|asia-pacific|apac|all countries|location[- ]independent|no location)\b|\bany (country|location|time ?zone)\b|\bglobal(ly)?\b(?!\s*(hq|headquarters))/i;
-/** Text that narrows it to somewhere else: "anywhere in the U.S.", "US only", "(US/Canada)". These win over ABROAD. */
-const NARROWED = /\banywhere\s+(in|within|across)\s+(?!(the\s+)?(world|india|asia|apac)\b)|\b(us|u\.s\.?|usa|united states|canada|uk|eu|europe)\s*(-\s*)?(only|based)\b|\((us|usa|u\.s\.?)\b/i;
+/** Text that narrows it to somewhere else: "anywhere in the U.S.", "Canada only", "US citizens only". These win over ABROAD. */
+const REGION = "(u\\.s\\.?a?\\.?|usa|united states|america|americas|north america|canada|uk|united kingdom|eu|europe|emea|latam|latin america)";
+const NARROWED = new RegExp(
+  `\\b(any|every)where\\s+(in|within|across)\\s+(?!(the\\s+)?(world|india|asia|apac)\\b)|\\b${REGION}\\s*(-\\s*)?(only|based)\\b|\\b(citizens?|residents?|nationals?)\\s+only\\b`,
+  "i",
+);
+/** "US" in capitals only, so the word "us" ("join us based anywhere") doesn't narrow anything. */
+const NARROWED_US = /\bUS\b\s*(-\s*)?(only|based)\b|\((US|USA|U\.S\.?)\b/;
 const REMOTE = /\b(remote|distributed|work from home|wfh)\b/i;
 
-export const saysAbroad = (text = "") => ABROAD.test(text) && !NARROWED.test(text);
+export const saysAbroad = (text = "") => ABROAD.test(text) && !NARROWED.test(text) && !NARROWED_US.test(text);
 
 /**
  * How promising a board's location text is, for ordering the shortlist:

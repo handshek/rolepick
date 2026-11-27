@@ -207,7 +207,6 @@ function linkOnPage(abs: string, raw: string, md: string): boolean {
   return [raw, abs, u.pathname + u.search, u.origin + u.pathname].some((c) => c.length > 1 && md.includes(c));
 }
 
-/** "https://site.com/" or "https://site.com/jobs", with no query string. */
 /** The site root, or a generic jobs root like /jobs. Anything naming a role or category is already a filter. */
 export function isFrontPage(u: string): boolean {
   const x = new URL(u);

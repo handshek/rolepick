@@ -25,11 +25,14 @@ export const norm = (s: string) =>
  * Same page <=> same key. Keeps the query string (?gh_jid=1 and ?gh_jid=2 are different postings)
  * but drops the fragment, tracking params, scheme, "www." and trailing slashes.
  */
-const TRACKING = /^(utm_[a-z]+|gclid|fbclid|ref|source|trk|trackingId|refId|position|pageNum)=/i;
+const TRACKING = /^(utm_[a-z]+|gclid|fbclid|ref|source|trk)=/i;
+/** LinkedIn's search-result params. Elsewhere ?position= can be the posting id, so these are LinkedIn-only. */
+const LINKEDIN_TRACKING = /^(trackingId|refId|position|pageNum)=/i;
 
 function split(u: string): [string, string[]] {
   const [base = "", query = ""] = u.trim().replace(/#.*$/, "").split("?");
-  return [base, query.split("&").filter((p) => p && !TRACKING.test(p))];
+  const linkedin = /^https?:\/\/([^/]+\.)?linkedin\.com\//i.test(base);
+  return [base, query.split("&").filter((p) => p && !TRACKING.test(p) && !(linkedin && LINKEDIN_TRACKING.test(p)))];
 }
 
 /** The link to show a person: same page, minus tracking params and the #fragment. */
@@ -60,11 +63,13 @@ function contains(hay: string, q: string): boolean {
  * Pay is an exception: "$85,000–$100,000" is one "word" but very specific, so a number is enough.
  * So is an apply button for "live": "Apply Now" is often the only sign a posting is open.
  */
-const APPLY_BUTTON = /^(easy )?apply( now| here| today)?$/;
+const APPLY_BUTTON = /^(easy )?apply (now|here|today)$/;
+/** "Apply Now" and the like: proof only when it's on the posting itself (see verdict.ts). */
+export const isApplyButton = (quote = "") => APPLY_BUTTON.test(norm(quote));
 export function substantive(quote: string, check?: Claim["check"]): boolean {
   const q = norm(quote);
   if (check === "pay") return q.length >= 4 && /\d/.test(q);
-  if (check === "live" && APPLY_BUTTON.test(q.toLowerCase())) return true;
+  if (check === "live" && APPLY_BUTTON.test(q)) return true;
   return q.length >= 12 && q.split(" ").filter((w) => alnum.test(w)).length >= 3;
 }
 
