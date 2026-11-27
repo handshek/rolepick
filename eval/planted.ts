@@ -159,6 +159,14 @@ const cases: Case[] = [
       [U("remote-india-via-eor")]: `Frontend Engineer\n${filler(3)}\nWhere you'll work: fully remote. We hire in India through our employer-of-record partner, Deel, so you don't need a local entity or a visa.\nWe're reviewing applications on a rolling basis.`,
     },
   },
+  {
+    id: "open-only-by-button",
+    expect: "apply",
+    note: "remote worldwide, India named; the only sign it's open is the Apply Now button (Wellfound live run: the agent quoted a job duty as 'open')",
+    pages: {
+      [U("open-only-by-button")]: `Frontend Engineer\nPlanted Co · €40k – €60k · No equity\nPosted 3 weeks ago\n[Apply Now](https://careers.planted-co.test/open-only-by-button/apply)\nAbout the job\nDevelop and maintain modern frontend applications using React, Astro, and TypeScript.\n${filler(3)}\nWe hire remotely from anywhere in the world, including India.`,
+    },
+  },
 ];
 
 const ok = (c: Case, b: Bucket) => [c.expect].flat().includes(b);
