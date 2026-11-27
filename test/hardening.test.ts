@@ -118,6 +118,6 @@ describe("live view in a small terminal", () => {
     const frame = lastFrame(100, 16, 12);
     expect(frame.length).toBeLessThanOrEqual(15);
     expect(frame.some((l) => /\+\d+ more/.test(l))).toBe(true);
-    expect(frame.filter((l) => l.includes("Growth Platform 11"))).toHaveLength(1);
+    expect(frame.filter((l) => l.includes("starting"))).toHaveLength(1); // the running job is never the one hidden
   });
 });
