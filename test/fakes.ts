@@ -6,12 +6,20 @@ import { Budget, type Web } from "../src/web.ts";
 
 export class FakeWeb implements Web {
   calls: string[] = [];
+  rawCalls: string[] = [];
   constructor(
     private pages: Record<string, string>,
     private searches: Record<string, SearchHit[]> = {},
     readonly budget = new Budget(100),
     private maps: Record<string, string[]> = {},
+    /** Free plain fetches (feeds, raw HTML): url -> body. Missing = the fetch failed. */
+    private raws: Record<string, string> = {},
   ) {}
+  async fetchRaw(url: string): Promise<{ url: string; status: number; body: string } | null> {
+    this.rawCalls.push(url);
+    const body = this.raws[url];
+    return body === undefined ? null : { url, status: 200, body };
+  }
   async scrape(url: string, meter?: { credits: number }): Promise<Page> {
     this.budget.reserve();
     if (meter) meter.credits++;
