@@ -196,7 +196,7 @@ export class LiveView {
 
   private draw(final = false) {
     this.frame++;
-    const width = Math.max(40, (this.out.columns ?? 100) - 1);
+    const width = Math.max(1, (this.out.columns ?? 100) - 1);
     const lines = this.render(final).map((l) => fit(l, width));
     let s = this.drawn ? `\x1b[${this.drawn}A\r` : "";
     s += "\x1b[J";
@@ -220,9 +220,14 @@ export class LiveView {
       if (key !== "checks") continue;
 
       const jobs = [...this.jobs.values()];
-      const room = Math.max(3, (this.out.rows ?? 40) - 10);
+      // The whole block must fit on screen to be redrawn in place: 3 stages, the jobs, "+N more", a blank and the footer.
+      const room = Math.max(1, (this.out.rows ?? 40) - 7);
       let shown = jobs;
-      if (jobs.length > room) shown = [...jobs.filter((j) => j.status !== "waiting"), ...jobs.filter((j) => j.status === "waiting").slice(0, 1)];
+      if (jobs.length > room) {
+        const rank = (j: JobView) => (j.status === "running" ? 0 : j.status === "waiting" ? 2 : 1);
+        const keep = new Set([...jobs].sort((a, b) => rank(a) - rank(b)).slice(0, room - 1));
+        shown = jobs.filter((j) => keep.has(j));
+      }
       const nameW = Math.min(42, Math.max(...shown.map((j) => Bun.stringWidth(name(j))), 10));
       for (const j of shown) {
         const label = cut(name(j), nameW).padEnd(nameW);
@@ -231,7 +236,7 @@ export class LiveView {
         else if (j.status === "failed") out.push(`   ${c.red("✖")}         ${label}  ${c.red("failed")}`);
         else out.push(`   ${badge(c, j.bucket!)}  ${label}  ${c.dim(j.reason ?? "")}`);
       }
-      if (jobs.length > shown.length) out.push(`             ${c.dim(`+${jobs.length - shown.length} waiting`)}`);
+      if (jobs.length > shown.length) out.push(`             ${c.dim(`+${jobs.length - shown.length} more`)}`);
     }
 
     const b = this.o.budget;
