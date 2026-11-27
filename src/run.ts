@@ -23,6 +23,8 @@ export type RunReport = {
   unreadPages?: number;
   /** Fewer jobs read than the board states: what's missing and what to paste instead. */
   shortfall?: string;
+  /** The link redirected to a different page (a dead category can land on the home page). */
+  movedTo?: string;
   jobsOnBoard: number;
   seenBefore: SeenEntry[];
   skippedNote: string;
@@ -74,6 +76,7 @@ export async function screenBoard(
     report.strategy = b.strategy;
     report.unreadPages = b.unreadPages;
     report.shortfall = b.shortfall;
+    report.movedTo = b.movedTo;
     report.jobsOnBoard = b.jobs.length;
     b.jobs.forEach((j) => boardUrls.add(j.url));
     trace({ kind: "board", jobs: b.jobs.length, strategy: b.strategy, statedTotal: b.statedTotal, shortfall: b.shortfall });

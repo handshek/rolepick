@@ -186,9 +186,9 @@ describe("verdict", () => {
     const unopened = "The posting couldn't be opened, so only the board's listing was seen. Open the link and check where they hire and that it's still open.";
     expect(toResult(cand, out([], [])).toCheck).toBe(unopened);
     expect(toResult(cand, out([], [{ url: "https://board.example.com/jobs", title: "board listing", markdown: "AI engineer · Remote" }])).toCheck).toBe(unopened);
-    expect(toResult(cand, out([tag, vc("live", "meets")])).toCheck).toBe('Only a badge says it\'s open worldwide ("Anywhere in the World"). Ask whether they hire in India.');
+    expect(toResult(cand, out([tag, vc("live", "meets")])).toCheck).toBe('Only a badge on the board says you can work from India ("Anywhere in the World"). Ask whether they hire in India.');
     expect(toResult(cand, out([vc("remote_abroad", "meets")])).toCheck).toBe("Remote from India is quoted, but it's not confirmed the job is still open. Open the link and look for an apply button or a deadline.");
-    expect(toResult(cand, out([tag])).toCheck).toBe('Only a badge says it\'s open worldwide ("Anywhere in the World"). Ask whether they hire in India. Also check it\'s still open.');
+    expect(toResult(cand, out([tag])).toCheck).toBe('Only a badge on the board says you can work from India ("Anywhere in the World"). Ask whether they hire in India. Also check it\'s still open.');
     const disagree = [vc("remote_abroad", "meets"), { ...vc("remote_abroad", "conflicts"), quote: "Must live in the US." }, vc("live", "meets")];
     expect(toResult(cand, out(disagree)).toCheck).toBe('Two sources disagree on where you can work from ("We hire from anywhere in the world." vs "Must live in the US."). Ask which is right.');
     expect(toResult(cand, out([vc("remote_abroad", "meets"), vc("live", "meets")]), { bucket: "maybe", reason: "remote_abroad: quote doesn't support it (x)" }).toCheck).toBe('The quote for working from India didn\'t hold up on a second look ("We hire from anywhere in the world."). Ask whether they hire in India.');
