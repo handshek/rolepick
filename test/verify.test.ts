@@ -59,7 +59,7 @@ describe("quote grounding", () => {
   });
 });
 
-const vc = (check: VerifiedClaim["check"], status: VerifiedClaim["status"]): VerifiedClaim => ({ check, status, quote: "some quoted words here", note: "", grounding: "grounded", modelStatus: status });
+const vc = (check: VerifiedClaim["check"], status: VerifiedClaim["status"]): VerifiedClaim => ({ check, status, quote: "We hire from anywhere in the world.", note: "", grounding: "grounded", modelStatus: status });
 
 describe("verdict", () => {
   test("apply needs remote and live both verified", () => {
@@ -81,6 +81,12 @@ describe("verdict", () => {
     expect(r.bucket).toBe("skip");
     expect(r.reasons.join(" ")).toContain("overrule a board tag");
     expect(decide([vc("remote_abroad", "meets"), tag("conflicts"), vc("live", "meets")]).bucket).toBe("apply");
+  });
+  test("a short label can't make Apply even when the model calls it explicit (Wellfound rerun: same quote, Apply once and Maybe once)", () => {
+    const label = { ...vc("remote_abroad", "meets"), kind: "explicit" as const, quote: "Hires remotely in Everywhere" };
+    expect(decide([label, vc("live", "meets")]).bucket).toBe("maybe");
+    expect(decide([{ ...label, quote: "Remote only • Everywhere, all countries welcome" }, vc("live", "meets")]).bucket).toBe("maybe");
+    expect(decide([{ ...label, quote: "We hire remotely from anywhere in the world, including India." }, vc("live", "meets")]).bucket).toBe("apply");
   });
   test("a board tag alone is not enough for apply", () => {
     const r = decide([{ ...vc("remote_abroad", "meets"), kind: "tag", quote: "Anywhere in the World" }, vc("live", "meets")]);
