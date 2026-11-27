@@ -119,6 +119,10 @@ describe("board extraction", () => {
     expect(isFrontPage("https://www.moaijobs.com/")).toBe(true);
     expect(isFrontPage("https://weworkremotely.com/categories/remote-front-end-programming-jobs")).toBe(false);
     expect(isFrontPage("https://www.linkedin.com/jobs/search/?keywords=frontend")).toBe(false);
+    // RemoteOK live run: a one-segment category is still a category (it swapped front-end for all dev jobs).
+    expect(isFrontPage("https://remoteok.com/remote-frontend-jobs")).toBe(false);
+    expect(isFrontPage("https://example.com/jobs")).toBe(true);
+    expect(isFrontPage("https://example.com/careers/")).toBe(true);
   });
 
   test("relative links resolve, invented links drop, listing text is kept verbatim", async () => {
