@@ -51,7 +51,7 @@ Today is ${new Date().toISOString().slice(0, 10)}.
 
 Checks (report every one):
 - remote_abroad: ${p.location}
-- live: Is the posting still open on the company's own careers page or ATS (Ashby, Greenhouse, Lever, Workable, YC...)? conflicts = closed, removed, "no longer accepting applications".
+- live: Is the posting still open on the company's own careers page or ATS (Ashby, Greenhouse, Lever, Workable, YC...)? conflicts = closed, removed, "no longer accepting applications". For meets, quote what shows it's open: an apply button's label ("Apply Now" is allowed on its own), "accepting applications", or a future deadline. A job duty or a posting date doesn't show it.
 - role_fit: Does the real job match these roles: ${p.roles.join("; ")}, at these levels: ${p.levels.join("; ")}? conflicts = clearly a different role or level.
 - pay: ${p.pay} meets = pay is stated (quote it). unknown = not stated. Never "conflicts".
 
