@@ -5,7 +5,8 @@
 // office". So one small model call reads each deciding claim next to its quote and answers: does
 // the quote actually support it?
 //
-//   apply → checks the "meets" quotes for remote and open, quote ONLY. Any "no" → maybe.
+//   apply → checks the "meets" quotes for remote and open, quote ONLY. Each check needs one quote
+//           that holds up (a weaker extra quote for the same check does not count against it); else maybe.
 //           A false Apply is the most expensive mistake, and the quote is what you'll read.
 //   skip  → checks the "conflicts" quotes that caused the skip, with the page text around each
 //           quote (an "HQ" line next to "Location type: On-site" means something). If none of them
@@ -62,13 +63,16 @@ export async function quotesSupport(
   });
   usage.add(r.usage);
   const answers = (r.output as z.infer<typeof Verdicts>).answers;
-  const problems: string[] = [];
+  const why: Record<string, string> = {};
   const supported = key.map((c, i) => {
     // Match by number; if the model numbered them differently (e.g. from 1) but answered every one, go by order.
     const a = answers.find((x) => x.n === i) ?? (answers.length === key.length ? answers[i] : undefined);
     // No answer counts as "doesn't support": being unsure should never decide a verdict.
-    if (!a || !a.supports) problems.push(`${c.check}: quote doesn't support it${a ? ` (${a.why})` : " (no answer)"}`);
+    if (!a?.supports) why[c.check] ??= a ? a.why : "no answer";
     return !!a?.supports;
   });
+  // Each check needs ONE quote that holds up; a weaker extra quote for it doesn't sink the job (Evaboot).
+  const checks = [...new Set(key.map((c) => c.check))];
+  const problems = checks.filter((ch) => !key.some((c, i) => c.check === ch && supported[i])).map((ch) => `${ch}: quote doesn't support it (${why[ch]})`);
   return { ok: problems.length === 0, problems, supported };
 }

@@ -49,8 +49,14 @@ export function decide(claims: VerifiedClaim[], job: Partial<Pick<Job, "company"
   const company = job.company ?? "";
   const same = (a?: string, b?: string) => !!a && !!b && urlKey(a) === urlKey(b);
   const onBoard = (c: VerifiedClaim) => same(c.url, job.listingUrl) && !same(c.url, job.url);
+  // Another site's label ("Founding Team Member | United States" on an aggregator) is a guess, not
+  // the company's rule: it can't hide a job. The company's pages, the posting and the board still count.
+  const elsewhere = (c: VerifiedClaim) => !!c.url && !isCompanySource(c.url, company) && !same(c.url, job.url) && !same(c.url, job.listingUrl);
+  const guesses = get(claims, "remote_abroad").filter((c) => c.status === "conflicts" && (c.kind === "tag" || isLabel(c.quote)) && elsewhere(c));
+  if (guesses.length) reasons.push(`only another site's label says no ("${guesses[0]!.quote}"); the company's own pages don't`);
   // A remote "meets" tag without a worldwide/India scope ("Remote", "San Francisco · Remote") proves nothing.
   const remote = get(claims, "remote_abroad")
+    .filter((c) => !guesses.includes(c))
     .map((c) => (c.status === "meets" && c.kind !== "tag" && (isLabel(c.quote) || onBoard(c)) ? { ...c, kind: "tag" as const } : c))
     .filter((c) => !(c.status === "meets" && c.kind === "tag" && !saysAbroad(c.quote)));
   // An apply button proves the job is open only on the posting itself or the company's page;
@@ -129,8 +135,10 @@ function toCheck(reasons: string[], claims: VerifiedClaim[]): string {
   const has = (s: string) => reasons.some((r) => r.includes(s));
   const q = (check: string, status: string) => claims.find((c) => c.check === check && c.status === status)?.quote;
   const open = !has("still-open not confirmed");
+  if (has("only another site's label says no")) return `Another site says "${claims.find((c) => c.check === "remote_abroad" && c.status === "conflicts")?.quote}", but the company's own pages don't. Ask whether they hire in India.`;
   if (has("the quote behind Skip doesn't hold up")) return `It looked like a Skip, but this quote doesn't clearly rule you out: "${q("remote_abroad", "conflicts") ?? q("live", "conflicts")}". Read it and decide.`;
-  if (has("doesn't support it")) return "A quote didn't hold up on a second look. Read the quotes yourself before applying.";
+  if (has("remote_abroad: quote doesn't support it")) return `The quote for working from India didn't hold up on a second look ("${q("remote_abroad", "meets")}"). Ask whether they hire in India.`;
+  if (has("live: quote doesn't support it")) return `The quote for still open didn't hold up on a second look ("${q("live", "meets")}"). Open the link to check it's still taking applications.`;
   if (has("remote_abroad: sources disagree")) return `Two sources disagree on where you can work from ("${q("remote_abroad", "meets")}" vs "${q("remote_abroad", "conflicts")}"). Ask which is right.`;
   if (has("live: sources disagree")) return `Two sources disagree on whether it's still open ("${q("live", "meets")}" vs "${q("live", "conflicts")}"). Open the link to check.`;
   if (has("role looks like a mismatch")) return "Remote and open are both quoted, but the role may not fit. Read the job description.";
