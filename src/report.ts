@@ -7,6 +7,7 @@ import type { JobResult } from "./types.ts";
 import { createColors } from "picocolors";
 import { badge, cut, jobName, shortReason } from "./format.ts";
 import { cleanUrl } from "./verify.ts";
+import { isEmptyRemoteLabel } from "./verdict.ts";
 
 const CHECK_LABEL: Record<string, string> = { remote_abroad: "remote", live: "open" };
 
@@ -33,7 +34,8 @@ export function terminal(r: RunReport, extra: { balance?: number; reportPath?: s
     lines.push("", ` ${badge(c, x.bucket)}${c.bold(name(x))}${x.job.pay ? c.dim(`   ${x.job.pay}`) : ""}`);
     if (x.bucket === "maybe") lines.push(`        ${c.yellow("to check:")} ${x.toCheck ?? shortReason(x.reasons[0] ?? "")}`);
     const shown = new Set<string>();
-    for (const cl of x.claims.filter((cl) => cl.check in CHECK_LABEL && cl.status !== "unknown")) {
+    // A label the verdict ignored ("Hires remotely in") isn't shown as a ✓: it proved nothing.
+    for (const cl of x.claims.filter((cl) => cl.check in CHECK_LABEL && cl.status !== "unknown" && !isEmptyRemoteLabel(cl))) {
       const key = `${cl.check}|${cl.status}|${(cl.quote ?? "").replace(/\s+/g, " ").trim().toLowerCase()}`;
       if (shown.has(key)) continue; // the same sentence found on two pages
       shown.add(key);
