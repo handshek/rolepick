@@ -179,9 +179,13 @@ describe("verdict", () => {
   test("each Maybe says what to check, in plain words", async () => {
     const { toResult } = await import("../src/verdict.ts");
     const cand = { job: { title: "FE", company: "Acme", url: "https://acme.com/jobs/1", from: "page" }, fit: "strong", why: "" } as const;
-    const out = (claims: VerifiedClaim[]) => ({ claims, summary: "", pages: [], stats: {} }) as never;
+    const out = (claims: VerifiedClaim[], pages = [{ url: "https://acme.com/jobs/1", title: "", markdown: "" }]) => ({ claims, summary: "", pages, stats: {} }) as never;
     const tag = { ...vc("remote_abroad", "meets"), kind: "tag" as const, quote: "Anywhere in the World" };
     expect(toResult(cand, out([vc("live", "meets")])).toCheck).toBe("The posting never says where you can work from. Ask whether they hire in India.");
+    // Replay of the moaijobs run: no page could be opened, and it still said "never says where".
+    const unopened = "The posting couldn't be opened, so only the board's listing was seen. Open the link and check where they hire and that it's still open.";
+    expect(toResult(cand, out([], [])).toCheck).toBe(unopened);
+    expect(toResult(cand, out([], [{ url: "https://board.example.com/jobs", title: "board listing", markdown: "AI engineer · Remote" }])).toCheck).toBe(unopened);
     expect(toResult(cand, out([tag, vc("live", "meets")])).toCheck).toBe('Only a badge says it\'s open worldwide ("Anywhere in the World"). Ask whether they hire in India.');
     expect(toResult(cand, out([vc("remote_abroad", "meets")])).toCheck).toBe("Remote from India is quoted, but it's not confirmed the job is still open. Open the link and look for an apply button or a deadline.");
     expect(toResult(cand, out([tag])).toCheck).toBe('Only a badge says it\'s open worldwide ("Anywhere in the World"). Ask whether they hire in India. Also check it\'s still open.');

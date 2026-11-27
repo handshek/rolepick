@@ -17,7 +17,7 @@
 //
 // Inside each bucket: strong role fit first, then higher pay.
 
-import type { Bucket, Candidate, Job, JobResult, VerifiedClaim } from "./types.ts";
+import { BOARD_LISTING, type Bucket, type Candidate, type Job, type JobResult, type VerifiedClaim } from "./types.ts";
 import type { AgentOutput } from "./agent.ts";
 import { isCompanySource, saysAbroad } from "./location.ts";
 import { isApplyButton, urlKey } from "./verify.ts";
@@ -125,13 +125,13 @@ export function toResult(c: Candidate, out: AgentOutput, override?: { bucket: Bu
     claims: out.claims,
     summary: out.summary,
     payUsd: parsePayUsd(payClaim?.quote ?? c.job.pay),
-    toCheck: (override?.bucket ?? bucket) === "maybe" ? toCheck(override ? [override.reason] : reasons, out.claims) : undefined,
+    toCheck: (override?.bucket ?? bucket) === "maybe" ? toCheck(override ? [override.reason] : reasons, out.claims, out.pages.some((p) => p.title !== BOARD_LISTING)) : undefined,
     stats: out.stats,
   };
 }
 
 /** What a person should check next, from the reason the job is a Maybe. */
-function toCheck(reasons: string[], claims: VerifiedClaim[]): string {
+function toCheck(reasons: string[], claims: VerifiedClaim[], readAPage: boolean): string {
   const has = (s: string) => reasons.some((r) => r.includes(s));
   const q = (check: string, status: string) => claims.find((c) => c.check === check && c.status === status)?.quote;
   const open = !has("still-open not confirmed");
@@ -145,6 +145,8 @@ function toCheck(reasons: string[], claims: VerifiedClaim[]): string {
   const also = open ? "" : " Also check it's still open.";
   const badges = claims.filter((c) => c.check === "remote_abroad" && c.status === "meets");
   if (has("only a board tag")) return `Only a badge says it's open worldwide ("${(badges.find((c) => saysAbroad(c.quote)) ?? badges[0])?.quote}"). Ask whether they hire in India.${also}`;
+  // Nothing opened (a dead link, a failed read, a replay without the page): don't claim the posting is silent.
+  if (!readAPage && has("remote-from-India not confirmed")) return "The posting couldn't be opened, so only the board's listing was seen. Open the link and check where they hire and that it's still open.";
   if (has("remote-from-India not confirmed")) return `The posting never says where you can work from. Ask whether they hire in India.${also}`;
   return "Remote from India is quoted, but it's not confirmed the job is still open. Open the link and look for an apply button or a deadline.";
 }

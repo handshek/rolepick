@@ -15,7 +15,7 @@
 import { isAtsUrl, isCompanySource } from "./location.ts";
 import { generateText, tool, type LanguageModel, type ModelMessage, type ToolResultPart } from "ai";
 import { z } from "zod";
-import { CHECKS, type Candidate, type Claim, type Page, type Profile, type SearchHit, type TraceEvent, type VerifiedClaim } from "./types.ts";
+import { BOARD_LISTING, CHECKS, type Candidate, type Claim, type Page, type Profile, type SearchHit, type TraceEvent, type VerifiedClaim } from "./types.ts";
 import { BudgetError, type Web } from "./web.ts";
 import type { Usage } from "./llm.ts";
 import { norm, urlKey, verifyClaims } from "./verify.ts";
@@ -97,7 +97,7 @@ export async function deepCheck(c: Candidate, d: AgentDeps): Promise<AgentOutput
   // Evidence store. The board listing counts as a page the agent "read" (verbatim board text, 0 credits).
   const pages = new Map<string, Page>();
   // Filed under the board page it came from, so a quote from it is never mistaken for the company's own page.
-  const boardListing: Page | undefined = c.job.listing ? { url: c.job.listingUrl ?? c.job.url, title: "board listing", markdown: c.job.listing } : undefined;
+  const boardListing: Page | undefined = c.job.listing ? { url: c.job.listingUrl ?? c.job.url, title: BOARD_LISTING, markdown: c.job.listing } : undefined;
   const snippets: SearchHit[] = [];
   const seenCalls = new Set<string>();
 
