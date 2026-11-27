@@ -127,6 +127,7 @@ A moaijobs run picked 0 jobs, and the terminal said only "0 apply 0 maybe 0 skip
 25. **A shuffling board looked like it had a page 2.** LinkedIn shows different jobs on every load, so `&offset=60` "had new jobs". Fix: each guess is checked against the same page with a meaningless setting added; if that shows new jobs too, nothing is guessed.
 26. **A replay said "the posting never says where you can work from"** about postings it never opened (they weren't saved). A dead link would say the same live. Fix: if no page was opened, the Maybe says so.
 27. **A filtered page's feed undid the filter.** moaijobs' remote page points to the whole site's feed: "90 → 320 jobs" was really 222 on-site jobs (Tel Aviv, Paris, …) and 8 remote ones. Fix: a feed counts only if the page's jobs sit together at one end of it, not scattered through it. When every job on the page shares a word in its place ("remote"), the feed is first cut down to its jobs with that word. moaijobs' feed writes most remote jobs as just "San Francisco", so it can't be cut down and is ignored.
+28. **One live run picked 0 jobs where replays picked 3.** On the same 88 moaijobs titles, the shortlist once reasoned that "Remote · San Francisco" conflicts with India, which is the opposite of its instructions. Haiku ignores temperature, so its answer varies. Fix: two shortlist passes run at once and are merged. Jobs both passes picked go first. That costs about $0.002 more per run. Six merged runs on that list all picked the same top 2 (Writer, OpenAI).
 
 ## Measured (2026-11-26, Haiku 5.5)
 
