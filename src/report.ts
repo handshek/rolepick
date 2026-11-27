@@ -6,6 +6,7 @@ import type { RunReport } from "./run.ts";
 import type { JobResult } from "./types.ts";
 import { createColors } from "picocolors";
 import { badge, cut, jobName, shortReason } from "./format.ts";
+import { cleanUrl } from "./verify.ts";
 
 const CHECK_LABEL: Record<string, string> = { remote_abroad: "remote", live: "open" };
 
@@ -27,7 +28,7 @@ export function terminal(r: RunReport, extra: { balance?: number; reportPath?: s
       const mark = cl.status === "meets" ? c.green("✓") : c.red("✗");
       lines.push(`        ${mark} ${c.dim(CHECK_LABEL[cl.check]!.padEnd(7))}${cut(`"${(cl.quote ?? "").replace(/\s+/g, " ")}"`, width - 20)}`);
     }
-    lines.push(`        ${c.dim(x.job.url)}`);
+    lines.push(`        ${c.dim(cleanUrl(x.job.url))}`);
   }
 
   const skips = r.results.filter((x) => x.bucket === "skip");

@@ -25,13 +25,22 @@ export const norm = (s: string) =>
  * Same page <=> same key. Keeps the query string (?gh_jid=1 and ?gh_jid=2 are different postings)
  * but drops the fragment, tracking params, scheme, "www." and trailing slashes.
  */
+const TRACKING = /^(utm_[a-z]+|gclid|fbclid|ref|source|trk|trackingId|refId|position|pageNum)=/i;
+
+function split(u: string): [string, string[]] {
+  const [base = "", query = ""] = u.trim().replace(/#.*$/, "").split("?");
+  return [base, query.split("&").filter((p) => p && !TRACKING.test(p))];
+}
+
+/** The link to show a person: same page, minus tracking params and the #fragment. */
+export function cleanUrl(u: string): string {
+  const [base, params] = split(u);
+  return params.length ? `${base}?${params.join("&")}` : base;
+}
+
 export function urlKey(u: string): string {
-  const noFrag = u.trim().replace(/#.*$/, "");
-  const [base = "", query = ""] = noFrag.split("?");
-  const params = query
-    .split("&")
-    .filter((p) => p && !/^(utm_[a-z]+|gclid|fbclid|ref|source|trk|trackingId|refId|position|pageNum)=/i.test(p))
-    .sort();
+  const [base, unsorted] = split(u);
+  const params = unsorted.sort();
   const s = base.replace(/^https?:\/\//i, "").replace(/^www\./i, "").replace(/\/+$/, "").toLowerCase();
   return params.length ? `${s}?${params.join("&")}` : s;
 }
