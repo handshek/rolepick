@@ -9,7 +9,7 @@
 //   c) if there are more pages than we'd read, try ONE sitemap map call (1 credit, up to 500 job links)
 //   d) otherwise read the next listing pages, up to --pages in total
 
-import { generateText, Output, type LanguageModel } from "ai";
+import { generateText, NoObjectGeneratedError, Output, type LanguageModel } from "ai";
 import { z } from "zod";
 import type { Job, Page, Profile, TraceEvent } from "./types.ts";
 import type { Web } from "./web.ts";
@@ -120,8 +120,8 @@ export async function readBoard(boardUrl: string, d: BoardDeps): Promise<BoardRe
 export async function extract(page: Page, d: Pick<BoardDeps, "model" | "usage" | "profile" | "trace">): Promise<BoardPage> {
   const chunks = chunk(page.markdown, CHUNK);
   d.trace({ kind: "extract_start", url: page.url, chunks: chunks.length });
-  const parts = await Promise.all(
-    chunks.map(async (text, i) => {
+  const read = async (text: string, label: string, depth: number): Promise<Extracted[]> => {
+    try {
       const r = await generateText({
         model: d.model,
         system: SYSTEM,
@@ -129,15 +129,23 @@ export async function extract(page: Page, d: Pick<BoardDeps, "model" | "usage" |
         maxOutputTokens: 32_000,
         prompt: `Target roles (for choosing filterUrl only): ${d.profile.roles.join("; ")}. Remote from India.
 
-Board page ${page.url} (part ${i + 1} of ${chunks.length}), title "${page.title}":
+Board page ${page.url} (${label}), title "${page.title}":
 <<<PAGE
 ${text}
 PAGE>>>`,
       });
       d.usage.add(r.usage);
-      return r.output as Extracted;
-    }),
-  );
+      return [r.output as Extracted];
+    } catch (e) {
+      // Too many jobs for one answer (it stopped mid-list): read each half on its own.
+      if (!(NoObjectGeneratedError.isInstance(e) && e.finishReason === "length" && depth < 3)) throw e;
+      d.usage.add(e.usage);
+      const pieces = chunk(text, Math.ceil(text.length / 2)); // two, or three when the newline cut lands early
+      d.trace({ kind: "extract_split", url: page.url, part: label, chars: text.length });
+      return (await Promise.all(pieces.map((p, k) => read(p, `${label}, piece ${k + 1} of ${pieces.length}`, depth + 1)))).flat();
+    }
+  };
+  const parts = (await Promise.all(chunks.map((text, i) => read(text, `part ${i + 1} of ${chunks.length}`, 0)))).flat();
   const raw = parts.flatMap((p) => p.jobs);
   const jobs: Job[] = [];
   let dropped = 0;
