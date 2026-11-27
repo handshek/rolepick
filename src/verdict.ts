@@ -30,10 +30,21 @@ const get = (cs: VerifiedClaim[], check: VerifiedClaim["check"]) => cs.filter((c
  */
 export type Decision = { bucket: Bucket; reasons: string[]; basis: VerifiedClaim[] };
 
+/**
+ * The model labels each quote explicit or tag, and it isn't consistent about field labels like
+ * Wellfound's "Hires remotely in Everywhere". For a remote "meets" quote (the side that can make
+ * Apply) the app decides: four words or fewer, or a "•"/"·"/"|" separator, is a label.
+ */
+function isLabel(quote = ""): boolean {
+  return /[•·|]/.test(quote) || quote.split(/\s+/).filter((w) => /[\p{L}\p{N}]/u.test(w)).length <= 4;
+}
+
 export function decide(claims: VerifiedClaim[], company = ""): Decision {
   const reasons: string[] = [];
   // A remote "meets" tag without a worldwide/India scope ("Remote", "San Francisco · Remote") proves nothing.
-  const remote = get(claims, "remote_abroad").filter((c) => !(c.status === "meets" && c.kind === "tag" && !saysAbroad(c.quote)));
+  const remote = get(claims, "remote_abroad")
+    .map((c) => (c.status === "meets" && c.kind !== "tag" && isLabel(c.quote) ? { ...c, kind: "tag" as const } : c))
+    .filter((c) => !(c.status === "meets" && c.kind === "tag" && !saysAbroad(c.quote)));
   const live = get(claims, "live");
   const fit = get(claims, "role_fit");
   const has = (cs: VerifiedClaim[], s: VerifiedClaim["status"]) => cs.some((c) => c.status === s);
