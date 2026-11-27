@@ -79,6 +79,21 @@ That was a single-role checker, built Oct 28–29:
 9. **Credits went to office jobs** (moaijobs: 500 jobs, 470 from the sitemap with titles only). Fix: code orders the shortlist by the location the board shows. Only partly fixed: title-only jobs can't be sorted, so on boards like this paste a filtered (remote) link if the board has one.
 10. **The agent loop crashed on a bad tool call** (planted eval, while checking the fixes above). When the model sent invalid arguments, the AI SDK answered the call and so did our loop, and the API rejects two answers to one call. Fix: one reply per call, with a test.
 
+### Break-it pass (2026-11-27)
+
+Free attacks first (bad flags and links, missing keys, broken files, small terminals, Ctrl+C, trick pages), then 7 real boards. Each fix has a test or eval case committed before it.
+
+11. **A typo removed the credit cap.** `--max-credits abc` made the cap `NaN`, and every "over the cap?" check is false against `NaN`. `--concurrency 0` crashed, and `--max-jobs abc` quietly checked nothing. Fix: every flag is parsed once in [`options.ts`](src/options.ts), mistakes are one line (no stack trace), and the budget refuses a cap that isn't a whole number.
+12. **One half-written file broke every later run.** A cache page or `seen.json` cut short by a crash was fatal. Fix: files are written to a temp file and renamed; an unreadable cache page counts as not cached; an unreadable `seen.json` is moved aside with a warning.
+13. **Two runs at once stepped on each other.** They shared one `runs/` folder (same millisecond) and the last to finish erased the other's checked jobs. Fix: one folder per run; `seen.json` is merged on save.
+14. **The live view broke in a narrow or short terminal**, printing stale copies of itself. Fix: lines fit the real width, and a long job list keeps running jobs on screen with "+N more".
+15. **"Anywhere in the U.S." counted as open to India**, and so did "International Falls" and "World Trade Center"; Wellfound's "Everywhere" didn't. Fix: a narrowing phrase ("anywhere in <region>", "US only", "(US/…") wins.
+16. **The same label gave Apply once and Maybe once** (Wellfound, rerun on saved pages): the model called "Hires remotely in Everywhere" explicit one time and a tag the next. Fix: the app decides that a remote quote of four words or fewer, or one with a "•", is a tag, so it can't make Apply alone.
+17. **"Apply Now" couldn't prove a job is open**, because every quote needed 3 words, so the agent quoted a job duty instead (Wellfound). Fix: an apply button's label grounds the "open" check only, and the agent and the second look are told what counts as open (also "reviewing applications on a rolling basis").
+18. **A blog cost 3 credits for 0 jobs**: it followed "older posts". Fix: no paging when the first page has no jobs, and a warning that the link isn't a job board.
+19. **OpenAI's Ashby board (866 jobs) failed the whole run.** A 60k-character part held ~290 jobs, and the answer hit the 32,000-token output limit. Fix: that part is split in half and read again.
+20. **It swapped the board again** (RemoteOK): `/remote-frontend-jobs` has one path segment, so it passed as a front page and the broader "dev jobs" filter was followed. Fix: only the site root or a bare `/jobs`-style page is a front page.
+
 ## Measured (2026-11-26, Haiku 5.5)
 
 | run | Context.dev credits | model cost | time | result |
@@ -90,8 +105,15 @@ That was a single-role checker, built Oct 28–29:
 | WWR, 3rd run (5 jobs) | 16 (hit the cap) | $0.065 | 145 s | 2 Skip, 3 Maybe (failures 4–5) |
 | moaijobs (5 jobs) | 14 | $0.021 | 74 s | 5 Skip, all office or hybrid (failures 7–9) |
 | WWR, cache-only replay (after 7–10) | 0 | $0.017 | 38 s | 2 Skip, each on a clear US-only sentence that passed the second look |
+| WWR full-stack (5 jobs, run by Abhi) | 8 | $0.054 | 117 s | 1 Apply (Volga Partners, India remote), 2 Maybe, 2 Skip |
+| planted eval, 18 cases × 3 runs (after failures 11–20) | 0 | $0.066 | 51 s | 54/54 |
+| YC remote SWE (3 jobs) | 1 | $0.004 | 21 s | 0 picked: of 28, all senior, intern, or Remote (US/CA) |
+| HN Who's hiring, Nov 2026 (one 432k-char page, 3 jobs) | 12 | $0.082 | 127 s | 398 jobs read; 3 Maybe |
+| Wellfound frontend (3 jobs) | 11 | $0.019 | 70 s | 3 Maybe (failures 15–17) |
+| LinkedIn guest search, India, remote (3 jobs) | 12 | $0.041 | 78 s | 2 Maybe, 1 Skip (on-site) |
+| a blog link, RemoteOK (cap 3), OpenAI Ashby (866 jobs) | 7 | $0.07 | | failures 18–20; the cap stopped at 3/3 |
 
-Deep checks cost 2–4 credits and 7–8 model calls per job. Total live spend for this build: 39 credits by our ledger (balance 25,859 → 25,820) and well under $1 of Haiku. Everything after the moaijobs run was tested on cached pages for 0 credits.
+Deep checks cost 2–4 credits and 7–8 model calls per job. Total live spend for this build: 92 credits by our ledger (balance 25,859 → 25,767) and about $1 of Haiku. Fixes were checked on saved pages with `--cache-only` for 0 credits.
 
 ## Limits
 
