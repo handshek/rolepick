@@ -57,11 +57,14 @@ function contains(hay: string, q: string): boolean {
 
 /**
  * A quote must have at least 3 real words and 12 characters, or it can't prove much.
- * Pay is the exception: "$85,000–$100,000" is one "word" but very specific, so a number is enough.
+ * Pay is an exception: "$85,000–$100,000" is one "word" but very specific, so a number is enough.
+ * So is an apply button for "live": "Apply Now" is often the only sign a posting is open.
  */
+const APPLY_BUTTON = /^(easy )?apply( now| here| today)?$/;
 export function substantive(quote: string, check?: Claim["check"]): boolean {
   const q = norm(quote);
   if (check === "pay") return q.length >= 4 && /\d/.test(q);
+  if (check === "live" && APPLY_BUTTON.test(q.toLowerCase())) return true;
   return q.length >= 12 && q.split(" ").filter((w) => alnum.test(w)).length >= 3;
 }
 
