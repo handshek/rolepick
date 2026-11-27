@@ -89,6 +89,19 @@ describe("screenBoard", () => {
     expect(beta.reasons[0]).toContain("quote behind Skip doesn't hold up");
   });
 
+  test("one remote quote that holds up is enough; a weaker extra one doesn't sink it (HN live run: Evaboot)", async () => {
+    const { quotesSupport } = await import("../src/quotecheck.ts");
+    const claims = [
+      { check: "remote_abroad", status: "meets", quote: "Where: anywhere on the planet.", note: "", grounding: "grounded", modelStatus: "meets" },
+      { check: "remote_abroad", status: "meets", quote: "Full-time, 100% remote.", note: "", grounding: "grounded", modelStatus: "meets" },
+      { check: "live", status: "meets", quote: "We are accepting applications.", note: "", grounding: "grounded", modelStatus: "meets" },
+    ] as never;
+    const answers = (says: boolean[]) => scriptedModel(() => [json({ answers: says.map((supports, n) => ({ n, supports, why: supports ? "yes" : "says remote, not where" })) })]).model;
+    expect((await quotesSupport(claims, answers([true, false, true]), new Usage("x"))).ok).toBe(true);
+    const none = await quotesSupport(claims, answers([false, false, true]), new Usage("x"));
+    expect([none.ok, none.problems]).toEqual([false, ["remote_abroad: quote doesn't support it (says remote, not where)"]]);
+  });
+
   test("seen jobs are skipped on the next run (0 extra credits for them)", async () => {
     rmSync(seenFile, { force: true });
     const seen = new Seen(seenFile);
