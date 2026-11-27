@@ -1,6 +1,6 @@
 // Output: a terminal table, report.md (for you), shortlist.json (for agent 2), trace.jsonl (written live by cli.ts).
 
-import { writeFileSync } from "node:fs";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { RunReport } from "./run.ts";
 import type { JobResult } from "./types.ts";
@@ -93,6 +93,21 @@ export function markdown(r: RunReport): string {
   ]
     .filter((s) => s !== "")
     .join("\n\n");
+}
+
+/** runs/<time>, or runs/<time>-2, -3… when another run started in the same millisecond. */
+export function makeRunDir(root = "runs", now = new Date()): string {
+  mkdirSync(root, { recursive: true });
+  const base = join(root, now.toISOString().replace(/[:.]/g, "-"));
+  for (let i = 1; ; i++) {
+    const dir = i === 1 ? base : `${base}-${i}`;
+    try {
+      mkdirSync(dir); // not recursive: fails if it exists, so two runs can't both claim it
+      return dir;
+    } catch (e) {
+      if ((e as { code?: string }).code !== "EEXIST") throw e;
+    }
+  }
 }
 
 export function writeOutputs(dir: string, r: RunReport) {

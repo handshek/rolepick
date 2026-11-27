@@ -93,8 +93,8 @@ export async function readBoard(boardUrl: string, d: BoardDeps): Promise<BoardRe
     }
   }
 
-  // d) read more listing pages
-  const queue = ex.nextPages.filter((u) => sameSite(u, page.url) && urlKey(u) !== urlKey(page.url));
+  // d) read more listing pages, only if this page had jobs (a blog's "older posts" isn't more jobs)
+  const queue = jobs.length === 0 ? [] : ex.nextPages.filter((u) => sameSite(u, page.url) && urlKey(u) !== urlKey(page.url));
   const seenPages = new Set([urlKey(page.url)]);
   while (pagesRead < d.maxPages && queue.length) {
     const next = queue.shift()!;

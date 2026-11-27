@@ -100,6 +100,7 @@ export class LiveView {
         const viaMap = strat.some((s) => s.startsWith("mapped the site"));
         Object.assign(b, { status: "done", t1: now, detail: `${e.jobs} jobs${viaMap ? " (most from the sitemap)" : ""}` });
         for (const s of strat) if (/failed|had no jobs/.test(s)) this.warn(s);
+        if (!e.jobs) this.warn(`no job listings found on ${short(this.o.board, 60)}. Paste a page that lists jobs, like a category or a search`);
         this.plain(`board: ${strat.join(" → ")}`);
         break;
       }
