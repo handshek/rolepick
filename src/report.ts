@@ -23,7 +23,7 @@ export function terminal(r: RunReport, extra: { balance?: number; reportPath?: s
 
   for (const x of r.results.filter((x) => x.bucket !== "skip")) {
     lines.push("", ` ${badge(c, x.bucket)}${c.bold(name(x))}${x.job.pay ? c.dim(`   ${x.job.pay}`) : ""}`);
-    if (x.bucket === "maybe") lines.push(`        ${shortReason(x.reasons[0] ?? "")}`);
+    if (x.bucket === "maybe") lines.push(`        ${c.yellow("to check:")} ${x.toCheck ?? shortReason(x.reasons[0] ?? "")}`);
     for (const cl of x.claims.filter((cl) => cl.check in CHECK_LABEL && cl.status !== "unknown")) {
       const mark = cl.status === "meets" ? c.green("✓") : c.red("✗");
       lines.push(`        ${mark} ${c.dim(CHECK_LABEL[cl.check]!.padEnd(7))}${cut(`"${(cl.quote ?? "").replace(/\s+/g, " ")}"`, width - 20)}`);
@@ -59,6 +59,7 @@ function jobSection(x: JobResult): string {
     `[posting](${x.job.url}) · fit: ${x.fit}${x.job.pay ? ` · board pay: ${x.job.pay}` : ""}${x.job.location ? ` · board location: ${x.job.location}` : ""}`,
     "",
     `**Why ${x.bucket}:** ${x.reasons.join("; ")}`,
+    ...(x.toCheck ? ["", `**To check:** ${x.toCheck}`] : []),
     "",
     x.summary,
     "",
@@ -115,7 +116,7 @@ export function writeOutputs(dir: string, r: RunReport) {
   writeFileSync(join(dir, "report.md"), markdown(r));
   const shortlist = r.results
     .filter((x) => x.bucket !== "skip")
-    .map((x) => ({ bucket: x.bucket, title: x.job.title, company: x.job.company, url: x.job.url, fit: x.fit, reasons: x.reasons, claims: x.claims.map(({ check, status, quote, url }) => ({ check, status, quote, url })) }));
+    .map((x) => ({ bucket: x.bucket, title: x.job.title, company: x.job.company, url: x.job.url, fit: x.fit, reasons: x.reasons, toCheck: x.toCheck, claims: x.claims.map(({ check, status, quote, url }) => ({ check, status, quote, url })) }));
   writeFileSync(join(dir, "shortlist.json"), JSON.stringify({ board: r.board, at: r.startedAt, jobs: shortlist }, null, 2));
   writeFileSync(join(dir, "run.json"), JSON.stringify({ ...r, results: r.results.map(({ pages, ...x }) => ({ ...x, pagesRead: pages.map((p) => p.url) })) }, null, 2));
 }

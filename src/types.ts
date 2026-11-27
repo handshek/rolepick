@@ -59,6 +59,8 @@ export type JobResult = {
   claims: VerifiedClaim[];
   summary: string;
   payUsd?: number;
+  /** For a Maybe: one plain line saying what to check before applying. */
+  toCheck?: string;
   stats: { toolCalls: number; modelCalls: number; credits: number; ms: number; finished: boolean; challenged: boolean };
 };
 

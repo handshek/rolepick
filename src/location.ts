@@ -30,17 +30,23 @@ export function locationScore(location?: string): number {
 /** Job-application systems: a page on one of these is the company's own posting. */
 const ATS = /(^|\.)(ashbyhq\.com|greenhouse\.io|lever\.co|workable\.com|smartrecruiters\.com|myworkdayjobs\.com|workday\.com|bamboohr\.com|recruitee\.com|teamtailor\.com|breezy\.hr|jobvite\.com|icims\.com|rippling-ats\.com|ats\.rippling\.com|personio\.(de|com)|pinpointhq\.com|dover\.com)$/i;
 
+const hostOf = (url?: string) => {
+  try {
+    return new URL(url ?? "").hostname.toLowerCase().replace(/^www\./, "");
+  } catch {
+    return "";
+  }
+};
+/** Is this URL on a job-application system (Ashby, Greenhouse, Lever…)? */
+export const isAtsUrl = (url?: string) => ATS.test(hostOf(url));
+
 /**
  * Is this URL the company's own posting (its ATS or its own site)? Used to let the company's
  * page beat a board's badge. Unknown sites (aggregators, other boards) are not.
  */
 export function isCompanySource(url: string | undefined, company: string): boolean {
-  let host = "";
-  try {
-    host = new URL(url ?? "").hostname.toLowerCase().replace(/^www\./, "");
-  } catch {
-    return false;
-  }
+  const host = hostOf(url);
+  if (!host) return false;
   if (ATS.test(host)) return true;
   const slug = company.toLowerCase().replace(/\b(inc|llc|ltd|gmbh|corp|co|labs?|ai|hq)\b/g, "").replace(/[^a-z0-9]/g, "");
   return slug.length >= 3 && host.replace(/[^a-z0-9]/g, "").includes(slug);
