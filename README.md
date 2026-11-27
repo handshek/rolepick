@@ -117,7 +117,7 @@ A moaijobs run picked 0 jobs, and the terminal said only "0 apply 0 maybe 0 skip
 
 | board | before | after |
 |---|---|---|
-| moaijobs, remote | 90 | 320, from its feed (0 credits) |
+| moaijobs, remote | 90 | 90, and says "lists 263; read 90" (its feed is the whole site's, see 27) |
 | We Work Remotely, full-stack | 216 | 216 (within 10% of the stated 218, so nothing more is tried) |
 | Wellfound, frontend | 27 + 4 from the sitemap | reads pages 2–5 first (4 credits), then the sitemap |
 | LinkedIn guest search | 60 | 60, and says "lists 7000; read 60" |
@@ -126,6 +126,7 @@ A moaijobs run picked 0 jobs, and the terminal said only "0 apply 0 maybe 0 skip
 24. **It read only the first screen** and didn't say so. Fix: the steps above, and the gap is reported in the terminal and the report.
 25. **A shuffling board looked like it had a page 2.** LinkedIn shows different jobs on every load, so `&offset=60` "had new jobs". Fix: each guess is checked against the same page with a meaningless setting added; if that shows new jobs too, nothing is guessed.
 26. **A replay said "the posting never says where you can work from"** about postings it never opened (they weren't saved). A dead link would say the same live. Fix: if no page was opened, the Maybe says so.
+27. **A filtered page's feed undid the filter.** moaijobs' remote page points to the whole site's feed: "90 → 320 jobs" was really 222 on-site jobs (Tel Aviv, Paris, …) and 8 remote ones. Fix: a feed counts only if the page's jobs sit together at one end of it, not scattered through it. When every job on the page shares a word in its place ("remote"), the feed is first cut down to its jobs with that word. moaijobs' feed writes most remote jobs as just "San Francisco", so it can't be cut down and is ignored.
 
 ## Measured (2026-11-26, Haiku 5.5)
 

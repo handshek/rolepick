@@ -115,7 +115,8 @@ export async function readBoard(boardUrl: string, d: BoardDeps): Promise<BoardRe
   const feed = await findFeed(page.url, raw?.body, jobs, d.web);
   if (feed) {
     const added = add(feed.jobs);
-    strategy.push(`read the board's feed ${feed.url}: +${added} jobs (${feed.jobs.length} in it, 0 credits)`);
+    const kept = feed.narrowedBy ? ` whose place says ${feed.narrowedBy.map((w) => `"${w}"`).join(" and ")}, like every job on the page` : "";
+    strategy.push(`read the board's feed ${feed.url}: +${added} jobs (${feed.jobs.length} in it${kept}, 0 credits)`);
   }
 
   // d) the listing pages it links to, a few at a time
@@ -193,10 +194,15 @@ async function readListing(url: string, d: BoardDeps) {
 }
 
 /**
- * The board's feed, if it has one that IS this list: at least half of the page's jobs must be in it
- * (so a blog feed, or a feed for another category, is never used) and it must add jobs.
+ * The board's feed, if it has one that IS this list. At least half of the page's jobs must be in it
+ * (so a blog feed, or a feed for another category, is never used), it must add jobs, and the page's
+ * jobs must sit at one end of it rather than scattered through it.
+ *
+ * A filtered page often advertises the whole site's feed (moaijobs: the remote page's feed added 222
+ * on-site jobs and 8 remote ones). So when every job on the page shares a word in its place (e.g.
+ * "remote"), only the feed's jobs with that word are kept, as long as that still covers the page.
  */
-async function findFeed(pageUrl: string, html: string | undefined, jobs: Job[], web: Web): Promise<{ url: string; jobs: Job[] } | undefined> {
+async function findFeed(pageUrl: string, html: string | undefined, jobs: Job[], web: Web): Promise<{ url: string; jobs: Job[]; narrowedBy?: string[] } | undefined> {
   const u = new URL(pageUrl);
   const path = u.pathname.replace(/\/+$/, "");
   const candidates = [
@@ -205,15 +211,41 @@ async function findFeed(pageUrl: string, html: string | undefined, jobs: Job[], 
     `${u.origin}/feed`,
   ];
   const onPage = new Set(jobs.map((j) => urlKey(j.url)));
+  const traits = sharedPlaceWords(jobs);
   for (const c of [...new Set(candidates)]) {
     const r = await web.fetchRaw(c);
     if (!r) continue;
     const items = parseFeed(r.body, c);
-    const keys = new Set(items.map((j) => urlKey(j.url)));
-    const covered = [...onPage].filter((k) => keys.has(k)).length;
-    if (covered >= Math.ceil(onPage.size / 2) && items.some((j) => !onPage.has(urlKey(j.url)))) return { url: c, jobs: items };
+    const narrowed = traits.length ? items.filter((j) => traits.every((w) => placeWords(j.location).has(w))) : undefined;
+    if (narrowed && isThisList(narrowed, onPage)) return { url: c, jobs: narrowed, narrowedBy: traits };
+    if (isThisList(items, onPage)) return { url: c, jobs: items };
   }
   return undefined;
+}
+
+const placeWords = (s: string | undefined) => new Set((s ?? "").toLowerCase().match(/\p{L}{3,}/gu) ?? []);
+
+/** Words in the place of 90%+ of the page's jobs, when nearly all of them state a place. */
+function sharedPlaceWords(jobs: Job[]): string[] {
+  const placed = jobs.filter((j) => j.location?.trim());
+  if (placed.length < 3 || placed.length < jobs.length * 0.8) return [];
+  const count = new Map<string, number>();
+  for (const j of placed) for (const w of placeWords(j.location)) count.set(w, (count.get(w) ?? 0) + 1);
+  return [...count].filter(([, n]) => n >= placed.length * 0.9).map(([w]) => w);
+}
+
+/**
+ * Is this feed the page's list? It covers at least half the page, adds jobs, and the page's jobs are
+ * packed at one end of it (newest first or oldest first): 80% of them within a stretch that is at
+ * least 60% page jobs. A site-wide feed has the page's jobs scattered all through it.
+ */
+function isThisList(items: Job[], onPage: Set<string>): boolean {
+  const at = items.flatMap((j, i) => (onPage.has(urlKey(j.url)) ? [i] : []));
+  if (!at.length || at.length < Math.ceil(onPage.size / 2) || at.length === items.length) return false;
+  const k = Math.ceil(at.length * 0.8);
+  const fromTop = at[k - 1]! + 1;
+  const fromEnd = items.length - at[at.length - k]!;
+  return k / Math.min(fromTop, fromEnd) >= 0.6;
 }
 
 /**

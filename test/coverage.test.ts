@@ -58,6 +58,43 @@ describe("a board that shows only part of its list", () => {
     expect(r.shortfall).toContain("narrower link");
   });
 
+  // Live (moaijobs): the remote page's feed was the whole site's. It added 222 on-site jobs (Tel Aviv,
+  // Paris, …) and only 8 remote ones, so the page's own filter was lost.
+  const placeFeed = (rows: [string, string][]) =>
+    `<rss><channel>${rows.map(([u, loc], i) => `<item><title>Frontend Engineer at Co${i}</title><link>${u}</link><description>&lt;p&gt;&lt;strong&gt;Location:&lt;/strong&gt; ${loc}&lt;/p&gt;</description></item>`).join("")}</channel></rss>`;
+
+  test("a site-wide feed under a filtered page keeps only the jobs that match the page (all remote)", async () => {
+    const onPage = [1, 2, 3, 4].map(J);
+    const rows: [string, string][] = [];
+    // The feed mixes on-site jobs in between, the way a site-wide feed does.
+    for (let n = 1; n <= 16; n++) rows.push([J(n), n <= 4 || n === 9 ? `Remote · City ${n}` : `On-site, City ${n}`]);
+    const web = new FakeWeb({ [P]: md(onPage) }, {}, new Budget(10), {}, {
+      [P]: `<link rel="alternate" type="application/rss+xml" href="/all.rss">`,
+      "https://c.example.com/all.rss": placeFeed(rows),
+    });
+    const { model } = boardModel(() => ({ statedTotal: 6 }));
+    const r = await screenBoard(P, { web, model, modelId: "x", profile, seen: seen(), trace: () => {} }, opts);
+    expect(r.jobsOnBoard).toBe(5); // the 4 on the page + job 9, the feed's only other remote job
+    expect(r.strategy.join(" ")).toContain('"remote"');
+  });
+
+  test("a site-wide feed that the page's jobs are scattered through, with nothing in common to narrow it, is ignored", async () => {
+    const onPage = [1, 5, 9, 13].map(J);
+    const rows: [string, string][] = Array.from({ length: 16 }, (_, i) => [J(i + 1), `City ${i + 1}`]);
+    const web = new FakeWeb({ [P]: md(onPage) }, {}, new Budget(10), {}, {
+      [P]: `<link rel="alternate" type="application/rss+xml" href="/all.rss">`,
+      "https://c.example.com/all.rss": placeFeed(rows),
+    });
+    const { model } = scriptedModel((system, all) => {
+      if (!system.includes("You read job-board pages")) return [json({ picks: [], skipped: "nothing fit" })];
+      const urls = [...new Set([...all.matchAll(/\]\((https:\/\/[^)]+\/job\/[^)]+)\)/g)].map((m) => m[1]!))];
+      return [json({ jobs: urls.map((url, i) => ({ title: "Frontend Engineer", company: "x", location: `Town ${i}`, pay: null, posted: null, url })), filterUrl: null, nextPages: [], lastPage: null, statedTotal: 8 })];
+    });
+    const r = await screenBoard(P, { web, model, modelId: "x", profile, seen: seen(), trace: () => {} }, opts);
+    expect(r.jobsOnBoard).toBe(4);
+    expect(r.strategy.join(" ")).not.toContain("feed");
+  });
+
   test("guesses a page-2 link, checks it for free, and pays only once it shows new jobs", async () => {
     const G = "https://g.example.com/jobs";
     const html = (ns: number[]) => ns.map((n) => `<a href="/job/fe-${n}">FE</a>`).join("");
