@@ -12,12 +12,13 @@ export class FakeWeb implements Web {
     private searches: Record<string, SearchHit[]> = {},
     readonly budget = new Budget(100),
     private maps: Record<string, string[]> = {},
-    /** Free plain fetches (feeds, raw HTML): url -> body. Missing = the fetch failed. */
-    private raws: Record<string, string> = {},
+    /** Free plain fetches (feeds, raw HTML, job APIs): url -> body, or a function of the POST body. Missing = the fetch failed. */
+    private raws: Record<string, string | ((postBody?: string) => string | undefined)> = {},
   ) {}
-  async fetchRaw(url: string): Promise<{ url: string; status: number; body: string } | null> {
-    this.rawCalls.push(url);
-    const body = this.raws[url];
+  async fetchRaw(url: string, opts: { body?: string } = {}): Promise<{ url: string; status: number; body: string } | null> {
+    this.rawCalls.push(opts.body === undefined ? url : `POST ${url}`);
+    const r = this.raws[url];
+    const body = typeof r === "function" ? r(opts.body) : r;
     return body === undefined ? null : { url, status: 200, body };
   }
   async scrape(url: string, meter?: { credits: number }): Promise<Page> {

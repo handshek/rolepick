@@ -19,8 +19,8 @@ export type Job = {
   url: string;
   listing?: string;
   listingUrl?: string;
-  /** page: read off the board page; feed: the board's RSS/Atom feed; map: a sitemap link (title only). */
-  from: "page" | "map" | "feed";
+  /** page: read off the board page; feed: the board's RSS/Atom feed; api: the company's job system (Greenhouse, Lever…); map: a sitemap link (title only). */
+  from: "page" | "map" | "feed" | "api";
 };
 
 export type Candidate = { job: Job; fit: "strong" | "ok"; why: string };
