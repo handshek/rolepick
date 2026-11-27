@@ -3,6 +3,7 @@
 
 import { parseArgs } from "node:util";
 import { readFileSync } from "node:fs";
+import { join, resolve } from "node:path";
 import type { Profile } from "./types.ts";
 import { DEFAULT_MODEL } from "./llm.ts";
 
@@ -31,6 +32,9 @@ export const USAGE = `Usage: bun run screen <job-board-url> [options]
   --cache-only       replay pages saved in .cache/web; makes no Context.dev calls (0 credits)
   --profile profile.json`;
 
+/** The repo folder: runs, data, the page cache and the default profile live here, wherever you run from. */
+export const REPO = resolve(import.meta.dir, "..");
+
 const COUNTS = { "max-jobs": "10", "max-credits": "50", pages: "3", "tools-per-job": "6", "steps-per-job": "10", concurrency: "3" } as const;
 
 /** Every field the prompts use, so a typo fails here and not after the board was paid for. */
@@ -47,7 +51,8 @@ function profileProblem(p: unknown): string | undefined {
   return undefined;
 }
 
-export function parseOptions(argv: string[]): Parsed {
+/** `cwd` is where the command was run, for a relative --profile; the default profile is the repo's. */
+export function parseOptions(argv: string[], cwd = process.cwd()): Parsed {
   let parsed;
   try {
     parsed = parseArgs({
@@ -56,7 +61,7 @@ export function parseOptions(argv: string[]): Parsed {
       options: {
         ...Object.fromEntries(Object.entries(COUNTS).map(([k, d]) => [k, { type: "string" as const, default: d }])),
         model: { type: "string", default: DEFAULT_MODEL },
-        profile: { type: "string", default: "profile.json" },
+        profile: { type: "string" },
         fresh: { type: "boolean", default: false },
         "cache-only": { type: "boolean", default: false },
         help: { type: "boolean", short: "h" },
@@ -83,7 +88,7 @@ export function parseOptions(argv: string[]): Parsed {
     n[k] = Number(raw);
   }
 
-  const file = v.profile as string;
+  const file = v.profile ? resolve(cwd, v.profile as string) : join(REPO, "profile.json");
   let text: string;
   try {
     text = readFileSync(file, "utf8");

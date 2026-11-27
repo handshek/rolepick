@@ -2,6 +2,9 @@
   "name": "job-screener",
   "private": true,
   "type": "module",
+  "bin": {
+    "job-screener": "src/cli.ts"
+  },
   "scripts": {
     "screen": "bun run src/cli.ts",
     "eval": "bun run eval/planted.ts",

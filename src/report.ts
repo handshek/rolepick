@@ -39,6 +39,7 @@ export function terminal(r: RunReport, extra: { balance?: number; reportPath?: s
   }
 
   lines.push("");
+  if (r.stopped) lines.push(` ${c.yellow(`Stopped with Ctrl+C: kept the ${r.results.length} job${r.results.length === 1 ? "" : "s"} that finished.`)}`);
   if (r.error) lines.push(` ${c.red(`✖ ${r.error}`)}`);
   if (r.violations.length) lines.push(` ${c.red("✖ rule checks failed")}`, ...r.violations.map((v) => `   ${c.red("-")} ${v}`));
   const cost = r.usage.dollars !== undefined ? `$${r.usage.dollars.toFixed(3)}` : "?";
@@ -82,6 +83,7 @@ export function markdown(r: RunReport): string {
     "",
     "**Read the quotes before you apply.** A quote is checked to exist on the page; for Apply jobs a second check asked whether it supports the claim. Neither replaces reading it.",
     "",
+    ...(r.stopped ? [`**Stopped early (Ctrl+C).** Only the ${r.results.length} job${r.results.length === 1 ? "" : "s"} that finished ${r.results.length === 1 ? "is" : "are"} below.`, ""] : []),
     `**How the board was read:** ${r.strategy.join(" → ")}${r.unreadPages ? ` (${r.unreadPages} more pages not read)` : ""}`,
     "",
     `**Filter:** ${r.jobsOnBoard} jobs on the board, ${r.seenBefore.length} skipped as seen before, ${r.results.length} picked. ${r.skippedNote}`,

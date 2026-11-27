@@ -51,11 +51,6 @@ export class LiveView {
     if (!this.tty) return;
     this.out.write("\x1b[?25l"); // hide the cursor while redrawing
     process.once("exit", () => this.out.write("\x1b[?25h"));
-    process.once("SIGINT", () => {
-      this.stop();
-      this.out.write(c.yellow("\n Stopped. No report was written; the trace so far is in runs/.\n"));
-      process.exit(130);
-    });
     this.timer = setInterval(() => this.draw(), 80);
   }
 

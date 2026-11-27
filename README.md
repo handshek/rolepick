@@ -5,9 +5,12 @@ Paste a job-board link. It finds the jobs that fit your roles, checks the best f
 Agent 1 of a series built on [Context.dev](https://context.dev). Each agent teaches one skill; this one teaches the **basic agent loop**: choosing a tool, using the result, and knowing when to stop.
 
 ```sh
-bun install
-export ANTHROPIC_API_KEY=...            # Context.dev key: CONTEXT_DEV_API_KEY or ~/.config/context-dev/account1.key
-bun run screen https://weworkremotely.com/categories/remote-front-end-programming-jobs
+bun install && bun link                 # once: adds the `job-screener` command, usable from any folder
+# keys, once: ~/.config/job-screener/anthropic.key and ~/.config/context-dev/account1.key
+# (or ANTHROPIC_API_KEY / CONTEXT_DEV_API_KEY in the terminal)
+job-screener https://weworkremotely.com/categories/remote-front-end-programming-jobs
+job-screener <board> --profile ./me.json   # a profile from the folder you're in; the default is the repo's profile.json
+bun run screen https://weworkremotely.com/categories/remote-front-end-programming-jobs   # same thing, inside the repo
 bun run screen <board> --max-jobs 5 --max-credits 20 --pages 3 --model claude-haiku-5-5
 bun run screen <board> --cache-only     # replay pages saved by earlier runs: 0 credits, model calls only
 bun run screen <board> --fresh          # recheck jobs checked in the last 14 days
@@ -51,7 +54,9 @@ While it runs, the terminal shows a live view ([`ui.ts`](src/ui.ts), colors from
 
 At the end, Apply and Maybe jobs show their key quotes and link, and each Maybe gets a **to check** line saying what's missing, for example "The posting never says where you can work from. Ask whether they hire in India." Maybes closest to Apply come first: remote from India quoted, then still open quoted. The view only listens to the same events that go into `trace.jsonl`.
 
-Each run writes `runs/<time>/`:
+Ctrl+C once stops new jobs and writes the report with the ones already finished (they also count as checked, so they're skipped next time). Ctrl+C again quits at once.
+
+Runs, the page cache and `data/` always live in the repo folder, wherever you run the command. Each run writes `runs/<time>/`:
 - `report.md`: the readable report.
 - `shortlist.json`: the Apply and Maybe jobs, for agent 2 (people finder).
 - `trace.jsonl`: every model call, tool call, push-back and credit spent.
