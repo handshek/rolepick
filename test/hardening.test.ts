@@ -121,3 +121,18 @@ describe("live view in a small terminal", () => {
     expect(frame.filter((l) => l.includes("starting"))).toHaveLength(1); // the running job is never the one hidden
   });
 });
+
+describe("two runs at once", () => {
+  test("two runs saving the seen-jobs file at once keep both runs' jobs", () => {
+    const file = join(tmp(), "seen.json");
+    const job = (n: number) => ({ job: { url: `https://x.test/job/${n}`, title: `Job ${n}`, company: "C" }, bucket: "skip", reasons: [] }) as never;
+    const a = new Seen(file);
+    const b = new Seen(file); // both loaded before either saved, like two terminals
+    a.add(job(1));
+    b.add(job(2));
+    a.save();
+    b.save();
+    const after = new Seen(file);
+    expect([after.get("https://x.test/job/1")?.title, after.get("https://x.test/job/2")?.title]).toEqual(["Job 1", "Job 2"]);
+  });
+});
