@@ -27,11 +27,13 @@ export interface Web {
    * before paying to read it. null when it fails or isn't 2xx. Pages built by JavaScript come back
    * nearly empty, so callers treat "no jobs in it" as "can't tell", never as "no jobs".
    */
-  fetchRaw(url: string): Promise<Raw | null>;
+  fetchRaw(url: string, opts?: RawOptions): Promise<Raw | null>;
   readonly budget: Budget;
 }
 
 export type Raw = { url: string; status: number; body: string };
+/** body: send it as a JSON POST (Workday's job list). max: a larger size cap, in chars (Ashby's list is 15 MB). */
+export type RawOptions = { body?: string; max?: number };
 
 export class BudgetError extends Error {}
 
@@ -112,8 +114,8 @@ export class ContextWeb implements Web {
     });
   }
 
-  async fetchRaw(url: string): Promise<Raw | null> {
-    const file = this.cacheFile("raw", url);
+  async fetchRaw(url: string, opts: RawOptions = {}): Promise<Raw | null> {
+    const file = this.cacheFile("raw", opts.body === undefined ? url : `${url}|${opts.body}`);
     const hit = readCache<Raw>(file);
     if (hit && (this.opts.cacheOnly || Date.now() - hit.at < DAY)) {
       this.opts.onCall?.({ kind: "raw", key: url, credits: 0, cached: true });
@@ -123,8 +125,10 @@ export class ContextWeb implements Web {
     const t0 = Date.now();
     try {
       // A generic client name: nothing about the person running it.
-      const r = await fetch(url, { headers: { "user-agent": "Mozilla/5.0 (compatible; job-screener)", accept: "*/*" }, redirect: "follow", signal: AbortSignal.timeout(15_000) });
-      const body = r.ok ? (await r.text()).slice(0, RAW_MAX) : "";
+      const headers: Record<string, string> = { "user-agent": "Mozilla/5.0 (compatible; job-screener)", accept: "*/*" };
+      if (opts.body !== undefined) headers["content-type"] = "application/json";
+      const r = await fetch(url, { method: opts.body === undefined ? "GET" : "POST", body: opts.body, headers, redirect: "follow", signal: AbortSignal.timeout(30_000) });
+      const body = r.ok ? (await r.text()).slice(0, opts.max ?? RAW_MAX) : "";
       this.opts.onCall?.({ kind: "raw", key: url, credits: 0, cached: false, ok: r.ok, status: r.status, ms: Date.now() - t0 });
       if (!r.ok) return null;
       const value = { url: r.url || url, status: r.status, body };

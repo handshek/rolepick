@@ -4,6 +4,8 @@
 // page text into a list. Lesson: use an agent only where the path isn't known in advance.
 //
 // Cheapest first:
+//   0) a company board on Greenhouse, Lever, Ashby or Workday: the whole list from its public API
+//      (0 credits; see ats.ts), and nothing below runs
 //   a) read the page you pasted (1 credit) and extract jobs, filter link, pagination and the job
 //      count the page states ("263 jobs")
 //   b) if the board has its own filtered view that fits your roles better, read that instead (1 credit)
@@ -22,6 +24,7 @@ import type { Web } from "./web.ts";
 import type { Usage } from "./llm.ts";
 import { urlKey } from "./verify.ts";
 import { feedLinks, parseFeed } from "./feed.ts";
+import { readAts } from "./ats.ts";
 
 const CHUNK = 60_000; // chars of page text per extraction call
 
@@ -66,6 +69,16 @@ export type BoardResult = {
 
 export async function readBoard(boardUrl: string, d: BoardDeps): Promise<BoardResult> {
   const strategy: string[] = [];
+
+  // 0) a company board on Greenhouse, Lever, Ashby or Workday: its public API has the whole list, free
+  const ats = await readAts(boardUrl, d.web);
+  if (ats?.jobs.length) {
+    const jobs = dedupe(ats.jobs);
+    strategy.push(`read ${ats.company}'s job list from ${ats.system}'s public API: ${jobs.length} jobs (0 credits)`);
+    if (ats.note) strategy.push(ats.note);
+    const shortfall = ats.total > jobs.length * 1.1 ? ats.note : undefined;
+    return { jobs, pagesRead: 0, strategy, statedTotal: ats.total, shortfall };
+  }
   let page = await d.web.scrape(boardUrl);
   let pagesRead = 1;
   let ex = await extract(page, d);
