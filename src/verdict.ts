@@ -36,7 +36,7 @@ export type Decision = { bucket: Bucket; reasons: string[]; basis: VerifiedClaim
  * Wellfound's "Hires remotely in Everywhere". For a remote "meets" quote (the side that can make
  * Apply) the app decides: four words or fewer, or a "•"/"·"/"|" separator, is a label.
  */
-function isLabel(quote = ""): boolean {
+export function isLabel(quote = ""): boolean {
   return /[•·|]/.test(quote) || quote.split(/\s+/).filter((w) => /[\p{L}\p{N}]/u.test(w)).length <= 4;
 }
 
@@ -44,6 +44,10 @@ function isLabel(quote = ""): boolean {
  * `job` says where the quotes came from: `listingUrl` is the board page (its text is the board's
  * badges, whatever the model calls them), `url` the posting itself.
  */
+/** A remote "meets" quote the verdict ignores: a label with no worldwide/India scope ("Hires remotely in", "Remote"). */
+export const isEmptyRemoteLabel = (c: Pick<VerifiedClaim, "check" | "status" | "kind" | "quote">) =>
+  c.check === "remote_abroad" && c.status === "meets" && (c.kind === "tag" || isLabel(c.quote)) && !saysAbroad(c.quote);
+
 export function decide(claims: VerifiedClaim[], job: Partial<Pick<Job, "company" | "url" | "listingUrl">> = {}): Decision {
   const reasons: string[] = [];
   const company = job.company ?? "";
