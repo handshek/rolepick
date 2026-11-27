@@ -9,9 +9,9 @@
 
 import ContextDev from "context.dev";
 import { createHash } from "node:crypto";
-import { mkdirSync, readFileSync, writeFileSync, appendFileSync, existsSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync, appendFileSync, existsSync, renameSync } from "node:fs";
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import type { Page, SearchHit } from "./types.ts";
 
 /** Per-job credit counter. The run's Budget is shared by jobs running in parallel, so it can't tell them apart. */
@@ -29,7 +29,10 @@ export class BudgetError extends Error {}
 
 export class Budget {
   spent = 0;
-  constructor(readonly max: number) {}
+  constructor(readonly max: number) {
+    // NaN would make every `spent + 1 > max` check false: no cap at all.
+    if (!Number.isInteger(max) || max < 0) throw new Error(`credit cap must be a whole number of 0 or more, got ${max}`);
+  }
   get left() {
     return this.max - this.spent;
   }
@@ -105,8 +108,8 @@ export class ContextWeb implements Web {
   private async cached<T>(kind: string, key: string, meter: Meter | undefined, fetcher: () => Promise<{ credits: number; value: T }>): Promise<T> {
     const dir = this.opts.cacheDir ?? ".cache/web";
     const file = join(dir, createHash("sha1").update(`${kind}|${key}`).digest("hex") + ".json");
-    if (existsSync(file)) {
-      const hit = JSON.parse(readFileSync(file, "utf8")) as { at: number; value: T };
+    const hit = readCache<T>(file);
+    if (hit) {
       if (this.opts.cacheOnly || Date.now() - hit.at < DAY) {
         this.opts.onCall?.({ kind, key, credits: 0, cached: true });
         return hit.value;
@@ -126,11 +129,12 @@ export class ContextWeb implements Web {
     try {
       const { credits: c, value } = await fetcher();
       credits = c;
-      mkdirSync(dir, { recursive: true });
-      writeFileSync(file, JSON.stringify({ at: Date.now(), value }));
+      writeAtomic(file, JSON.stringify({ at: Date.now(), value }));
       return value;
     } catch (e) {
       error = (e as Error).message;
+      // A rejected key is refused before any work, so nothing was charged.
+      if ((e as { status?: number }).status === 401) credits = 0;
       throw e;
     } finally {
       this.budget.settle(credits);
@@ -140,6 +144,24 @@ export class ContextWeb implements Web {
       this.opts.onCall?.({ ...line, cached: false, ok: !error });
     }
   }
+}
+
+/** A cache file a crash left half-written counts as a miss (it gets rewritten on the next paid read). */
+function readCache<T>(file: string): { at: number; value: T } | undefined {
+  if (!existsSync(file)) return undefined;
+  try {
+    return JSON.parse(readFileSync(file, "utf8"));
+  } catch {
+    return undefined;
+  }
+}
+
+/** Write to a temp file, then rename: a crash leaves the old file or the new one, never half of one. */
+export function writeAtomic(file: string, text: string) {
+  mkdirSync(dirname(file), { recursive: true });
+  const tmp = `${file}.${process.pid}.tmp`;
+  writeFileSync(tmp, text);
+  renameSync(tmp, file);
 }
 
 export function loadContextKey(): string {

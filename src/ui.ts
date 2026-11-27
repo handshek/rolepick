@@ -156,6 +156,9 @@ export class LiveView {
         this.error(`${job ? name(job) : e.job}: ${firstLine(e.error)}`);
         this.updateChecks(now);
         break;
+      case "warning":
+        this.warn(String(e.message));
+        break;
       case "run_error":
         for (const s of Object.values(this.stages)) if (s.status === "running") Object.assign(s, { status: "failed", t1: now });
         this.error(firstLine(e.error));
