@@ -11,7 +11,7 @@ bun install && bun link                 # once: adds the `job-screener` command,
 job-screener https://weworkremotely.com/categories/remote-front-end-programming-jobs
 job-screener <board> --profile ./me.json   # a profile from the folder you're in; the default is the repo's profile.json
 bun run screen https://weworkremotely.com/categories/remote-front-end-programming-jobs   # same thing, inside the repo
-bun run screen <board> --max-jobs 5 --max-credits 20 --pages 3 --model claude-haiku-5-5
+bun run screen <board> --max-jobs 5 --max-credits 20 --pages 5 --model claude-haiku-5-5
 bun run screen <board> --cache-only     # replay pages saved by earlier runs: 0 credits, model calls only
 bun run screen <board> --fresh          # recheck jobs checked in the last 14 days
 bun test                                # offline, no model, no credits
@@ -28,7 +28,7 @@ board link ─▶ 1. read the board ─▶ 2. cheap filter ─▶ 3. deep check 
               workflow, 1–3 credits   1 model call, 0 credits   ≤6 credits per job          plain code
 ```
 
-1. **Read the board** ([`board.ts`](src/board.ts)) is a fixed workflow, not an agent. It reads the page and uses one model call to pull out the job list. Then, cheapest first: it uses the board's own filtered view if there is one, makes one sitemap "map" call for boards with many pages, or reads up to 3 listing pages. Any job link the model "found" that isn't really on the page is dropped.
+1. **Read the board** ([`board.ts`](src/board.ts)) is a fixed workflow, not an agent. It reads the page and uses one model call to pull out the job list, the page links, and the job count the page states ("263 jobs"). From a front page it uses the board's own filtered view if there is one. When the list looks cut short (under 90% of the stated count, or page links), it goes after the rest, cheapest first: the board's RSS/Atom feed ([`feed.ts`](src/feed.ts), fetched directly, 0 credits, used only if it holds this page's jobs), then the listing pages it links to (up to `--pages`, default 5), then one sitemap "map" call for pages beyond that (titles only). With no page links, it tries `?page=2`-style links on the raw HTML for free and pays to read one only if it shows new jobs. Whatever it still can't reach, it says: "the board lists 263 jobs here; read 90", and what to paste instead. Any job link the model "found" that isn't really on the page is dropped.
 2. **Cheap filter** ([`filter.ts`](src/filter.ts)): one model call reads every title and lists the ones that match your roles and levels, with a fit label. It skips obvious location misses like "Remote (US)". Code then orders that list (strong fit first, then how promising the board's location text is: remote + worldwide/APAC/India, then remote with an unclear region, then not shown, then a bare city), drops the same opening listed twice, and keeps the top 10. Jobs checked in the last 14 days are skipped ([`seen.ts`](src/seen.ts)).
 3. **Deep check** ([`agent.ts`](src/agent.ts)) is **the agent**. The model chooses between `search`, `read_page` and `finish`, and the app runs the calls. The loop is written by hand; the AI SDK is used only to call the model and define tools.
 4. **Verdict** ([`verdict.ts`](src/verdict.ts)) is code, not the model. Then a **second look** ([`judge.ts`](src/judge.ts), [`quotecheck.ts`](src/quotecheck.ts)): one small model call reads the quotes the verdict rests on. It can only move a job *toward* Maybe, never to Apply or Skip.
@@ -111,6 +111,22 @@ Live runs gave 12 Maybe out of 17 verdicts. Reading each one, most are honest: t
 
 Search results on the company's own job system (Ashby, Greenhouse, Lever…) are now marked for the agent to read first. On HN, Fly.io's Lever posting was in the results but the agent read the general jobs page.
 
+### Reading past the first screen (2026-11-27)
+
+A moaijobs run picked 0 jobs, and the terminal said only "0 apply 0 maybe 0 skip". The page said 263 remote jobs but showed 90, and its `?page=2` showed the same 90. Checked on saved first pages, with feeds and page-2 guesses fetched live for free:
+
+| board | before | after |
+|---|---|---|
+| moaijobs, remote | 90 | 320, from its feed (0 credits) |
+| We Work Remotely, full-stack | 216 | 216 (within 10% of the stated 218, so nothing more is tried) |
+| Wellfound, frontend | 27 + 4 from the sitemap | reads pages 2–5 first (4 credits), then the sitemap |
+| LinkedIn guest search | 60 | 60, and says "lists 7000; read 60" |
+| YC, HN, Ashby, RemoteOK | unchanged | unchanged (all shown, a sign-in wall, or no sign of more) |
+
+24. **It read only the first screen** and didn't say so. Fix: the steps above, and the gap is reported in the terminal and the report.
+25. **A shuffling board looked like it had a page 2.** LinkedIn shows different jobs on every load, so `&offset=60` "had new jobs". Fix: each guess is checked against the same page with a meaningless setting added; if that shows new jobs too, nothing is guessed.
+26. **A replay said "the posting never says where you can work from"** about postings it never opened (they weren't saved). A dead link would say the same live. Fix: if no page was opened, the Maybe says so.
+
 ## Measured (2026-11-26, Haiku 5.5)
 
 | run | Context.dev credits | model cost | time | result |
@@ -136,7 +152,8 @@ Deep checks cost 2–4 credits and 7–8 model calls per job. Total live spend f
 
 - A grounded quote proves the text exists, not what it means. The second look helps, but read the quotes.
 - The model isn't deterministic (Haiku ignores temperature), so the shortlist and some verdicts can differ between runs. `bun run eval --runs 3` measures this on the planted cases.
-- Boards that need a login or JavaScript may come back thin. LinkedIn's guest search defaults to US locations, so paste your own search URL.
+- Boards that need a login or JavaScript may come back thin. LinkedIn's guest search defaults to US locations, so paste your own search URL. Jobs that only load as you scroll can't be reached; the run says how many it missed. (Context.dev can scroll and click on a paid plan; not used.)
+- Feeds and page-2 checks are plain requests from your machine, not through Context.dev. A board's feed can cover more than the page you pasted (moaijobs' feed has every recent job, not just remote ones); the filter sorts that out.
 - The filter only sees titles (and location or pay, when the board shows them), so it can miss a good job with an odd title.
 - Pay ranking uses rough exchange rates and the top of each range. It's for sorting only.
 - The planted eval uses pages we wrote, so it tests the rules and the loop, not real-world accuracy.

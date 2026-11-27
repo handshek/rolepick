@@ -21,6 +21,8 @@ export type RunReport = {
   model: string;
   strategy: string[];
   unreadPages?: number;
+  /** Fewer jobs read than the board states: what's missing and what to paste instead. */
+  shortfall?: string;
   jobsOnBoard: number;
   seenBefore: SeenEntry[];
   skippedNote: string;
@@ -71,9 +73,10 @@ export async function screenBoard(
     const b = await readBoard(board, { web, model, usage, profile, maxPages: o.maxPages, trace });
     report.strategy = b.strategy;
     report.unreadPages = b.unreadPages;
+    report.shortfall = b.shortfall;
     report.jobsOnBoard = b.jobs.length;
     b.jobs.forEach((j) => boardUrls.add(j.url));
-    trace({ kind: "board", jobs: b.jobs.length, strategy: b.strategy });
+    trace({ kind: "board", jobs: b.jobs.length, strategy: b.strategy, statedTotal: b.statedTotal, shortfall: b.shortfall });
 
     // 2. Skip jobs checked recently, then the cheap filter on the rest.
     const fresh = b.jobs.filter((j) => {

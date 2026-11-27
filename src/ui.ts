@@ -81,7 +81,10 @@ export class LiveView {
         this.plain(`${e.call} ${short(String(e.key), 90)}`);
         break;
       case "web":
-        if (e.ok === false && this.o.cacheOnly) {
+        if (e.call === "raw") {
+          // Free peeks (feeds, page-2 guesses): most guesses miss, and that's expected, not a warning.
+          this.plain(`  free fetch ${short(String(e.key), 80)}: ${e.cached ? "cached" : e.ok ? "ok" : "no"}`);
+        } else if (e.ok === false && this.o.cacheOnly) {
           this.misses++; // expected in a replay: counted in the bottom line, not one warning each
           this.plain(`  not cached: ${short(String(e.key), 80)}`);
         } else if (e.ok === false) this.warn(`couldn't ${e.call === "search" ? "search" : "read"} ${short(String(e.key), 60)}: ${firstLine(e.error)}`);
@@ -93,7 +96,9 @@ export class LiveView {
       case "board": {
         const strat = (e.strategy as string[]) ?? [];
         const viaMap = strat.some((s) => s.startsWith("mapped the site"));
-        Object.assign(b, { status: "done", t1: now, detail: `${e.jobs} jobs${viaMap ? " (most from the sitemap)" : ""}` });
+        const of = typeof e.statedTotal === "number" && e.statedTotal > Number(e.jobs) ? ` of the ${e.statedTotal} it lists` : "";
+        const viaFeed = strat.some((s) => s.startsWith("read the board's feed"));
+        Object.assign(b, { status: "done", t1: now, detail: `${e.jobs} jobs${of}${viaMap ? " (most from the sitemap)" : viaFeed ? " (with the board's feed)" : ""}` });
         for (const s of strat) if (/failed|had no jobs/.test(s)) this.warn(s);
         if (!e.jobs) this.warn(`no job listings found on ${short(this.o.board, 60)}. Paste a page that lists jobs, like a category or a search`);
         this.plain(`board: ${strat.join(" → ")}`);

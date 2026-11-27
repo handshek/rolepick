@@ -26,7 +26,7 @@ export type Parsed = { ok: true; opts: Options } | { ok: false; error: string } 
 export const USAGE = `Usage: bun run screen <job-board-url> [options]
   --max-jobs 10      jobs to check in depth
   --max-credits 50   Context.dev credit cap for the whole run
-  --pages 3          listing pages to read at most
+  --pages 5          listing pages to read at most (feeds are read too, for free)
   --model ${DEFAULT_MODEL}
   --fresh            recheck jobs checked in the last 14 days
   --cache-only       replay pages saved in .cache/web; makes no Context.dev calls (0 credits)
@@ -35,7 +35,7 @@ export const USAGE = `Usage: bun run screen <job-board-url> [options]
 /** The repo folder: runs, data, the page cache and the default profile live here, wherever you run from. */
 export const REPO = resolve(import.meta.dir, "..");
 
-const COUNTS = { "max-jobs": "10", "max-credits": "50", pages: "3", "tools-per-job": "6", "steps-per-job": "10", concurrency: "3" } as const;
+const COUNTS = { "max-jobs": "10", "max-credits": "50", pages: "5", "tools-per-job": "6", "steps-per-job": "10", concurrency: "3" } as const;
 
 /** Every field the prompts use, so a typo fails here and not after the board was paid for. */
 function profileProblem(p: unknown): string | undefined {

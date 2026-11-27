@@ -22,8 +22,16 @@ export interface Web {
   search(query: string, meter?: Meter): Promise<SearchHit[]>;
   /** Job-looking URLs on a domain, from its sitemap. */
   map(domain: string, urlRegex?: string): Promise<string[]>;
+  /**
+   * A plain, free GET (no Context.dev, no credits): for feeds and for peeking at a page's raw HTML
+   * before paying to read it. null when it fails or isn't 2xx. Pages built by JavaScript come back
+   * nearly empty, so callers treat "no jobs in it" as "can't tell", never as "no jobs".
+   */
+  fetchRaw(url: string): Promise<Raw | null>;
   readonly budget: Budget;
 }
+
+export type Raw = { url: string; status: number; body: string };
 
 export class BudgetError extends Error {}
 
@@ -51,6 +59,7 @@ export class Budget {
 }
 
 const DAY = 24 * 60 * 60 * 1000;
+const RAW_MAX = 8_000_000; // chars; We Work Remotely's category feed is 2 MB
 
 export class ContextWeb implements Web {
   private _client?: ContextDev;
@@ -103,13 +112,40 @@ export class ContextWeb implements Web {
     });
   }
 
+  async fetchRaw(url: string): Promise<Raw | null> {
+    const file = this.cacheFile("raw", url);
+    const hit = readCache<Raw>(file);
+    if (hit && (this.opts.cacheOnly || Date.now() - hit.at < DAY)) {
+      this.opts.onCall?.({ kind: "raw", key: url, credits: 0, cached: true });
+      return hit.value;
+    }
+    if (this.opts.cacheOnly) return null; // a replay makes no calls at all, paid or free
+    const t0 = Date.now();
+    try {
+      // A generic client name: nothing about the person running it.
+      const r = await fetch(url, { headers: { "user-agent": "Mozilla/5.0 (compatible; job-screener)", accept: "*/*" }, redirect: "follow", signal: AbortSignal.timeout(15_000) });
+      const body = r.ok ? (await r.text()).slice(0, RAW_MAX) : "";
+      this.opts.onCall?.({ kind: "raw", key: url, credits: 0, cached: false, ok: r.ok, status: r.status, ms: Date.now() - t0 });
+      if (!r.ok) return null;
+      const value = { url: r.url || url, status: r.status, body };
+      writeAtomic(file, JSON.stringify({ at: Date.now(), value }));
+      return value;
+    } catch (e) {
+      this.opts.onCall?.({ kind: "raw", key: url, credits: 0, cached: false, ok: false, error: (e as Error).message });
+      return null;
+    }
+  }
+
+  private cacheFile(kind: string, key: string) {
+    return join(this.opts.cacheDir ?? ".cache/web", createHash("sha1").update(`${kind}|${key}`).digest("hex") + ".json");
+  }
+
   private note(meta?: { credits_remaining?: number }) {
     if (typeof meta?.credits_remaining === "number") this.balance = meta.credits_remaining;
   }
 
   private async cached<T>(kind: string, key: string, meter: Meter | undefined, fetcher: () => Promise<{ credits: number; value: T }>): Promise<T> {
-    const dir = this.opts.cacheDir ?? ".cache/web";
-    const file = join(dir, createHash("sha1").update(`${kind}|${key}`).digest("hex") + ".json");
+    const file = this.cacheFile(kind, key);
     const hit = readCache<T>(file);
     if (hit) {
       if (this.opts.cacheOnly || Date.now() - hit.at < DAY) {

@@ -84,6 +84,30 @@ describe("a board that shows only part of its list", () => {
     expect(r.shortfall).toContain("read 3");
   });
 
+  test("a board that shuffles on every load isn't mistaken for having a page 2 (real check: LinkedIn)", async () => {
+    const L = "https://l.example.com/jobs/search?q=fe";
+    const lJ = (n: number) => `https://l.example.com/job/fe-${n}`;
+    const links = (ns: number[]) => ns.map((n) => `<a href="/job/fe-${n}">FE</a>`).join("");
+    const web = new FakeWeb({ [L]: md([lJ(1), lJ(2), lJ(3)]) }, {}, new Budget(10), {}, {
+      [L]: links([1, 2, 3]),
+      "https://l.example.com/jobs/search?q=fe&page=2": links([4, 5, 6]),
+      "https://l.example.com/jobs/search?q=fe&js_control=1": links([7, 8, 9]),
+    });
+    const { model } = boardModel(() => ({ statedTotal: 7000 }));
+    const r = await screenBoard(L, { web, model, modelId: "x", profile, seen: seen(), trace: () => {} }, opts);
+    expect(web.calls).toEqual([`scrape ${L}`]);
+    expect(r.shortfall).toContain("lists 7000 jobs");
+  });
+
+  test("865 of a stated 866 isn't a cut list (live: OpenAI's Ashby board)", async () => {
+    const A = "https://jobs.example.com/openai";
+    const aJ = (n: number) => `https://jobs.example.com/job/${n}`;
+    const web = new FakeWeb({ [A]: md(Array.from({ length: 19 }, (_, i) => aJ(i))) }, {}, new Budget(10), {}, {});
+    const { model } = boardModel(() => ({ statedTotal: 20 }));
+    const r = await screenBoard(A, { web, model, modelId: "x", profile, seen: seen(), trace: () => {} }, opts);
+    expect([web.rawCalls, r.shortfall]).toEqual([[], undefined]);
+  });
+
   test("a list that isn't cut short is read once, with no extra probes", async () => {
     const W = "https://w.example.com/categories/full-stack";
     const web = new FakeWeb({ [W]: md(["https://w.example.com/job/fe-1"]) }, {}, new Budget(10), {}, {});

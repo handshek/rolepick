@@ -19,7 +19,8 @@ export type Job = {
   url: string;
   listing?: string;
   listingUrl?: string;
-  from: "page" | "map";
+  /** page: read off the board page; feed: the board's RSS/Atom feed; map: a sitemap link (title only). */
+  from: "page" | "map" | "feed";
 };
 
 export type Candidate = { job: Job; fit: "strong" | "ok"; why: string };
@@ -47,6 +48,8 @@ export type Grounding = "grounded" | "snippet_only" | "ungrounded" | "too_short"
 export type VerifiedClaim = Claim & { grounding: Grounding; modelStatus: Claim["status"] };
 
 export type Page = { url: string; title: string; markdown: string };
+/** The title given to the board's own text when it's handed to the agent as evidence: not a page that was opened. */
+export const BOARD_LISTING = "board listing";
 export type SearchHit = { title: string; url: string; description: string };
 
 export type Bucket = "apply" | "maybe" | "skip";

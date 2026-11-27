@@ -23,7 +23,7 @@ const BOARD = "https://weworkremotely.com/categories/remote-front-end-programmin
 describe("command-line options", () => {
   test("defaults parse into numbers", () => {
     const r = parseOptions([BOARD, "--profile", good]);
-    expect(r.ok && [r.opts.maxJobs, r.opts.maxCredits, r.opts.pages, r.opts.concurrency, r.opts.board]).toEqual([10, 50, 3, 3, BOARD]);
+    expect(r.ok && [r.opts.maxJobs, r.opts.maxCredits, r.opts.pages, r.opts.concurrency, r.opts.board]).toEqual([10, 50, 5, 3, BOARD]);
   });
 
   test.each([
