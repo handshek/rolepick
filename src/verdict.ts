@@ -148,7 +148,7 @@ function toCheck(reasons: string[], claims: VerifiedClaim[], readAPage: boolean)
   if (has("role looks like a mismatch")) return "Remote and open are both quoted, but the role may not fit. Read the job description.";
   const also = open ? "" : " Also check it's still open.";
   const badges = claims.filter((c) => c.check === "remote_abroad" && c.status === "meets");
-  if (has("only a board tag")) return `Only a badge on the board says you can work from India ("${(badges.find((c) => saysAbroad(c.quote)) ?? badges[0])?.quote}"). Ask whether they hire in India.${also}`;
+  if (has("only a board tag")) return `Only a location tag says you can work from India ("${(badges.find((c) => saysAbroad(c.quote)) ?? badges[0])?.quote}"); the posting's own text doesn't. Ask whether they hire in India.${also}`;
   // Nothing opened (a dead link, a failed read, a replay without the page): don't claim the posting is silent.
   if (!readAPage && has("remote-from-India not confirmed")) return "The posting couldn't be opened, so only the board's listing was seen. Open the link and check where they hire and that it's still open.";
   if (has("remote-from-India not confirmed")) return `The posting never says where you can work from. Ask whether they hire in India.${also}`;
