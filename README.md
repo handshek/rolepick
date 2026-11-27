@@ -47,7 +47,9 @@ Page text is untrusted. It's wrapped in `<<<PAGE … PAGE>>>`, and lookalike del
 
 ## Output
 
-While it runs, the terminal shows a live view ([`ui.ts`](src/ui.ts), colors from `picocolors`): each stage with a spinner, each job's current step ("reading jobs.ashbyhq.com/…", "searching …", "pushed back"), a credits bar, and the model cost so far. Only real warnings (a page that failed, the credit cap, a second look that moved a job to Maybe) print above it. When the output is piped or not a terminal, it prints one plain line per event instead. The view only listens to the same events that go into `trace.jsonl`.
+While it runs, the terminal shows a live view ([`ui.ts`](src/ui.ts), colors from `picocolors`): each stage with a spinner, each job's current step ("reading jobs.ashbyhq.com/…", "searching …", "pushed back"), a credits bar, and the model cost so far. Only real warnings (a page that failed, the credit cap, a second look that moved a job to Maybe) print above it. When the output is piped or not a terminal, it prints one plain line per event instead.
+
+At the end, Apply and Maybe jobs show their key quotes and link, and each Maybe gets a **to check** line saying what's missing, for example "The posting never says where you can work from. Ask whether they hire in India." Maybes closest to Apply come first: remote from India quoted, then still open quoted. The view only listens to the same events that go into `trace.jsonl`.
 
 Each run writes `runs/<time>/`:
 - `report.md`: the readable report.
@@ -94,6 +96,15 @@ Free attacks first (bad flags and links, missing keys, broken files, small termi
 19. **OpenAI's Ashby board (866 jobs) failed the whole run.** A 60k-character part held ~290 jobs, and the answer hit the 32,000-token output limit. Fix: that part is split in half and read again.
 20. **It swapped the board again** (RemoteOK): `/remote-frontend-jobs` has one path segment, so it passed as a front page and the broader "dev jobs" filter was followed. Fix: only the site root or a bare `/jobs`-style page is a front page.
 21. **A two-model review (Claude Opus and GPT-6 Luna) found holes in fixes 15–17.** An "Apply" button counted as proof of open wherever it was found, including another job's button on the board's list page, and the second look approved every button. The new "button counts as open" wording also reached the Skip check and turned a filled job with a stale Apply button into Maybe; the eval accepted Maybe there and hid it. Also: board badge text of five words or more still passed as a sentence, "everywhere in the U.S." and "US citizens only" read as open, and a profile missing `levels` crashed after the board was paid for. Fixes: a button counts only on the posting or the company's page, text found on the board's list page is always a tag, the open-wording is on the Apply side only (and that eval case now expects Skip), wider narrowing phrases, the whole profile checked at startup, a lock around the `seen.json` merge, and `--cache-only` needs no Context.dev key.
+
+### Making Maybe useful (2026-11-27)
+
+Live runs gave 12 Maybe out of 17 verdicts. Reading each one, most are honest: the company's own page says only "Remote" or names a city, or the only evidence is a Wellfound label. So instead of pushing the agent to guess, each Maybe now says what to check, and the closest ones come first. A rerun of HN found two more bugs:
+
+22. **Another site's label hid a job.** Kaida was skipped because an aggregator listed it as "United States", which the agent itself called secondary. Fix: a label from a site that isn't the company's, the posting or the board can't make a Skip.
+23. **A weaker extra quote sank an Apply.** Evaboot had "Where: anywhere on the planet" and "Full-time, 100% remote"; the second look rejected the second one and demoted the job. Fix: each check needs one quote that holds up.
+
+Search results on the company's own job system (Ashby, Greenhouse, Lever…) are now marked for the agent to read first. On HN, Fly.io's Lever posting was in the results but the agent read the general jobs page.
 
 ## Measured (2026-11-26, Haiku 5.5)
 
