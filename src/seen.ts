@@ -1,8 +1,7 @@
 // Remembers jobs already checked, so overlapping boards don't cost credits twice.
 // A tiny first taste of persistence (agent 4 goes much further): one JSON file, keyed by job URL.
 
-import { existsSync, readFileSync, renameSync, mkdirSync } from "node:fs";
-import { dirname } from "node:path";
+import { existsSync, readFileSync, renameSync } from "node:fs";
 import type { Bucket, JobResult } from "./types.ts";
 import { urlKey } from "./verify.ts";
 import { writeAtomic } from "./web.ts";
@@ -39,11 +38,17 @@ export class Seen {
     return Date.now() - Date.parse(e.at) < this.days * 864e5 ? e : undefined;
   }
   add(r: JobResult) {
-    this.data[urlKey(r.job.url)] = { at: new Date().toISOString(), bucket: r.bucket, title: r.job.title, company: r.job.company, url: r.job.url, reasons: r.reasons };
+    const e = { at: new Date().toISOString(), bucket: r.bucket, title: r.job.title, company: r.job.company, url: r.job.url, reasons: r.reasons };
+    this.data[urlKey(r.job.url)] = this.added[urlKey(r.job.url)] = e;
   }
+  /** Writes this run's jobs on top of what's on disk NOW, so another run that saved meanwhile keeps its jobs. */
   save() {
     if (this.o.dryRun) return;
-    mkdirSync(dirname(this.file), { recursive: true });
-    writeAtomic(this.file, JSON.stringify(this.data, null, 1));
+    let onDisk: Record<string, SeenEntry> = {};
+    try {
+      onDisk = JSON.parse(readFileSync(this.file, "utf8"));
+    } catch {} // no file yet (or one that broke mid-run): nothing of another run's to keep
+    writeAtomic(this.file, JSON.stringify({ ...onDisk, ...this.added }, null, 1));
   }
+  private added: Record<string, SeenEntry> = {};
 }
