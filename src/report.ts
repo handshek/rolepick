@@ -22,14 +22,21 @@ export function terminal(r: RunReport, extra: { balance?: number; reportPath?: s
   const lines = ["", ` ${c.bold("Results")}   ${c.green(`${n("apply")} apply`)}  ${c.yellow(`${n("maybe")} maybe`)}  ${c.dim(`${n("skip")} skip`)}`];
   // "0 apply 0 maybe 0 skip" alone reads like a failure; say what the filter saw instead.
   const considered = r.jobsOnBoard - r.seenBefore.length;
+  if (r.movedTo) lines.push("", ` ${c.yellow("Your link opened")} ${r.movedTo} ${c.yellow("instead")} (it may have moved, or be dead). The jobs below are from there.`);
   if (!r.results.length && !r.error && !r.stopped && considered > 0)
     lines.push("", ` None of the ${considered} new jobs fit, so none were checked. ${r.skippedNote}`.trimEnd());
+  if (!r.error && !r.stopped && r.jobsOnBoard === 0)
+    lines.push("", " No jobs were found on this page. It may need a sign-in, build its list in the browser, or not be a job list. Paste a page that lists jobs, like a category or a search.");
   if (r.shortfall) lines.push("", ` ${c.yellow("Not every job was read:")} ${r.shortfall}`);
 
   for (const x of r.results.filter((x) => x.bucket !== "skip")) {
     lines.push("", ` ${badge(c, x.bucket)}${c.bold(name(x))}${x.job.pay ? c.dim(`   ${x.job.pay}`) : ""}`);
     if (x.bucket === "maybe") lines.push(`        ${c.yellow("to check:")} ${x.toCheck ?? shortReason(x.reasons[0] ?? "")}`);
+    const shown = new Set<string>();
     for (const cl of x.claims.filter((cl) => cl.check in CHECK_LABEL && cl.status !== "unknown")) {
+      const key = `${cl.check}|${cl.status}|${(cl.quote ?? "").replace(/\s+/g, " ").trim().toLowerCase()}`;
+      if (shown.has(key)) continue; // the same sentence found on two pages
+      shown.add(key);
       const mark = cl.status === "meets" ? c.green("✓") : c.red("✗");
       lines.push(`        ${mark} ${c.dim(CHECK_LABEL[cl.check]!.padEnd(7))}${cut(`"${(cl.quote ?? "").replace(/\s+/g, " ")}"`, width - 20)}`);
     }
@@ -50,7 +57,7 @@ export function terminal(r: RunReport, extra: { balance?: number; reportPath?: s
   const cost = r.usage.dollars !== undefined ? `$${r.usage.dollars.toFixed(3)}` : "?";
   const balance = extra.balance !== undefined ? ` (${extra.balance.toLocaleString()} left)` : "";
   const spend = extra.cacheOnly ? "cache only, 0 credits" : `${r.creditsSpent}/${r.creditCap} credits${balance}`;
-  lines.push(` ${r.violations.length ? "" : `${c.green("✔")} rule checks passed  `}${c.dim(`${spend} · ${cost} · ${(r.ms / 1000).toFixed(0)}s`)}`);
+  lines.push(` ${r.violations.length || r.error ? "" : `${c.green("✔")} rule checks passed  `}${c.dim(`${spend} · ${cost} · ${(r.ms / 1000).toFixed(0)}s`)}`);
   if (extra.reportPath) lines.push(`   ${c.dim(`full report: ${extra.reportPath}`)}`);
   return lines.join("\n") + "\n";
 }
@@ -90,6 +97,7 @@ export function markdown(r: RunReport): string {
     "",
     ...(r.stopped ? [`**Stopped early (Ctrl+C).** Only the ${r.results.length} job${r.results.length === 1 ? "" : "s"} that finished ${r.results.length === 1 ? "is" : "are"} below.`, ""] : []),
     `**How the board was read:** ${r.strategy.join(" → ")}${r.unreadPages ? ` (${r.unreadPages} more pages not read)` : ""}`,
+    ...(r.movedTo ? ["", `**Your link opened ${r.movedTo} instead** (it may have moved, or be dead). The jobs below are from there.`] : []),
     ...(r.shortfall ? ["", `**Not every job was read:** ${r.shortfall}`] : []),
     "",
     `**Filter:** ${r.jobsOnBoard} jobs on the board, ${r.seenBefore.length} skipped as seen before, ${r.results.length} picked. ${r.skippedNote}`,

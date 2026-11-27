@@ -9,7 +9,7 @@
 
 import type { Claim, Grounding, VerifiedClaim, Page, SearchHit } from "./types.ts";
 
-/** Lowercase, straighten curly quotes and dashes, drop markdown punctuation, collapse spaces. */
+/** Lowercase, straighten curly quotes and dashes, drop markdown punctuation, collapse spaces (none before . , ; : ! ?). */
 export const norm = (s: string) =>
   s
     .normalize("NFC")
@@ -19,6 +19,8 @@ export const norm = (s: string) =>
     .replace(/[–—]/g, "-")
     .replace(/[*_`#>\[\]()\\|]/g, " ")
     .replace(/\s+/g, " ")
+    // "**Bangalore, Mumbai or Delhi**." must still match "...or Delhi." (live: OpenAI's posting)
+    .replace(/ ([.,;:!?])/g, "$1")
     .trim();
 
 /**
@@ -29,8 +31,14 @@ const TRACKING = /^(utm_[a-z]+|gclid|fbclid|ref|source|trk)=/i;
 /** LinkedIn's search-result params. Elsewhere ?position= can be the posting id, so these are LinkedIn-only. */
 const LINKEDIN_TRACKING = /^(trackingId|refId|position|pageNum)=/i;
 
+/** Indeed's result links (/rc/clk?jk=…&bb=<300 chars>) and posting links: the posting is ?jk= alone. */
+const INDEED = /^(https?:\/\/([a-z]+\.)?indeed\.com)\/(rc\/clk|viewjob|pagead\/clk)$/i;
+
 function split(u: string): [string, string[]] {
   const [base = "", query = ""] = u.trim().replace(/#.*$/, "").split("?");
+  const indeed = base.match(INDEED);
+  const jk = indeed && query.split("&").find((p) => /^jk=/i.test(p));
+  if (indeed && jk) return [`${indeed[1]}/viewjob`, [jk]];
   const linkedin = /^https?:\/\/([^/]+\.)?linkedin\.com\//i.test(base);
   return [base, query.split("&").filter((p) => p && !TRACKING.test(p) && !(linkedin && LINKEDIN_TRACKING.test(p)))];
 }

@@ -65,6 +65,8 @@ export type BoardResult = {
   statedTotal?: number;
   /** Set when fewer jobs were read than the board states: one plain sentence, with what to do. */
   shortfall?: string;
+  /** The page the link really opened, when it redirected somewhere with a different path. */
+  movedTo?: string;
 };
 
 export async function readBoard(boardUrl: string, d: BoardDeps): Promise<BoardResult> {
@@ -83,6 +85,9 @@ export async function readBoard(boardUrl: string, d: BoardDeps): Promise<BoardRe
   let pagesRead = 1;
   let ex = await extract(page, d);
   strategy.push(`read ${boardUrl}: ${ex.jobs.length} jobs`);
+  // A dead category on We Work Remotely lands on the home page, and its jobs looked like the category's.
+  const movedTo = page.url && moved(boardUrl, page.url) ? page.url : undefined;
+  if (movedTo) strategy.push(`the link opened ${movedTo} instead`);
 
   // b) the board's own filter, but only when you pasted the board's front page. If you pasted a
   //    category or a search, that IS your filter (first live run: it swapped "front-end" for "full-stack").
@@ -108,7 +113,7 @@ export async function readBoard(boardUrl: string, d: BoardDeps): Promise<BoardRe
   const missing = (n: number) => stated !== undefined && n < stated * 0.9;
   // A page with no jobs isn't a list to page through (a blog's "older posts" isn't more jobs).
   const cut = jobs.length > 0 && (missing(jobs.length) || pageLinks.length > 0);
-  if (!cut) return { jobs, pagesRead, strategy, statedTotal: stated };
+  if (!cut) return { jobs, pagesRead, strategy, statedTotal: stated, movedTo };
 
   /** Adds new jobs. A feed or sitemap link already on the list is the same job under another title. */
   const add = (more: Job[]) => {
@@ -198,7 +203,18 @@ export async function readBoard(boardUrl: string, d: BoardDeps): Promise<BoardRe
       : pagesLeft() && pagesRead >= d.maxPages
         ? `${head} More pages were left unread (the limit is --pages ${d.maxPages}, 1 credit each); raise it, or paste a narrower link (a category or a search).`
         : `${head} The rest only show in a browser (scrolling, a button or a sign-in), so paste a narrower link (a category or a search) to reach them.`;
-  return { jobs, pagesRead, strategy, unreadPages, statedTotal: stated, shortfall };
+  return { jobs, pagesRead, strategy, unreadPages, statedTotal: stated, shortfall, movedTo };
+}
+
+/** A different page, not the same one with "www.", a trailing slash, http→https or a reordered query. */
+function moved(asked: string, got: string): boolean {
+  try {
+    const a = new URL(asked), b = new URL(got);
+    const path = (u: URL) => u.pathname.replace(/\/+$/, "").toLowerCase();
+    return a.hostname.replace(/^www\./, "") !== b.hostname.replace(/^www\./, "") || path(a) !== path(b);
+  } catch {
+    return false;
+  }
 }
 
 async function readListing(url: string, d: BoardDeps) {

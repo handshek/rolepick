@@ -83,7 +83,7 @@ export class LiveView {
       case "web":
         if (e.call === "raw") {
           // Free peeks (feeds, page-2 guesses): most guesses miss, and that's expected, not a warning.
-          this.plain(`  free fetch ${short(String(e.key), 80)}: ${e.cached ? "cached" : e.ok ? "ok" : "no"}`);
+          this.plain(`  free fetch ${cut(String(e.key).replace(/^https?:\/\/(www\.)?/, "").split("|")[0]!, 90)}: ${e.cached ? "cached" : e.ok ? "ok" : "no"}`);
         } else if (e.ok === false && this.o.cacheOnly) {
           this.misses++; // expected in a replay: counted in the bottom line, not one warning each
           this.plain(`  not cached: ${short(String(e.key), 80)}`);
