@@ -2,6 +2,9 @@
 
 import { createAnthropic } from "@ai-sdk/anthropic";
 import type { LanguageModel, LanguageModelUsage } from "ai";
+import { existsSync, readFileSync } from "node:fs";
+import { homedir } from "node:os";
+import { join } from "node:path";
 
 export const DEFAULT_MODEL = "claude-haiku-5-5";
 
@@ -12,9 +15,16 @@ const PRICES: Record<string, [number, number]> = {
   "claude-opus-5-5": [4, 20],
 };
 
+/** The terminal's ANTHROPIC_API_KEY, else the key saved once in ~/.config/job-screener/anthropic.key. */
+export function anthropicKey(env: Record<string, string | undefined> = process.env, home = homedir()): string {
+  if (env.ANTHROPIC_API_KEY) return env.ANTHROPIC_API_KEY;
+  const file = join(home, ".config/job-screener/anthropic.key");
+  if (existsSync(file)) return readFileSync(file, "utf8").trim();
+  throw new Error(`Set ANTHROPIC_API_KEY, or save the key once in ${file} (create one at console.anthropic.com)`);
+}
+
 export function makeModel(id: string = DEFAULT_MODEL): LanguageModel {
-  if (!process.env.ANTHROPIC_API_KEY) throw new Error("Set ANTHROPIC_API_KEY (create one at console.anthropic.com)");
-  return createAnthropic({})(id);
+  return createAnthropic({ apiKey: anthropicKey() })(id);
 }
 
 /** Counts tokens across every model call in a run. */

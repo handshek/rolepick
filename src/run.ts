@@ -31,11 +31,13 @@ export type RunReport = {
   ms: number;
   violations: string[];
   error?: string;
+  /** Stopped early (Ctrl+C): `results` holds only the jobs that finished. */
+  stopped?: boolean;
 };
 
 export async function screenBoard(
   board: string,
-  deps: { web: Web; model: LanguageModel; modelId: string; profile: Profile; seen: Seen; trace: (e: Omit<TraceEvent, "t">) => void; usage?: Usage },
+  deps: { web: Web; model: LanguageModel; modelId: string; profile: Profile; seen: Seen; trace: (e: Omit<TraceEvent, "t">) => void; usage?: Usage; signal?: AbortSignal },
   o: RunOptions,
 ): Promise<RunReport> {
   const t0 = Date.now();
@@ -57,7 +59,13 @@ export async function screenBoard(
     violations: [],
   };
   const boardUrls = new Set<string>();
-  try {
+  // Jobs land here as they finish, so a stop (Ctrl+C) can still report them.
+  const finished: RunReport["results"] = [];
+  const stopped = new Promise<"stopped">((res) => {
+    if (deps.signal?.aborted) res("stopped");
+    deps.signal?.addEventListener("abort", () => res("stopped"), { once: true });
+  });
+  const work = async () => {
     // 1. Read the board (workflow).
     trace({ kind: "stage", stage: "board" });
     const b = await readBoard(board, { web, model, usage, profile, maxPages: o.maxPages, trace });
@@ -79,19 +87,27 @@ export async function screenBoard(
     trace({ kind: "filter", considered: fresh.length, picked: picks.map((p) => ({ url: p.job.url, title: p.job.title, company: p.job.company, fit: p.fit, why: p.why })) });
 
     // 3 + 4. Deep-check each pick (the agent), then the verdict (code) and a second look at its quotes.
-    const results = await pool(picks, o.concurrency, async (c: Candidate) => {
+    await pool(picks, o.concurrency, async (c: Candidate) => {
+      if (deps.signal?.aborted) return; // no new jobs after a stop
       trace({ job: c.job.url, kind: "job_start" });
       try {
         const out = await deepCheck(c, { web, model, usage, profile, maxTools: o.maxToolsPerJob, maxSteps: o.maxStepsPerJob, trace });
         const r = await judge(c, out, model, usage, trace);
+        if (deps.signal?.aborted) return; // finished after the stop: the report is already written
         trace({ job: c.job.url, kind: "job_done", bucket: r.bucket, reasons: r.reasons, stats: r.stats });
-        return { ...r, pages: out.pages };
+        finished.push({ ...r, pages: out.pages });
       } catch (e) {
+        if (deps.signal?.aborted) return;
         trace({ job: c.job.url, kind: "job_error", error: (e as Error).message });
-        return { ...toResult(c, { claims: [], summary: `Check failed: ${(e as Error).message}`, pages: [], snippets: [], stats: { toolCalls: 0, modelCalls: 0, credits: 0, ms: 0, finished: false, challenged: false } }), pages: [] };
+        finished.push({ ...toResult(c, { claims: [], summary: `Check failed: ${(e as Error).message}`, pages: [], snippets: [], stats: { toolCalls: 0, modelCalls: 0, credits: 0, ms: 0, finished: false, challenged: false } }), pages: [] });
       }
     });
-    report.results = rank(results) as RunReport["results"];
+  };
+  try {
+    const w = work();
+    w.catch(() => {}); // after a stop, a late failure in an unfinished job has nowhere to go
+    if ((await Promise.race([w, stopped])) === "stopped") report.stopped = true;
+    report.results = rank(finished) as RunReport["results"];
     for (const r of report.results) if (r.stats.finished) deps.seen.add(r);
   } catch (e) {
     report.error = (e as Error).message;

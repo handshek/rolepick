@@ -1,5 +1,6 @@
 #!/usr/bin/env bun
-// bun run screen <board-url> [--max-jobs 10] [--max-credits 50] [--pages 3] [--model claude-haiku-5-5]
+// job-screener <board-url> [--max-jobs 10] [--max-credits 50] [--pages 3] [--model claude-haiku-5-5]
+// (or `bun run screen <board-url>` inside the repo). Runs from any folder; files stay in the repo.
 
 import { appendFileSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
@@ -11,7 +12,7 @@ import { Seen } from "./seen.ts";
 import { screenBoard } from "./run.ts";
 import { makeRunDir, terminal, writeOutputs } from "./report.ts";
 import { LiveView } from "./ui.ts";
-import { parseOptions, USAGE } from "./options.ts";
+import { parseOptions, REPO, USAGE } from "./options.ts";
 
 const parsed = parseOptions(Bun.argv.slice(2));
 if (!parsed.ok) {
@@ -23,6 +24,7 @@ if (!parsed.ok) {
   process.exit(2);
 }
 const o = parsed.opts;
+process.chdir(REPO); // runs/, data/ and .cache/ live in the repo, wherever the command was typed
 
 // Missing keys fail here, before the live view starts, as one line. A replay needs no Context.dev key.
 const budget = new Budget(o.maxCredits);
@@ -54,15 +56,27 @@ emit = (e) => {
 };
 const seen = new Seen("data/seen.json", 14, { ignorePast: o.fresh, dryRun: o.cacheOnly });
 
+// Ctrl+C once: start no new jobs and write the report with the finished ones. Twice: quit now.
+const stop = new AbortController();
+process.on("SIGINT", () => {
+  if (stop.signal.aborted) {
+    view.stop();
+    process.stderr.write("\n Quit. Jobs still running were dropped.\n");
+    process.exit(130);
+  }
+  stop.abort();
+  emit({ kind: "warning", message: "stopping: writing the report with the jobs already finished (Ctrl+C again to quit now)" });
+});
+
 view.start();
 if (seen.warning) emit({ kind: "warning", message: seen.warning });
 const report = await screenBoard(
   o.board,
-  { web, model, modelId: o.model, profile: o.profile, seen, trace: emit, usage },
+  { web, model, modelId: o.model, profile: o.profile, seen, trace: emit, usage, signal: stop.signal },
   { maxJobs: o.maxJobs, maxPages: o.pages, maxToolsPerJob: o.toolsPerJob, maxStepsPerJob: o.stepsPerJob, concurrency: o.concurrency },
 );
 view.stop();
 seen.save();
 writeOutputs(dir, report);
-process.stdout.write(terminal(report, { balance: web.balance, reportPath: join(dir, "report.md"), cacheOnly: o.cacheOnly }));
-process.exit(report.error || report.violations.length ? 1 : 0);
+process.stdout.write(terminal(report, { balance: web.balance, reportPath: join(REPO, dir, "report.md"), cacheOnly: o.cacheOnly }));
+process.exit(report.stopped ? 130 : report.error || report.violations.length ? 1 : 0);
