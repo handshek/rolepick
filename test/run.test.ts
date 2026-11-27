@@ -102,6 +102,29 @@ describe("screenBoard", () => {
     expect([none.ok, none.problems]).toEqual([false, ["remote_abroad: quote doesn't support it (says remote, not where)"]]);
   });
 
+  test("Ctrl+C keeps the jobs already finished: no new ones start, and the report comes back at once", async () => {
+    const { web, model: base } = world({ quoteCheckSays: true });
+    const stop = new AbortController();
+    let calls = 0;
+    // Wraps the planted world's model: once Acme is done, Beta's first deep-check call hangs until stopped.
+    const model = new MockLanguageModelV4({
+      doGenerate: async (opts: any) => {
+        const { system, all } = promptText(opts.prompt);
+        if (system.includes("You check one job posting") && all.includes("Beta") && calls++ === 0) {
+          stop.abort();
+          return new Promise(() => {}) as never;
+        }
+        return (base as any).doGenerate(opts);
+      },
+    });
+    const seenFile = `/tmp/job-screener-stop-${Date.now()}.json`;
+    const seen = new Seen(seenFile);
+    const r = await screenBoard(BOARD, { web, model, modelId: "x", profile, seen, trace: () => {}, signal: stop.signal }, { ...opts, concurrency: 1 });
+    expect([r.stopped, r.results.map((x) => `${x.job.company} ${x.bucket}`), r.error]).toEqual([true, ["Acme apply"], undefined]);
+    seen.save();
+    expect(new Seen(seenFile).get(A)?.bucket).toBe("apply");
+  });
+
   test("seen jobs are skipped on the next run (0 extra credits for them)", async () => {
     rmSync(seenFile, { force: true });
     const seen = new Seen(seenFile);

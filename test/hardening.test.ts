@@ -1,7 +1,7 @@
 // Inputs a person can get wrong, and files a crash can leave half-written (found by the break-it pass).
 
 import { describe, expect, test } from "bun:test";
-import { existsSync, mkdtempSync, readFileSync, readdirSync, utimesSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { parseOptions } from "../src/options.ts";
@@ -176,4 +176,23 @@ test("two runs started in the same millisecond get their own folders (live run: 
   const a = makeRunDir(root, new Date("2026-11-27T05:48:32.260Z"));
   const b = makeRunDir(root, new Date("2026-11-27T05:48:32.260Z"));
   expect([a, b].map((d) => d.slice(root.length + 1))).toEqual(["2026-11-27T05-48-32-260Z", "2026-11-27T05-48-32-260Z-2"]);
+});
+
+describe("easier to run", () => {
+  test("the Anthropic key comes from the terminal, else a file saved once, else a one-line error", async () => {
+    const { anthropicKey } = await import("../src/llm.ts");
+    const home = tmp();
+    expect(() => anthropicKey({}, home)).toThrow(`Set ANTHROPIC_API_KEY, or save the key once in ${home}/.config/job-screener/anthropic.key`);
+    mkdirSync(join(home, ".config/job-screener"), { recursive: true });
+    writeFileSync(join(home, ".config/job-screener/anthropic.key"), "sk-ant-from-file\n");
+    expect(anthropicKey({}, home)).toBe("sk-ant-from-file");
+    expect(anthropicKey({ ANTHROPIC_API_KEY: "sk-ant-from-env" }, home)).toBe("sk-ant-from-env");
+  });
+
+  test("a profile path is read from the folder you ran the command in", () => {
+    const dir = tmp();
+    writeFileSync(join(dir, "me.json"), readFileSync(good, "utf8"));
+    const r = parseOptions([BOARD, "--profile", "me.json"], dir);
+    expect(r.ok && r.opts.profile.roles).toEqual(["frontend"]);
+  });
 });
