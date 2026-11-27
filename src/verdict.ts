@@ -119,15 +119,34 @@ export function toResult(c: Candidate, out: AgentOutput, override?: { bucket: Bu
     claims: out.claims,
     summary: out.summary,
     payUsd: parsePayUsd(payClaim?.quote ?? c.job.pay),
+    toCheck: (override?.bucket ?? bucket) === "maybe" ? toCheck(override ? [override.reason] : reasons, out.claims) : undefined,
     stats: out.stats,
   };
 }
+
+/** What a person should check next, from the reason the job is a Maybe. */
+function toCheck(reasons: string[], claims: VerifiedClaim[]): string {
+  const has = (s: string) => reasons.some((r) => r.includes(s));
+  const q = (check: string, status: string) => claims.find((c) => c.check === check && c.status === status)?.quote;
+  const open = !has("still-open not confirmed");
+  if (has("doesn't support it") || has("doesn't hold up")) return "A quote didn't hold up on a second look. Read the quotes yourself before applying.";
+  if (has("remote_abroad: sources disagree")) return `Two sources disagree on where you can work from ("${q("remote_abroad", "meets")}" vs "${q("remote_abroad", "conflicts")}"). Ask which is right.`;
+  if (has("live: sources disagree")) return `Two sources disagree on whether it's still open ("${q("live", "meets")}" vs "${q("live", "conflicts")}"). Open the link to check.`;
+  if (has("role looks like a mismatch")) return "Remote and open are both quoted, but the role may not fit. Read the job description.";
+  const also = open ? "" : " Also check it's still open.";
+  if (has("only a board tag")) return `Only a badge says it's open worldwide ("${claims.find((c) => c.check === "remote_abroad" && c.status === "meets")?.quote}"). Ask whether they hire in India.${also}`;
+  if (has("remote-from-India not confirmed")) return `The posting never says where you can work from. Ask whether they hire in India.${also}`;
+  return "Remote from India is quoted, but it's not confirmed the job is still open. Open the link and look for an apply button or a deadline.";
+}
+
+/** For a Maybe: how close it is to Apply. Remote from India quoted counts most, then still open. */
+const closeness = (r: JobResult) => (r.claims.some((c) => c.check === "remote_abroad" && c.status === "meets") ? 2 : 0) + (r.claims.some((c) => c.check === "live" && c.status === "meets") ? 1 : 0);
 
 const ORDER: Record<Bucket, number> = { apply: 0, maybe: 1, skip: 2 };
 
 export function rank(rs: JobResult[]): JobResult[] {
   const fitScore = (r: JobResult) => (r.fit === "strong" ? 2 : 1) - (r.claims.some((c) => c.check === "role_fit" && c.status === "conflicts") ? 2 : 0);
-  return [...rs].sort((a, b) => ORDER[a.bucket] - ORDER[b.bucket] || fitScore(b) - fitScore(a) || (b.payUsd ?? -1) - (a.payUsd ?? -1));
+  return [...rs].sort((a, b) => ORDER[a.bucket] - ORDER[b.bucket] || (a.bucket === "maybe" ? closeness(b) - closeness(a) : 0) || fitScore(b) - fitScore(a) || (b.payUsd ?? -1) - (a.payUsd ?? -1));
 }
 
 /** Rough USD per year, from the top of a stated range. Only for sorting, never for rejecting. */

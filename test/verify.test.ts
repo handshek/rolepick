@@ -177,6 +177,12 @@ describe("verdict", () => {
     expect(toResult(cand, out(disagree)).toCheck).toBe('Two sources disagree on where you can work from ("We hire from anywhere in the world." vs "Must live in the US."). Ask which is right.');
     expect(toResult(cand, out([vc("remote_abroad", "meets"), vc("live", "meets")]), { bucket: "maybe", reason: "remote_abroad: quote doesn't support it" }).toCheck).toBe("A quote didn't hold up on a second look. Read the quotes yourself before applying.");
     expect(toResult(cand, out([vc("remote_abroad", "meets"), vc("live", "meets")])).toCheck).toBe(undefined);
+    // Saved HN run: Evaboot had "Telecommuting is OK" and "REMOTE worldwide"; show the one that says worldwide.
+    const two = [{ ...tag, quote: "Telecommuting is OK" }, { ...tag, quote: "Agentic Python Engineer | REMOTE worldwide" }];
+    expect(toResult(cand, out(two)).toCheck).toContain('("Agentic Python Engineer | REMOTE worldwide")');
+    // Saved HN run: Fly.io was a Skip whose quote didn't clearly rule India out.
+    const flyQuote = "We currently focus our hiring in Australia, Brazil, Canada";
+    expect(toResult(cand, out([{ ...vc("remote_abroad", "conflicts"), quote: flyQuote }]), { bucket: "maybe", reason: "the quote behind Skip doesn't hold up: remote: quote doesn't support it" }).toCheck).toBe(`It looked like a Skip, but this quote doesn't clearly rule you out: "${flyQuote}". Read it and decide.`);
   });
 
   test("Maybes closest to Apply come first: remote and open quoted, then one of them, then neither", () => {
