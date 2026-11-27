@@ -121,7 +121,7 @@ describe("verdict", () => {
   });
   test("'anywhere in <a region>' and look-alike words aren't open to India", async () => {
     const { saysAbroad } = await import("../src/location.ts");
-    const open = ["Anywhere in the World", "Remote — anywhere", "Remote within India", "Worldwide", "Remote (Global, US hours)", "Asia-Pacific", "Work from anywhere in India"];
+    const open = ["Remote only · Everywhere", "Hires remotely in Everywhere", "Anywhere in the World", "Remote — anywhere", "Remote within India", "Worldwide", "Remote (Global, US hours)", "Asia-Pacific", "Work from anywhere in India"];
     const closed = ["Anywhere in the U.S.", "Remote - Anywhere in the United States", "Work from anywhere in Europe", "International Falls, MN", "World Trade Center office", "Remote (US/Canada); global team", "Remote, US only", "Remote: Americas"];
     expect(open.filter((t) => !saysAbroad(t))).toEqual([]);
     expect(closed.filter((t) => saysAbroad(t))).toEqual([]);
