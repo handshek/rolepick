@@ -8,7 +8,8 @@ import { checkRun } from "../src/invariants.ts";
 import { Usage } from "../src/llm.ts";
 import { Seen } from "../src/seen.ts";
 import { Budget } from "../src/web.ts";
-import { FakeWeb, json, scriptedModel, toolCall } from "./fakes.ts";
+import { FakeWeb, json, promptText, scriptedModel, toolCall } from "./fakes.ts";
+import { MockLanguageModelV4 } from "ai/test";
 
 const profile = { about: "", roles: ["frontend engineer"], levels: ["mid-level"], notLevels: ["senior"], location: "Remote from India", pay: "show it" };
 const BOARD = "https://board.example.com/jobs";
@@ -191,6 +192,26 @@ describe("board extraction", () => {
     const r = await screenBoard("https://b.example.com/blog", { web, model, modelId: "x", profile, seen: new Seen("/tmp/job-screener-none3.json"), trace: () => {} }, opts);
     expect(web.calls).toEqual(["scrape https://b.example.com/blog"]);
     expect(r.jobsOnBoard).toBe(0);
+  });
+});
+
+describe("dense boards", () => {
+  test("a part with too many jobs for one answer is split in half and read again (live: OpenAI's Ashby board, 866 jobs, failed the whole run)", async () => {
+    const a = "https://d.example.com/job/a";
+    const b = "https://d.example.com/job/b";
+    const md = `- [Frontend Engineer](${a})\n${"x ".repeat(3000)}\n- [Product Engineer](${b})\n${"y ".repeat(3000)}`;
+    const model = new MockLanguageModelV4({
+      doGenerate: async (opts: any) => {
+        const { all } = promptText(opts.prompt);
+        const usage = { inputTokens: { total: 1, noCache: 1 }, outputTokens: { total: 1, text: 1 } };
+        // Like the real model on a dense page: the answer runs out of room and stops mid-JSON.
+        if (all.length > 9000) return { content: [{ type: "text", text: '{"jobs":[{"title":"Fron' }], finishReason: { unified: "length", raw: undefined }, usage, warnings: [] } as any;
+        const jobs = [a, b].filter((u) => all.includes(u)).map((url) => ({ title: url.endsWith("a") ? "Frontend Engineer" : "Product Engineer", company: "D", location: null, pay: null, posted: null, url }));
+        return { content: [{ type: "text", text: JSON.stringify({ jobs, filterUrl: null, nextPages: [], lastPage: null }) }], finishReason: { unified: "stop", raw: undefined }, usage, warnings: [] } as any;
+      },
+    });
+    const ex = await extract({ url: "https://d.example.com/", title: "", markdown: md }, { model, usage: new Usage("x"), profile, trace: () => {} });
+    expect(ex.jobs.map((j) => j.title)).toEqual(["Frontend Engineer", "Product Engineer"]);
   });
 });
 
