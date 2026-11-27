@@ -9,7 +9,7 @@ import { Budget, ContextWeb } from "./web.ts";
 import { makeModel, Usage } from "./llm.ts";
 import { Seen } from "./seen.ts";
 import { screenBoard } from "./run.ts";
-import { terminal, writeOutputs } from "./report.ts";
+import { makeRunDir, terminal, writeOutputs } from "./report.ts";
 import { LiveView } from "./ui.ts";
 import { parseOptions, USAGE } from "./options.ts";
 
@@ -41,8 +41,7 @@ try {
   process.exit(2);
 }
 
-const dir = join("runs", new Date().toISOString().replace(/[:.]/g, "-"));
-mkdirSync(dir, { recursive: true });
+const dir = makeRunDir();
 mkdirSync("data", { recursive: true });
 const t0 = Date.now();
 const view = new LiveView({ board: o.board, model: o.model, maxJobs: o.maxJobs, budget, usage, cacheOnly: o.cacheOnly });
