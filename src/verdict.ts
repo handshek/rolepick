@@ -129,12 +129,14 @@ function toCheck(reasons: string[], claims: VerifiedClaim[]): string {
   const has = (s: string) => reasons.some((r) => r.includes(s));
   const q = (check: string, status: string) => claims.find((c) => c.check === check && c.status === status)?.quote;
   const open = !has("still-open not confirmed");
-  if (has("doesn't support it") || has("doesn't hold up")) return "A quote didn't hold up on a second look. Read the quotes yourself before applying.";
+  if (has("the quote behind Skip doesn't hold up")) return `It looked like a Skip, but this quote doesn't clearly rule you out: "${q("remote_abroad", "conflicts") ?? q("live", "conflicts")}". Read it and decide.`;
+  if (has("doesn't support it")) return "A quote didn't hold up on a second look. Read the quotes yourself before applying.";
   if (has("remote_abroad: sources disagree")) return `Two sources disagree on where you can work from ("${q("remote_abroad", "meets")}" vs "${q("remote_abroad", "conflicts")}"). Ask which is right.`;
   if (has("live: sources disagree")) return `Two sources disagree on whether it's still open ("${q("live", "meets")}" vs "${q("live", "conflicts")}"). Open the link to check.`;
   if (has("role looks like a mismatch")) return "Remote and open are both quoted, but the role may not fit. Read the job description.";
   const also = open ? "" : " Also check it's still open.";
-  if (has("only a board tag")) return `Only a badge says it's open worldwide ("${claims.find((c) => c.check === "remote_abroad" && c.status === "meets")?.quote}"). Ask whether they hire in India.${also}`;
+  const badges = claims.filter((c) => c.check === "remote_abroad" && c.status === "meets");
+  if (has("only a board tag")) return `Only a badge says it's open worldwide ("${(badges.find((c) => saysAbroad(c.quote)) ?? badges[0])?.quote}"). Ask whether they hire in India.${also}`;
   if (has("remote-from-India not confirmed")) return `The posting never says where you can work from. Ask whether they hire in India.${also}`;
   return "Remote from India is quoted, but it's not confirmed the job is still open. Open the link and look for an apply button or a deadline.";
 }
