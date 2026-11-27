@@ -21,6 +21,12 @@ describe("quote grounding", () => {
     expect(ground("$85,000–$100,000", [pp], [], "pay").grounding).toBe("grounded");
     expect(ground("$85,000–$100,000", [pp], [], "live").grounding).toBe("too_short");
   });
+  test("an apply button's label is enough to show a job is open, and only that", () => {
+    const pp = { url: "u", title: "", markdown: "Frontend Engineer\n[Apply Now](https://x.test/apply)\nAbout the job" };
+    expect(ground("Apply Now", [pp], [], "live").grounding).toBe("grounded");
+    expect(ground("Apply Now", [pp], [], "remote_abroad").grounding).toBe("too_short");
+    expect(ground("Now", [pp], [], "live").grounding).toBe("too_short");
+  });
   test("no partial-word matches", () => {
     expect(ground("e US citizens onl", [page], []).grounding).toBe("ungrounded");
   });
