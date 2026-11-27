@@ -257,4 +257,25 @@ describe("shortlist", () => {
     const { picks } = await pickJobs(jobs, profile, model, new Usage("x"), 4);
     expect(picks.map((p) => p.job.company)).toEqual(["WorldCo", "RemoteCo", "MaybeCo", "OfficeCo"]);
   });
+
+  // Live (moaijobs): one run picked 0 of 88 jobs; eight replays of the same list picked the same 3.
+  // The model's answer varies, so two passes are merged and the jobs both picked go first.
+  test("two shortlist passes are merged: a job either pass picks is kept, and ones both picked go first", async () => {
+    const { pickJobs } = await import("../src/filter.ts");
+    const j = (company: string) => ({ title: "Frontend Engineer", company, location: "Remote", url: `https://b.example.com/${company}`, from: "page" as const });
+    const jobs = [j("A"), j("B"), j("C"), j("D")];
+    const { model, seen } = scriptedModel((_s, _a, i) => [json({ picks: (i === 0 ? [0, 1] : [2, 1]).map((n) => ({ i: n, fit: "strong", why: "" })), skipped: i === 0 ? "first note" : "second note" })]);
+    const { picks, skipped } = await pickJobs(jobs, profile, model, new Usage("x"), 3);
+    expect(seen.length).toBe(2);
+    expect(picks.map((p) => p.job.company)).toEqual(["B", "A", "C"]);
+    expect(skipped).toBe("first note");
+  });
+
+  test("one shortlist pass failing doesn't lose the other's picks", async () => {
+    const { pickJobs } = await import("../src/filter.ts");
+    const jobs = [{ title: "Frontend Engineer", company: "A", location: "Remote", url: "https://b.example.com/a", from: "page" as const }];
+    const { model } = scriptedModel((_s, _a, i) => (i === 0 ? [{ type: "text" as const, text: "not json" }] : [json({ picks: [{ i: 0, fit: "ok", why: "" }], skipped: "" })]));
+    const { picks } = await pickJobs(jobs, profile, model, new Usage("x"), 3);
+    expect(picks.map((p) => p.job.company)).toEqual(["A"]);
+  });
 });
