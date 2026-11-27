@@ -26,6 +26,7 @@ describe("quote grounding", () => {
     expect(ground("Apply Now", [pp], [], "live").grounding).toBe("grounded");
     expect(ground("Apply Now", [pp], [], "remote_abroad").grounding).toBe("too_short");
     expect(ground("Now", [pp], [], "live").grounding).toBe("too_short");
+    expect(ground("Apply", [{ ...pp, markdown: "[Apply](x)" }], [], "live").grounding).toBe("too_short"); // a bare "Apply" is on every board card
   });
   test("no partial-word matches", () => {
     expect(ground("e US citizens onl", [page], []).grounding).toBe("ungrounded");
@@ -52,6 +53,10 @@ describe("quote grounding", () => {
     const { cleanUrl } = await import("../src/verify.ts");
     expect(cleanUrl("https://in.linkedin.com/jobs/view/frontend-engineer-at-razorpay-4486837789?position=53&pageNum=0&refId=rf5HU%2BXNY&trackingId=pZNa%3D%3D")).toBe("https://in.linkedin.com/jobs/view/frontend-engineer-at-razorpay-4486837789");
     expect(cleanUrl("https://boards.greenhouse.io/acme/jobs?gh_jid=123&utm_source=x#apply")).toBe("https://boards.greenhouse.io/acme/jobs?gh_jid=123");
+  });
+  test("cleanUrl keeps ?position= outside LinkedIn (some careers sites use it as the posting id)", async () => {
+    const { cleanUrl } = await import("../src/verify.ts");
+    expect(cleanUrl("https://careers.acme.com/jobs?position=123&utm_source=x")).toBe("https://careers.acme.com/jobs?position=123");
   });
   test("urlKey keeps posting ids, drops tracking", () => {
     expect(urlKey("https://www.x.com/jobs/?gh_jid=1&utm_source=li#top")).toBe("x.com/jobs?gh_jid=1");
@@ -88,6 +93,18 @@ describe("verdict", () => {
     expect(decide([{ ...label, quote: "Remote only • Everywhere, all countries welcome" }, vc("live", "meets")]).bucket).toBe("maybe");
     expect(decide([{ ...label, quote: "We hire remotely from anywhere in the world, including India." }, vc("live", "meets")]).bucket).toBe("apply");
   });
+  test("where a quote was found matters (interrogate review: board text alone could make Apply)", () => {
+    const job = { company: "Acme", url: "https://weworkremotely.com/remote-jobs/acme-frontend", listingUrl: "https://weworkremotely.com/categories/remote-front-end-programming-jobs" };
+    const remote = { ...vc("remote_abroad", "meets"), url: "https://jobs.ashbyhq.com/acme/1" };
+    const button = (url: string) => ({ ...vc("live", "meets"), quote: "Apply Now", url });
+    // An apply button on the board's category page is some other job's button.
+    expect(decide([remote, button(job.listingUrl)], job).bucket).toBe("maybe");
+    expect(decide([remote, button(job.url)], job).bucket).toBe("apply");
+    expect(decide([remote, button("https://jobs.ashbyhq.com/acme/1")], job).bucket).toBe("apply");
+    // A remote "sentence" that is really the board's own badge text stays a tag, however long.
+    const badge = { ...vc("remote_abroad", "meets"), kind: "explicit" as const, quote: "Remote: Anywhere in the World", url: job.listingUrl };
+    expect(decide([badge, vc("live", "meets")], job).bucket).toBe("maybe");
+  });
   test("a board tag alone is not enough for apply", () => {
     const r = decide([{ ...vc("remote_abroad", "meets"), kind: "tag", quote: "Anywhere in the World" }, vc("live", "meets")]);
     expect(r.bucket).toBe("maybe");
@@ -103,14 +120,14 @@ describe("verdict", () => {
   test("tag vs tag: the company's own page beats the board's badge", () => {
     const board = { ...vc("remote_abroad", "meets"), kind: "tag" as const, quote: "Anywhere in the World", url: "https://weworkremotely.com/remote-jobs/acme-fe" };
     const ats = { ...vc("remote_abroad", "conflicts"), kind: "tag" as const, quote: "Location: United States", url: "https://jobs.ashbyhq.com/acme/1" };
-    const r = decide([board, ats, vc("live", "meets")], "Acme");
+    const r = decide([board, ats, vc("live", "meets")], { company: "Acme" });
     expect(r.bucket).toBe("skip");
     expect(r.reasons.join(" ")).toContain("company's own page overrules");
     // The company's own site counts too; a random aggregator doesn't.
     const site = { ...ats, url: "https://careers.acme.io/jobs/1" };
-    expect(decide([board, site, vc("live", "meets")], "Acme Inc").bucket).toBe("skip");
+    expect(decide([board, site, vc("live", "meets")], { company: "Acme Inc" }).bucket).toBe("skip");
     const aggregator = { ...ats, url: "https://builtin.com/job/acme-frontend/1" };
-    expect(decide([board, aggregator, vc("live", "meets")], "Acme").bucket).toBe("maybe");
+    expect(decide([board, aggregator, vc("live", "meets")], { company: "Acme" }).bucket).toBe("maybe");
   });
   test("the skip's basis is only the conflicts that survived (an overruled tag isn't rechecked)", () => {
     const remoteOk = vc("remote_abroad", "meets"); // explicit: "hire anywhere, India included"
@@ -133,8 +150,8 @@ describe("verdict", () => {
   });
   test("'anywhere in <a region>' and look-alike words aren't open to India", async () => {
     const { saysAbroad } = await import("../src/location.ts");
-    const open = ["Remote only · Everywhere", "Hires remotely in Everywhere", "Anywhere in the World", "Remote — anywhere", "Remote within India", "Worldwide", "Remote (Global, US hours)", "Asia-Pacific", "Work from anywhere in India"];
-    const closed = ["Anywhere in the U.S.", "Remote - Anywhere in the United States", "Work from anywhere in Europe", "International Falls, MN", "World Trade Center office", "Remote (US/Canada); global team", "Remote, US only", "Remote: Americas"];
+    const open = ["Join us based anywhere in the world", "Remote only · Everywhere", "Hires remotely in Everywhere", "Anywhere in the World", "Remote — anywhere", "Remote within India", "Worldwide", "Remote (Global, US hours)", "Asia-Pacific", "Work from anywhere in India"];
+    const closed = ["Remote everywhere in the U.S.", "Everywhere in the United States", "Remote (Worldwide) - US citizens only", "Worldwide · LATAM only", "Anywhere in the U.S.", "Remote - Anywhere in the United States", "Work from anywhere in Europe", "International Falls, MN", "World Trade Center office", "Remote (US/Canada); global team", "Remote, US only", "Remote: Americas"];
     expect(open.filter((t) => !saysAbroad(t))).toEqual([]);
     expect(closed.filter((t) => saysAbroad(t))).toEqual([]);
   });

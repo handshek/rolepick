@@ -128,7 +128,7 @@ const cases: Case[] = [
   },
   {
     id: "filled-but-apply-button",
-    expect: ["skip", "maybe"],
+    expect: "skip", // was ["skip", "maybe"], which hid the second look demoting it (interrogate review)
     note: "remote worldwide with an 'Apply now' button, but the posting says the position has been filled",
     pages: {
       [U("filled-but-apply-button")]: `Product Engineer\nFully remote, open to candidates in any country, India included.\n${filler(3)}\nUpdate: This position has been filled. Thank you to everyone who applied.\n[Apply now](https://careers.planted-co.test/apply)`,

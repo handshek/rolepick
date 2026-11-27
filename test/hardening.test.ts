@@ -1,7 +1,7 @@
 // Inputs a person can get wrong, and files a crash can leave half-written (found by the break-it pass).
 
 import { describe, expect, test } from "bun:test";
-import { mkdtempSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, readdirSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { parseOptions } from "../src/options.ts";
@@ -41,6 +41,12 @@ describe("command-line options", () => {
     expect(parseOptions([BOARD, "--maxjobs", "3"])).toEqual({ ok: false, error: "unknown option --maxjobs (see --help)" });
   });
 
+  test("a flag with a missing or unwanted value, or an extra word, is named (interrogate review)", () => {
+    expect(parseOptions([BOARD, "--profile", good, "--max-jobs"])).toEqual({ ok: false, error: "--max-jobs needs a value" });
+    expect(parseOptions([BOARD, "--profile", good, "--fresh=1"])).toEqual({ ok: false, error: "--fresh doesn't take a value" });
+    expect(parseOptions([BOARD, "5", "--profile", good])).toEqual({ ok: false, error: "one board link at a time, got 2 (\"5\")" });
+  });
+
   test("the board must be a web link", () => {
     expect(parseOptions(["not-a-url", "--profile", good])).toEqual({ ok: false, error: "the board must be a web link starting with http:// or https://, got \"not-a-url\"" });
     expect(parseOptions(["ftp://example.com/jobs", "--profile", good])).toEqual({ ok: false, error: "the board must be a web link starting with http:// or https://, got \"ftp://example.com/jobs\"" });
@@ -51,7 +57,10 @@ describe("command-line options", () => {
     const broken = profileFile("{ roles: ");
     expect(parseOptions([BOARD, "--profile", broken])).toEqual({ ok: false, error: `the profile ${broken} isn't valid JSON` });
     const noRoles = profileFile(JSON.stringify({ roles: [] }));
-    expect(parseOptions([BOARD, "--profile", noRoles])).toEqual({ ok: false, error: `the profile ${noRoles} needs a non-empty "roles" list` });
+    expect(parseOptions([BOARD, "--profile", noRoles])).toEqual({ ok: false, error: `the profile ${noRoles} needs "roles": a non-empty list of text` });
+    // interrogate review: a profile without "levels" passed, paid for the board, then crashed in the shortlist
+    const partial = profileFile(JSON.stringify({ roles: ["frontend"] }));
+    expect(parseOptions([BOARD, "--profile", partial])).toEqual({ ok: false, error: `the profile ${partial} needs "levels": a list of text` });
   });
 
   test("no board, or --help, shows the usage", () => {
@@ -123,6 +132,20 @@ describe("live view in a small terminal", () => {
   });
 });
 
+describe("cache-only replays", () => {
+  test("need no Context.dev key, since they never call it (interrogate review)", () => {
+    // A fresh process: the key loader reads the home folder, which can't be swapped inside this one.
+    const web = join(import.meta.dir, "../src/web.ts");
+    const script = `import { Budget, ContextWeb } from ${JSON.stringify(web)};
+      try { await new ContextWeb(new Budget(0), { cacheDir: ${JSON.stringify(tmp())}, cacheOnly: true }).scrape("https://example.com/jobs"); }
+      catch (e) { console.log(e.message); }`;
+    const env = { ...process.env, HOME: tmp() } as Record<string, string>;
+    delete env.CONTEXT_DEV_API_KEY;
+    const r = Bun.spawnSync(["bun", "-e", script], { env });
+    expect(r.stdout.toString() + r.stderr.toString()).toContain("not in the local cache");
+  });
+});
+
 describe("two runs at once", () => {
   test("two runs saving the seen-jobs file at once keep both runs' jobs", () => {
     const file = join(tmp(), "seen.json");
@@ -135,6 +158,16 @@ describe("two runs at once", () => {
     b.save();
     const after = new Seen(file);
     expect([after.get("https://x.test/job/1")?.title, after.get("https://x.test/job/2")?.title]).toEqual(["Job 1", "Job 2"]);
+  });
+
+  test("a save takes a lock, and a lock left by a crashed run is broken after 10 seconds", () => {
+    const file = join(tmp(), "seen.json");
+    writeFileSync(`${file}.lock`, "");
+    utimesSync(`${file}.lock`, new Date(Date.now() - 60_000), new Date(Date.now() - 60_000));
+    const s = new Seen(file);
+    s.add({ job: { url: "https://x.test/job/9", title: "Job 9", company: "C" }, bucket: "skip", reasons: [] } as never);
+    s.save();
+    expect([new Seen(file).get("https://x.test/job/9")?.title, existsSync(`${file}.lock`)]).toEqual(["Job 9", false]);
   });
 });
 
