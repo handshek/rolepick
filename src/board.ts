@@ -42,7 +42,7 @@ export const Extracted = z.object({
     .describe("A link ON THIS PAGE to the board's own filtered view (category, remote, role) that fits the target roles clearly better than this page. null if none or if this page is already filtered."),
   nextPages: z.array(z.string()).describe("Pagination links on this page (page 2, 3, next), in order"),
   lastPage: z.number().nullable().describe("The highest page number shown in pagination, if any"),
-  statedTotal: z.number().nullable().optional().describe("How many jobs the page says this list has, if it states a number (e.g. '263 active jobs' -> 263). null if no count is shown"),
+  statedTotal: z.number().nullable().optional().describe("How many jobs the page says THIS list has, if it states a number: '263 active jobs hiring right now' -> 263, '7,000+ Frontend Engineer Jobs in India' -> 7000, '489 results total' -> 489. Not a count for the whole site or an ad ('44,233 remote jobs posted', 'access to 100,000+ jobs'). null if this list's count isn't shown"),
 });
 type Extracted = z.infer<typeof Extracted>;
 type BoardPage = Omit<Extracted, "jobs"> & { jobs: Job[] };
