@@ -114,6 +114,13 @@ describe("verdict", () => {
     expect(locationScore("Remote · New York")).toBe(2);
     expect(locationScore(undefined)).toBe(1);
   });
+  test("'anywhere in <a region>' and look-alike words aren't open to India", async () => {
+    const { saysAbroad } = await import("../src/location.ts");
+    const open = ["Anywhere in the World", "Remote — anywhere", "Remote within India", "Worldwide", "Remote (Global, US hours)", "Asia-Pacific", "Work from anywhere in India"];
+    const closed = ["Anywhere in the U.S.", "Remote - Anywhere in the United States", "Work from anywhere in Europe", "International Falls, MN", "World Trade Center office", "Remote (US/Canada); global team", "Remote, US only", "Remote: Americas"];
+    expect(open.filter((t) => !saysAbroad(t))).toEqual([]);
+    expect(closed.filter((t) => saysAbroad(t))).toEqual([]);
+  });
   test("role mismatch never skips, only demotes", () => {
     expect(decide([vc("remote_abroad", "meets"), vc("live", "meets"), vc("role_fit", "conflicts")]).bucket).toBe("maybe");
   });
