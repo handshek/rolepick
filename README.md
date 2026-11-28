@@ -54,6 +54,8 @@ While it runs, the terminal shows a live view ([`ui.ts`](src/ui.ts), colors from
 
 At the end, Apply and Maybe jobs show their key quotes and link, and each Maybe gets a **to check** line saying what's missing, for example "The posting never says where you can work from. Ask whether they hire in India." Maybes closest to Apply come first: remote from India quoted, then still open quoted. The view only listens to the same events that go into `trace.jsonl`.
 
+Jobs checked in an earlier run (last 14 days) aren't checked again, but the summary lists the earlier Apply and Maybe ones with their date and link, so a rerun never looks empty. `--fresh` checks them again. Long lines wrap to the terminal; a reason cut to one line keeps the end of its quote, where the deciding words usually are. `job-screener --help` has examples and says where results and keys go.
+
 Ctrl+C once stops new jobs and writes the report with the ones already finished (they also count as checked, so they're skipped next time). Ctrl+C again quits at once.
 
 Runs, the page cache and `data/` always live in the repo folder, wherever you run the command. Each run writes `runs/<time>/`:
@@ -137,6 +139,15 @@ Live, 5 at a time, 25 boards over two rounds (Greenhouse, Lever, Ashby, Workday,
 30. **A correct quote was marked made up because the page had it in bold.** "This role can be based in either **Bangalore, Mumbai or Delhi**." became "…Delhi ." once the markup was dropped, so "…Delhi." didn't match. Fix: no space is kept before . , ; : ! ?
 31. **A dead link was read as if it were the board.** A missing We Work Remotely category opened the home page, and its 246 jobs came back as the category's. Fix: the summary says which page the link really opened.
 32. **Smaller ones:** an empty page (Naukri, example.com) said nothing in the summary; a failed run also printed "rule checks passed"; the same quote showed twice; Indeed links were 300-character tracking links (now `indeed.com/viewjob?jk=…`); a badge reading "India only" was described as "open worldwide"; a cut-off label ("Hires remotely in") showed as a ✓ though the verdict ignored it.
+
+### Using it in a real terminal (2026-11-29)
+
+Run in a pseudo-terminal at 60, 90, 100 and 110 columns, live and replayed:
+
+33. **A rerun looked empty.** When a board's best jobs were checked the day before, the summary said "0 apply 0 maybe 0 skip" and nothing else (the earlier OpenAI run). Fix: the earlier Apply and Maybe jobs are listed again with their date; only-skips is one line; more than 8 point to report.md.
+34. **A terminal that reports 0 columns drew every line as "…".** Some recorders and CI terminals do. Fix: 0 counts as unknown (100).
+35. **The board step sat at "finding the jobs on the page" for 89s.** A 218-job page was read in two pieces, and the time goes into writing the jobs out. Fix: big pages are read in pieces of about 20k characters at once, each running a little into the next, and a job that comes back twice keeps the fields either copy had: 41s. Small pages stay whole: cut in two, Himalayas' India page lost the place of 7 of 20 jobs, because its rows don't say it and the model takes it from the page heading. Telling every piece the heading made it worse (13 of 20 in 4 of 4 runs), so that was dropped.
+36. **Smaller ones:** a cut reason dropped the deciding words (`"Part-time, under 20 hours a …"` for a job that ends "fully remote, United States"); `--help` named `bun run screen` and had no examples; a run with nothing to check said "Checks 0 of 0"; long notes wrapped with no indent; quotes showed the page's `**` marks; the shortlist note cited jobs by a number the reader never sees ("#105"); a replay called postings it had never saved "couldn't be opened"; the top line ran past the screen edge.
 
 ## Measured (2026-11-26, Haiku 5.5)
 

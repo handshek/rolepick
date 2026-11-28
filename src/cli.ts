@@ -1,5 +1,5 @@
 #!/usr/bin/env bun
-// job-screener <board-url> [--max-jobs 10] [--max-credits 50] [--pages 3] [--model claude-haiku-5-5]
+// job-screener <board-url> [--max-jobs 10] [--max-credits 50] [--pages 5] (see --help)
 // (or `bun run screen <board-url>` inside the repo). Runs from any folder; files stay in the repo.
 
 import { appendFileSync, mkdirSync } from "node:fs";
@@ -17,7 +17,7 @@ import { parseOptions, REPO, USAGE } from "./options.ts";
 const parsed = parseOptions(Bun.argv.slice(2));
 if (!parsed.ok) {
   if ("usage" in parsed) {
-    console.log(USAGE);
+    (parsed.exitCode ? console.error : console.log)(USAGE);
     process.exit(parsed.exitCode);
   }
   console.error(`✖ ${parsed.error}`);

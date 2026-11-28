@@ -20,7 +20,7 @@ const Picks = z.object({
       why: z.string().describe("One short sentence"),
     }),
   ),
-  skipped: z.string().describe("One or two sentences on what was skipped and why, in general terms"),
+  skipped: z.string().describe("One or two sentences on what was skipped and why, in general terms. The reader never sees the list numbers: name a job by its title, never by #number"),
 });
 type Pass = z.infer<typeof Picks>;
 

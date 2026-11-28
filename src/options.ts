@@ -23,14 +23,29 @@ export type Options = {
 
 export type Parsed = { ok: true; opts: Options } | { ok: false; error: string } | { ok: false; usage: true; exitCode: 0 | 1 };
 
-export const USAGE = `Usage: bun run screen <job-board-url> [options]
-  --max-jobs 10      jobs to check in depth
+export const USAGE = `job-screener reads a job board, picks the jobs that fit your profile, reads each
+posting, and sorts them into Apply, Maybe and Skip, with quotes from the posting.
+
+Usage: job-screener <board-link> [options]
+
+Examples:
+  job-screener https://weworkremotely.com/categories/remote-front-end-programming-jobs
+  job-screener https://jobs.ashbyhq.com/openai --max-jobs 5
+  job-screener https://himalayas.app/jobs/countries/india --pages 10
+
+Options:
+  --max-jobs 10      jobs to check in depth (a few credits each)
   --max-credits 50   Context.dev credit cap for the whole run
-  --pages 5          listing pages to read at most (feeds are read too, for free)
-  --model ${DEFAULT_MODEL}
-  --fresh            recheck jobs checked in the last 14 days
-  --cache-only       replay pages saved in .cache/web; makes no Context.dev calls (0 credits)
-  --profile profile.json`;
+  --pages 5          listing pages to read at most (feeds and company job systems are free)
+  --fresh            check again jobs already checked in the last 14 days
+  --cache-only       replay pages saved by earlier runs: no Context.dev calls, 0 credits
+  --profile FILE     who you are and what you want (default: the repo's profile.json)
+  --model ID         default ${DEFAULT_MODEL}
+  -h, --help         this text
+
+Each run is saved in the repo's runs/ folder (report.md has every quote and link).
+Keys: ANTHROPIC_API_KEY, or ~/.config/job-screener/anthropic.key
+      CONTEXT_DEV_API_KEY, or ~/.config/context-dev/account1.key`;
 
 /** The repo folder: runs, data, the page cache and the default profile live here, wherever you run from. */
 export const REPO = resolve(import.meta.dir, "..");
