@@ -201,7 +201,7 @@ test("when nothing is picked, the terminal says why instead of just '0 apply' (m
     skippedNote: "Most remote roles are senior, or tied to US and European cities.", results: [], creditsSpent: 1, creditCap: 10,
     usage: { calls: 2, input: 0, output: 0 }, ms: 1000, violations: [], shortfall: "the board lists 263 jobs here; read 90.",
   };
-  const out = terminal(r);
+  const out = terminal(r).replace(/\s+/g, " "); // long lines wrap to the terminal
   expect(out).toContain("None of the 88 new jobs fit, so none were checked. Most remote roles are senior, or tied to US and European cities.");
   expect(out).toContain("the board lists 263 jobs here; read 90.");
 });

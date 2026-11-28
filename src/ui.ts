@@ -11,7 +11,7 @@ import { createColors } from "picocolors";
 import type { Budget } from "./web.ts";
 import type { Usage } from "./llm.ts";
 import type { Bucket } from "./types.ts";
-import { badge, cut, jobName, shortReason, type Colors } from "./format.ts";
+import { badge, cut, cutReason, jobName, shortReason, type Colors } from "./format.ts";
 
 /** Where the view draws: stderr, or a fake terminal in tests. */
 type Out = { write(s: string): unknown; isTTY?: boolean; columns?: number; rows?: number };
@@ -47,7 +47,12 @@ export class LiveView {
 
   start() {
     const { c } = this;
-    this.out.write(`\n ${c.bold("job-screener")}  ${safeHost(this.o.board)}  ${c.dim(`${this.o.maxJobs} jobs · ${this.o.cacheOnly ? "cache only, 0 credits" : `${this.o.budget.max} credits max`} · ${this.o.model}`)}\n\n`);
+    const width = Math.max(1, (this.out.columns || 100) - 1);
+    let settings = `checks up to ${this.o.maxJobs} jobs · ${this.o.cacheOnly ? "cache only, 0 credits" : `${this.o.budget.max} credits max`}`;
+    if (!this.tty || width - 17 - settings.length - this.o.model.length - 3 >= 24) settings += ` · ${this.o.model}`; // the model goes when there's no room
+    // The link gives way first: the settings are what you'd check before it spends anything.
+    const board = this.tty ? cut(safeHost(this.o.board), Math.max(24, width - 17 - settings.length)) : safeHost(this.o.board);
+    this.out.write(`\n${fit(` ${c.bold("job-screener")}  ${board}  ${c.dim(settings)}`, this.tty ? width : Infinity)}\n\n`);
     if (!this.tty) return;
     this.out.write("\x1b[?25l"); // hide the cursor while redrawing
     process.once("exit", () => this.out.write("\x1b[?25h"));
@@ -174,6 +179,7 @@ export class LiveView {
     const all = [...this.jobs.values()];
     const done = all.filter((j) => j.status === "done" || j.status === "failed").length;
     const s = this.stages.checks;
+    if (!all.length) return; // "nothing to check" stays
     s.detail = `${done} of ${all.length}`;
     if (all.length && done === all.length) Object.assign(s, { status: all.some((j) => j.status === "failed") ? "failed" : "done", t1: now });
   }
@@ -197,7 +203,7 @@ export class LiveView {
 
   private draw(final = false) {
     this.frame++;
-    const width = Math.max(1, (this.out.columns ?? 100) - 1);
+    const width = Math.max(1, (this.out.columns || 100) - 1);
     const lines = this.render(final).map((l) => fit(l, width));
     let s = this.drawn ? `\x1b[${this.drawn}A\r` : "";
     s += "\x1b[J";
@@ -222,7 +228,7 @@ export class LiveView {
 
       const jobs = [...this.jobs.values()];
       // The whole block must fit on screen to be redrawn in place: 3 stages, the jobs, "+N more", a blank and the footer.
-      const room = Math.max(1, (this.out.rows ?? 40) - 7);
+      const room = Math.max(1, (this.out.rows || 40) - 7);
       let shown = jobs;
       if (jobs.length > room) {
         const rank = (j: JobView) => (j.status === "running" ? 0 : j.status === "waiting" ? 2 : 1);
@@ -235,7 +241,7 @@ export class LiveView {
         if (j.status === "waiting") out.push(`   ${c.dim("·")}         ${c.dim(label)}`);
         else if (j.status === "running") out.push(`   ${spin}         ${label}  ${c.cyan(j.activity)}`);
         else if (j.status === "failed") out.push(`   ${c.red("✖")}         ${label}  ${c.red("failed")}`);
-        else out.push(`   ${badge(c, j.bucket!)}  ${label}  ${c.dim(j.reason ?? "")}`);
+        else out.push(`   ${badge(c, j.bucket!)}  ${label}  ${c.dim(cutReason(j.reason ?? "", Math.max(10, (this.out.columns || 100) - 1 - nameW - 14)))}`);
       }
       if (jobs.length > shown.length) out.push(`             ${c.dim(`+${jobs.length - shown.length} more`)}`);
     }

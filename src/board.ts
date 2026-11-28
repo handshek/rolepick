@@ -26,7 +26,15 @@ import { urlKey } from "./verify.ts";
 import { feedLinks, parseFeed } from "./feed.ts";
 import { readAts } from "./ats.ts";
 
-const CHUNK = 60_000; // chars of page text per extraction call
+// Page text per extraction call, about. The calls run at once and the model's time goes into
+// writing the jobs out, so a big page read in smaller pieces finishes sooner: a 218-job We Work
+// Remotely page (77k characters) took 74s as two pieces and 34s as four. A small page stays whole:
+// cut in two, Himalayas' India page lost the place of 7 of its 20 jobs (the rows don't say it; the
+// model takes it from the page's heading, "Remote jobs in India", which later pieces don't see).
+// Naming the heading in the prompt made it worse: 13 of 20 in 4 of 4 runs, against 19-20 without.
+// Each piece also reads a little of the next one, so a listing cut in two is whole in one of them.
+const PIECE = 20_000;
+const OVERLAP = 3_000;
 
 export const Extracted = z.object({
   jobs: z.array(
@@ -328,7 +336,8 @@ async function guessPaging(pageUrl: string, html: string, jobs: Job[], web: Web)
 
 /** One model call per chunk of page text. Jobs whose link isn't really on the page are dropped. */
 export async function extract(page: Page, d: Pick<BoardDeps, "model" | "usage" | "profile" | "trace">): Promise<BoardPage> {
-  const chunks = chunk(page.markdown, CHUNK);
+  const pieces = Math.max(1, Math.round(page.markdown.length / PIECE));
+  const chunks = chunk(page.markdown, Math.ceil(page.markdown.length / pieces), OVERLAP);
   d.trace({ kind: "extract_start", url: page.url, chunks: chunks.length });
   const read = async (text: string, label: string, depth: number): Promise<Extracted[]> => {
     try {
@@ -356,7 +365,14 @@ PAGE>>>`,
     }
   };
   const parts = (await Promise.all(chunks.map((text, i) => read(text, `part ${i + 1} of ${chunks.length}`, 0)))).flat();
-  const raw = parts.flatMap((p) => p.jobs);
+  // A listing in the overlap comes back twice: keep one, with the fields either copy had.
+  const byUrl = new Map<string, Extracted["jobs"][number]>();
+  for (const j of parts.flatMap((p) => p.jobs)) {
+    const had = byUrl.get(j.url);
+    if (!had) byUrl.set(j.url, { ...j });
+    else for (const k of ["company", "location", "pay", "posted"] as const) if (!had[k] && j[k]) (had as Record<string, unknown>)[k] = j[k];
+  }
+  const raw = [...byUrl.values()];
   const jobs: Job[] = [];
   let dropped = 0;
   for (const j of raw) {
@@ -388,7 +404,8 @@ PAGE>>>`,
   };
 }
 
-function chunk(s: string, size: number): string[] {
+/** Pieces of about `size` characters, cut at a line end; each runs `overlap` characters into the next. */
+function chunk(s: string, size: number, overlap = 0): string[] {
   const out: string[] = [];
   let i = 0;
   while (i < s.length) {
@@ -397,7 +414,12 @@ function chunk(s: string, size: number): string[] {
       const nl = s.lastIndexOf("\n", end);
       if (nl > i + size / 2) end = nl;
     }
-    out.push(s.slice(i, end));
+    let tail = Math.min(s.length, end + overlap);
+    if (tail < s.length) {
+      const nl = s.indexOf("\n", tail);
+      tail = nl === -1 ? s.length : nl;
+    }
+    out.push(s.slice(i, tail));
     i = end;
   }
   return out.length ? out : [""];

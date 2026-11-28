@@ -27,3 +27,45 @@ export function shortReason(r: string) {
     .replace(/^only a board tag says remote-from-India; the posting doesn't$/, "only the board's tag says remote")
     .replace(/remote_abroad/g, "remote");
 }
+
+/**
+ * Word-wrap prose to the terminal width. The first line follows whatever is already printed
+ * (`lead` columns of it); the rest start at `indent` spaces. A word longer than a line is cut.
+ */
+export function wrap(text: string, width: number, indent: number, lead = indent): string {
+  const room = Math.max(20, width - indent);
+  const lines: string[] = [];
+  let line = "";
+  let max = Math.max(20, width - lead);
+  for (const word of text.replace(/\s+/g, " ").trim().split(" ")) {
+    if (line && Bun.stringWidth(line) + 1 + Bun.stringWidth(word) > max) {
+      lines.push(line);
+      line = "";
+      max = room;
+    }
+    line = line ? `${line} ${word}` : cut(word, max);
+  }
+  if (line) lines.push(line);
+  return lines.join("\n" + " ".repeat(indent));
+}
+
+/** A quote as shown on screen: the page's markdown marks (bold, italics, code) are dropped. */
+export const plainQuote = (q: string) =>
+  q
+    .replace(/(\*\*|__|`)/g, " ")
+    .replace(/\s+/g, " ")
+    .replace(/ ([.,;:!?])/g, "$1")
+    .trim();
+
+/**
+ * A one-line reason cut to n columns. A quote in it loses its middle, not its end: in
+ * `not remote · "Part-time, under 20 hours a week…; fully remote, United States"` the end decides.
+ */
+export function cutReason(r: string, n: number): string {
+  if (r.length <= n) return r;
+  const m = r.match(/^(.*?")(.*)"$/s);
+  const room = m ? n - m[1]!.length - 2 : 0; // the closing quote and the "…"
+  if (!m || room < 16) return cut(r, n);
+  const head = Math.ceil(room * 0.4);
+  return `${m[1]}${m[2]!.slice(0, head).trimEnd()}…${m[2]!.slice(-(room - head)).trimStart()}"`;
+}

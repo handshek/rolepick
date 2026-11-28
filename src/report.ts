@@ -5,7 +5,7 @@ import { join } from "node:path";
 import type { RunReport } from "./run.ts";
 import type { JobResult } from "./types.ts";
 import { createColors } from "picocolors";
-import { badge, cut, jobName, shortReason } from "./format.ts";
+import { badge, cut, cutReason, jobName, plainQuote, shortReason, wrap } from "./format.ts";
 import { cleanUrl } from "./verify.ts";
 import { isEmptyRemoteLabel } from "./verdict.ts";
 
@@ -17,30 +17,37 @@ const CHECK_LABEL: Record<string, string> = { remote_abroad: "remote", live: "op
  */
 export function terminal(r: RunReport, extra: { balance?: number; reportPath?: string; cacheOnly?: boolean } = {}): string {
   const c = createColors(!!process.stdout.isTTY && !("NO_COLOR" in process.env));
-  const width = Math.max(60, (process.stdout.columns ?? 100) - 1);
+  const width = Math.max(60, (process.stdout.columns || 100) - 1);
+  const para = (text: string) => " " + wrap(text, width, 1);
   const n = (b: string) => r.results.filter((x) => x.bucket === b).length;
   const name = (x: JobResult) => jobName(x.job);
   const lines = ["", ` ${c.bold("Results")}   ${c.green(`${n("apply")} apply`)}  ${c.yellow(`${n("maybe")} maybe`)}  ${c.dim(`${n("skip")} skip`)}`];
   // "0 apply 0 maybe 0 skip" alone reads like a failure; say what the filter saw instead.
   const considered = r.jobsOnBoard - r.seenBefore.length;
-  if (r.movedTo) lines.push("", ` ${c.yellow("Your link opened")} ${r.movedTo} ${c.yellow("instead")} (it may have moved, or be dead). The jobs below are from there.`);
-  if (!r.results.length && !r.error && !r.stopped && considered > 0)
-    lines.push("", ` None of the ${considered} new jobs fit, so none were checked. ${r.skippedNote}`.trimEnd());
+  if (r.movedTo) lines.push("", para(`Your link opened ${r.movedTo} instead (it may have moved, or be dead). The jobs below are from there.`));
+  const quiet = !r.results.length && !r.error && !r.stopped;
+  if (quiet && considered > 0) lines.push("", para(`None of the ${considered} new jobs fit, so none were checked. ${r.skippedNote}`.trimEnd()));
+  if (quiet && considered === 0 && r.seenBefore.length)
+    lines.push("", para(`All ${r.jobsOnBoard} jobs here were checked in an earlier run, so nothing new was checked. Add --fresh to check them again.`));
   if (!r.error && !r.stopped && r.jobsOnBoard === 0)
-    lines.push("", " No jobs were found on this page. It may need a sign-in, build its list in the browser, or not be a job list. Paste a page that lists jobs, like a category or a search.");
-  if (r.shortfall) lines.push("", ` ${c.yellow("Not every job was read:")} ${r.shortfall}`);
+    lines.push("", para("No jobs were found on this page. It may need a sign-in, build its list in the browser, or not be a job list. Paste a page that lists jobs, like a category or a search."));
+  if (r.shortfall) lines.push("", ` ${c.yellow("Not every job was read:")} ${wrap(r.shortfall, width, 1, 25)}`);
 
   for (const x of r.results.filter((x) => x.bucket !== "skip")) {
     lines.push("", ` ${badge(c, x.bucket)}${c.bold(name(x))}${x.job.pay ? c.dim(`   ${x.job.pay}`) : ""}`);
-    if (x.bucket === "maybe") lines.push(`        ${c.yellow("to check:")} ${x.toCheck ?? shortReason(x.reasons[0] ?? "")}`);
+    // A replay only has the pages earlier runs saved; a posting it never saw isn't a broken link.
+    const unsaved = extra.cacheOnly && x.toCheck?.startsWith("The posting couldn't be opened");
+    const toCheck = unsaved ? "No earlier run saved this posting, so the replay couldn't read it. Run without --cache-only to check it." : (x.toCheck ?? shortReason(x.reasons[0] ?? ""));
+    if (x.bucket === "maybe") lines.push(`        ${c.yellow("to check:")} ${wrap(toCheck, width, 18)}`);
     const shown = new Set<string>();
     // A label the verdict ignored ("Hires remotely in") isn't shown as a ✓: it proved nothing.
     for (const cl of x.claims.filter((cl) => cl.check in CHECK_LABEL && cl.status !== "unknown" && !isEmptyRemoteLabel(cl))) {
-      const key = `${cl.check}|${cl.status}|${(cl.quote ?? "").replace(/\s+/g, " ").trim().toLowerCase()}`;
+      const quote = plainQuote(cl.quote ?? "");
+      const key = `${cl.check}|${cl.status}|${quote.toLowerCase()}`;
       if (shown.has(key)) continue; // the same sentence found on two pages
       shown.add(key);
       const mark = cl.status === "meets" ? c.green("✓") : c.red("✗");
-      lines.push(`        ${mark} ${c.dim(CHECK_LABEL[cl.check]!.padEnd(7))}${cut(`"${(cl.quote ?? "").replace(/\s+/g, " ")}"`, width - 20)}`);
+      lines.push(`        ${mark} ${c.dim(CHECK_LABEL[cl.check]!.padEnd(7))}${cut(`"${quote}"`, width - 17)}`);
     }
     lines.push(`        ${c.dim(cleanUrl(x.job.url))}`);
   }
@@ -49,7 +56,23 @@ export function terminal(r: RunReport, extra: { balance?: number; reportPath?: s
   if (skips.length) {
     lines.push("");
     const w = Math.min(40, Math.max(...skips.map((x) => name(x).length)));
-    for (const x of skips) lines.push(` ${badge(c, "skip")}${cut(name(x), w).padEnd(w)}  ${c.dim(cut(shortReason(x.reasons[0] ?? ""), width - w - 12))}`);
+    for (const x of skips) lines.push(` ${badge(c, "skip")}${cut(name(x), w).padEnd(w)}  ${c.dim(cutReason(shortReason(x.reasons[0] ?? ""), width - w - 10))}`);
+  }
+
+  // Jobs this board shares with an earlier run were skipped; the ones worth acting on are listed again.
+  if (r.seenBefore.length) {
+    const keep = r.seenBefore.filter((s) => s.bucket !== "skip").sort((a, b) => Number(b.bucket === "apply") - Number(a.bucket === "apply"));
+    const skipped = r.seenBefore.length - keep.length;
+    const jobs = (n: number) => `${n} job${n === 1 ? "" : "s"}`;
+    if (!keep.length) lines.push("", ` ${c.dim(`${jobs(skipped)} here ${skipped === 1 ? "was" : "were"} checked in an earlier run and skipped (--fresh checks them again).`)}`);
+    else {
+      lines.push("", ` ${c.dim(wrap("Checked in an earlier run, so not checked again (--fresh checks them again):", width, 1))}`);
+      const w = Math.min(50, Math.max(10, ...keep.map((s) => jobName(s).length)));
+      const SHOW = 8; // a board screened many times would list them all; report.md has every one
+      for (const s of keep.slice(0, SHOW)) lines.push(` ${badge(c, s.bucket)}${cut(jobName(s), w).padEnd(w)}  ${c.dim(day(s.at))}`, `        ${c.dim(cleanUrl(s.url))}`);
+      const more = [keep.length > SHOW && `${keep.length - SHOW} more like these (all in report.md)`, skipped && `${jobs(skipped)} skipped then`].filter(Boolean);
+      if (more.length) lines.push(` ${c.dim(`and ${more.join(", and ")}`)}`);
+    }
   }
 
   lines.push("");
@@ -63,6 +86,9 @@ export function terminal(r: RunReport, extra: { balance?: number; reportPath?: s
   if (extra.reportPath) lines.push(`   ${c.dim(`full report: ${extra.reportPath}`)}`);
   return lines.join("\n") + "\n";
 }
+
+/** "2026-11-27T…" → "Nov 27" */
+const day = (iso: string) => new Date(iso).toLocaleDateString("en-US", { month: "short", day: "numeric" });
 
 const footer = (r: RunReport) =>
   `  ${r.creditsSpent} Context.dev credits (cap ${r.creditCap}) · ${r.usage.calls} model calls, ${r.usage.input.toLocaleString()} in / ${r.usage.output.toLocaleString()} out tokens${r.usage.dollars !== undefined ? ` ≈ $${r.usage.dollars.toFixed(3)}` : ""} · ${(r.ms / 1000).toFixed(0)}s · ${r.model}`;
