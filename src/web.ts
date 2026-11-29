@@ -28,6 +28,12 @@ export interface Web {
    * nearly empty, so callers treat "no jobs in it" as "can't tell", never as "no jobs".
    */
   fetchRaw(url: string, opts?: RawOptions): Promise<Raw | null>;
+  /**
+   * Whether a link to apply still opens: a plain, free, uncached GET. "dead" only for a definite
+   * 404 or 410 (or Greenhouse's redirect to `?error=true`); a block (403), a timeout or anything
+   * else is "unknown", never dead. Optional: test fakes without it check nothing.
+   */
+  linkStatus?(url: string): Promise<{ state: "ok" | "dead" | "unknown"; status?: number }>;
   readonly budget: Budget;
 }
 
@@ -137,6 +143,21 @@ export class ContextWeb implements Web {
     } catch (e) {
       this.opts.onCall?.({ kind: "raw", key: url, credits: 0, cached: false, ok: false, error: (e as Error).message });
       return null;
+    }
+  }
+
+  async linkStatus(url: string): Promise<{ state: "ok" | "dead" | "unknown"; status?: number }> {
+    if (this.opts.cacheOnly) return { state: "unknown" }; // a replay makes no calls
+    try {
+      // A plain browser name, like any visitor's; some job sites turn away unknown clients.
+      const r = await fetch(url, { headers: { "user-agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Safari/537.36", accept: "text/html,*/*" }, redirect: "follow", signal: AbortSignal.timeout(15_000) });
+      await r.body?.cancel();
+      this.opts.onCall?.({ kind: "raw", key: `link ${url}`, credits: 0, cached: false, ok: r.ok, status: r.status });
+      if (r.status === 404 || r.status === 410) return { state: "dead", status: r.status };
+      if (/[?&]error=true\b/.test(r.url) && /greenhouse\.io/.test(r.url)) return { state: "dead", status: r.status }; // Greenhouse's "job not found"
+      return { state: r.ok ? "ok" : "unknown", status: r.status };
+    } catch {
+      return { state: "unknown" };
     }
   }
 

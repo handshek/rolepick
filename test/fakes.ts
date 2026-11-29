@@ -15,6 +15,12 @@ export class FakeWeb implements Web {
     /** Free plain fetches (feeds, raw HTML, job APIs): url -> body, or a function of the POST body. Missing = the fetch failed. */
     private raws: Record<string, string | ((postBody?: string) => string | undefined)> = {},
   ) {}
+  /** Links to apply that are dead: url -> HTTP status. Every other link opens. */
+  dead: Record<string, number> = {};
+  async linkStatus(url: string) {
+    const status = this.dead[url];
+    return status ? { state: "dead" as const, status } : { state: "ok" as const, status: 200 };
+  }
   async fetchRaw(url: string, opts: { body?: string } = {}): Promise<{ url: string; status: number; body: string } | null> {
     this.rawCalls.push(opts.body === undefined ? url : `POST ${url}`);
     const r = this.raws[url];

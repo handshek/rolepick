@@ -70,7 +70,8 @@ export function terminal(r: RunReport, extra: { balance?: number; reportPath?: s
       { key: "role", title: "Role", min: 18, max: 44, give: 1, lines: 3, get: role },
       { key: "board", title: "Board", min: 11, max: 14, give: 0, lines: 2, get: board },
       { key: "pay", title: "Pay", min: 11, max: 13, give: 0, lines: 2, get: pay },
-      { key: "step", title: "Next step", min: 21, max: 26, give: 3, lines: 2, get: (x) => nextStep(x, !!extra.cacheOnly) },
+      // Apply and Maybe rows: a link you click to open the posting. Skip rows: why it was skipped.
+      { key: "link", title: "Link", min: 9, max: 22, give: 3, lines: 2, get: (x) => (x.bucket === "skip" ? nextStep(x) : "Apply ↗") },
     ];
     // On a narrow screen Pay goes first, then Board (both are in report.md).
     const core = all.filter((c) => c.key !== "pay" && c.key !== "board");
@@ -92,7 +93,7 @@ export function terminal(r: RunReport, extra: { balance?: number; reportPath?: s
           const tag = x.bucket === "apply" ? (s: string) => c.bold(c.green(s)) : x.bucket === "maybe" ? (s: string) => c.bold(c.yellow(s)) : c.dim;
           return {
             cells: cols.map((col) => col.get(x, nums[i]!)),
-            paint: cols.map((col) => (col.key === "result" ? tag : !act ? c.dim : col.key === "step" ? (s: string) => c.cyan(s) : col.key === "role" ? c.bold : col.key === "board" || col.key === "pay" ? c.dim : (s: string) => s)),
+            paint: cols.map((col) => (col.key === "result" ? tag : !act ? c.dim : col.key === "link" ? (s: string) => link(cleanUrl(x.job.applyUrl ?? x.job.url), c.bold(c.cyan(s))) : col.key === "role" ? c.bold : col.key === "board" || col.key === "pay" ? c.dim : (s: string) => s)),
           };
         }),
         width - 1, // the table is indented by one space
@@ -102,12 +103,11 @@ export function terminal(r: RunReport, extra: { balance?: number; reportPath?: s
     }
     lines.push("", ...(table ?? []).map((l) => " " + l));
 
-    // 3. Links for the numbered rows, below the table: a link is too long for a cell and only
-    // clicks when it's in one piece.
+    // 3. The same links in full, by row number: for a terminal where "Apply ↗" can't be clicked.
     const acted = [...applies, ...maybes];
     if (acted.length) {
       lines.push("");
-      acted.forEach((x, i) => lines.push(` ${c.dim(String(i + 1).padStart(3))}  ${cleanUrl(x.job.url)}`));
+      acted.forEach((x, i) => lines.push(` ${c.dim(String(i + 1).padStart(3))}  ${c.dim(cleanUrl(x.job.applyUrl ?? x.job.url))}`));
     }
   }
 
@@ -124,7 +124,7 @@ export function terminal(r: RunReport, extra: { balance?: number; reportPath?: s
     notes.push(`From earlier runs: ${parts.join(", ")} (${[...new Set(earlier.map((s) => day(s.at)))].join(", ")}). They're in the report; --fresh checks them again.`);
   }
   if (r.violations.length) notes.push(c.red(`Rule checks failed: ${r.violations.join("; ")}`));
-  if (notes.length) lines.push("", ...notes.map((n) => c.dim(para(n))));
+  if (notes.length) lines.push("", ...notes.map((n) => c.dim(` • ${wrap(n, width, 3, 3)}`)));
 
   // 5. The report and the cost.
   const cost = r.usage.dollars !== undefined ? `$${r.usage.dollars.toFixed(2)}` : "?";
@@ -136,13 +136,23 @@ export function terminal(r: RunReport, extra: { balance?: number; reportPath?: s
   return lines.join("\n") + "\n";
 }
 
-/** What to do about a job, in a few words: the table's last column. */
+/**
+ * A clickable link where the terminal supports it (OSC 8: iTerm2, Ghostty, WezTerm, Kitty, VS Code
+ * and others); elsewhere just the text. Off when the output isn't a terminal.
+ */
+function link(url: string, text: string): string {
+  if (!process.stdout.isTTY || "NO_COLOR" in process.env) return text;
+  return `\x1b]8;;${url}\x1b\\${text}\x1b]8;;\x1b\\`;
+}
+
+/** What to do about a job, in a few words. */
 export function nextStep(x: Pick<JobResult, "bucket" | "toCheck" | "reasons">, cacheOnly = false): string {
   if (x.bucket === "apply") return "Apply";
   if (x.bucket === "skip") {
     // The quote behind it is in report.md; cut to fit here it read as noise.
     const r = x.reasons[0] ?? "";
     if (/^not remote/.test(r)) return "Not remote from India";
+    if (/link is dead/.test(r)) return "Dead link";
     if (/^closed/.test(r)) return "Closed";
     return shortReason(r).replace(/ · ".*$/, "");
   }
@@ -170,7 +180,7 @@ function jobSection(x: JobResult): string {
   const rows = x.claims.map((c) => `| ${c.check} | ${c.status}${c.modelStatus !== c.status ? ` (model said ${c.modelStatus})` : ""} | ${c.quote ? `"${c.quote.replace(/\|/g, "/").replace(/\n/g, " ")}"` : ""} | ${c.url ? `[source](${c.url})` : ""} | ${c.note.replace(/\|/g, "/")} |`);
   return [
     `### ${x.job.title} @ ${x.job.company || "?"}`,
-    `[posting](${x.job.url}) · fit: ${x.fit}${x.job.pay ? ` · board pay: ${x.job.pay}` : ""}${x.job.location ? ` · board location: ${x.job.location}` : ""}${x.job.boards?.length ? ` · listed on: ${x.job.boards.join(", ")}` : ""}`,
+    `${x.job.applyUrl ? `[apply](${x.job.applyUrl}) · ` : ""}[posting](${x.job.url}) · fit: ${x.fit}${x.job.pay ? ` · board pay: ${x.job.pay}` : ""}${x.job.location ? ` · board location: ${x.job.location}` : ""}${x.job.boards?.length ? ` · listed on: ${x.job.boards.join(", ")}` : ""}`,
     "",
     `**Why ${x.bucket}:** ${x.reasons.join("; ")}`,
     ...(x.toCheck ? ["", `**To check:** ${x.toCheck}`] : []),
@@ -235,7 +245,7 @@ export function writeOutputs(dir: string, r: RunReport) {
   writeFileSync(join(dir, "report.md"), markdown(r));
   const shortlist = r.results
     .filter((x) => x.bucket !== "skip")
-    .map((x) => ({ bucket: x.bucket, title: x.job.title, company: x.job.company, url: x.job.url, boards: x.job.boards, fit: x.fit, reasons: x.reasons, toCheck: x.toCheck, claims: x.claims.map(({ check, status, quote, url }) => ({ check, status, quote, url })) }));
+    .map((x) => ({ bucket: x.bucket, title: x.job.title, company: x.job.company, url: x.job.url, applyUrl: x.job.applyUrl, boards: x.job.boards, fit: x.fit, reasons: x.reasons, toCheck: x.toCheck, claims: x.claims.map(({ check, status, quote, url }) => ({ check, status, quote, url })) }));
   writeFileSync(join(dir, "shortlist.json"), JSON.stringify({ board: r.board, at: r.startedAt, jobs: shortlist }, null, 2));
   writeFileSync(join(dir, "run.json"), JSON.stringify({ ...r, results: r.results.map(({ pages, ...x }) => ({ ...x, pagesRead: pages.map((p) => p.url) })) }, null, 2));
 }
