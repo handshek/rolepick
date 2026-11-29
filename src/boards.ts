@@ -1,0 +1,75 @@
+// Which boards a run screens: the picked boards (boards.json, chosen and tested by us), the
+// person's own boards, and what they ticked last time. See CONTEXT.md for the words.
+
+import { existsSync, mkdirSync, readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { writeAtomic } from "./web.ts";
+import { urlKey } from "./verify.ts";
+
+export type BoardRef = { name: string; url: string; note?: string };
+export type OwnBoard = BoardRef & { addedAt: string; jobsWhenAdded: number };
+/** How a board's jobs came out in the last run that screened it. */
+export type LastResult = { at: string; apply: number; maybe: number; skip: number };
+export type Saved = { own: OwnBoard[]; selection: string[]; last: Record<string, LastResult> };
+
+/** The picked boards, from boards.json in the repo. */
+export function pickedBoards(repo: string): BoardRef[] {
+  const list = JSON.parse(readFileSync(join(repo, "boards.json"), "utf8")) as BoardRef[];
+  return list.filter((b) => b && typeof b.name === "string" && /^https?:\/\//.test(b.url ?? ""));
+}
+
+const EMPTY = (): Saved => ({ own: [], selection: [], last: {} });
+
+/** The person's own boards, last selection and last results. A missing or broken file is a fresh start. */
+export function loadSaved(file: string): Saved {
+  if (!existsSync(file)) return EMPTY();
+  try {
+    const d = JSON.parse(readFileSync(file, "utf8"));
+    return { own: Array.isArray(d.own) ? d.own : [], selection: Array.isArray(d.selection) ? d.selection : [], last: d.last && typeof d.last === "object" ? d.last : {} };
+  } catch {
+    return EMPTY();
+  }
+}
+
+export function saveSaved(file: string, s: Saved) {
+  mkdirSync(dirname(file), { recursive: true });
+  writeAtomic(file, JSON.stringify(s, null, 2));
+}
+
+/** Every board on offer: picked first, then own; a board added twice shows once. */
+export function allBoards(picked: BoardRef[], s: Saved): (BoardRef & { own: boolean })[] {
+  const seen = new Set<string>();
+  const out: (BoardRef & { own: boolean })[] = [];
+  for (const [b, own] of [...picked.map((b) => [b, false] as const), ...s.own.map((b) => [b, true] as const)]) {
+    const k = urlKey(b.url);
+    if (seen.has(k)) continue;
+    seen.add(k);
+    out.push({ ...b, own });
+  }
+  return out;
+}
+
+/** A name for a pasted link: "berlinstartupjobs.com/engineering". */
+export function nameFor(url: string): string {
+  try {
+    const u = new URL(url);
+    const path = u.pathname.replace(/\/+$/, "");
+    const tail = path.split("/").filter(Boolean).slice(-2).join("/");
+    return u.hostname.replace(/^www\./, "") + (tail ? `/${tail}` : "");
+  } catch {
+    return url;
+  }
+}
+
+/** "last: 2 apply, 1 maybe · Nov 27", or "last: nothing to apply to · Nov 27". */
+export function lastLabel(l: LastResult | undefined): string {
+  if (!l) return "";
+  const day = new Date(l.at).toLocaleDateString("en-US", { month: "short", day: "numeric" });
+  const parts = [l.apply && `${l.apply} apply`, l.maybe && `${l.maybe} maybe`].filter(Boolean);
+  return `last: ${parts.length ? parts.join(", ") : "nothing to apply to"} · ${day}`;
+}
+
+/** A rough cost before the run starts: each board's list, then a few credits per check. Capped. */
+export function estimateCredits(boards: number, maxJobs: number, cap: number): number {
+  return Math.min(cap, boards * 2 + maxJobs * 3);
+}

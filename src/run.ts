@@ -1,8 +1,8 @@
-// The whole pipeline for one board: read → filter → deep-check → verdict → checks.
-// Each step lives in its own file; this one only wires them together.
+// The whole pipeline for a run: read every board → one shortlist across them → deep-check →
+// verdict → checks. Each step lives in its own file; this one only wires them together.
 
 import type { LanguageModel } from "ai";
-import type { Candidate, JobResult, Page, Profile, TraceEvent } from "./types.ts";
+import type { Candidate, Job, JobResult, Page, Profile, TraceEvent } from "./types.ts";
 import type { Web } from "./web.ts";
 import { Usage } from "./llm.ts";
 import { readBoard } from "./board.ts";
@@ -12,11 +12,30 @@ import { toResult, rank } from "./verdict.ts";
 import { judge } from "./judge.ts";
 import { checkRun } from "./invariants.ts";
 import type { Seen, SeenEntry } from "./seen.ts";
+import type { BoardRef } from "./boards.ts";
+import { urlKey } from "./verify.ts";
 
 export type RunOptions = { maxJobs: number; maxPages: number; maxToolsPerJob: number; maxStepsPerJob: number; concurrency: number };
 
+/** How one board of the run was read. */
+export type BoardRun = {
+  name: string;
+  url: string;
+  jobs: number;
+  strategy: string[];
+  shortfall?: string;
+  movedTo?: string;
+  unreadPages?: number;
+  error?: string;
+  /** How this board's jobs came out, counting ones checked in an earlier run at their earlier result. */
+  counts?: { apply: number; maybe: number; skip: number };
+};
+
 export type RunReport = {
+  /** The board's link, or for several boards their names joined. */
   board: string;
+  /** Every board in the run, in the order given (missing in runs saved before boards could be several). */
+  boards?: BoardRun[];
   startedAt: string;
   model: string;
   strategy: string[];
@@ -39,16 +58,25 @@ export type RunReport = {
   stopped?: boolean;
 };
 
-export async function screenBoard(
-  board: string,
-  deps: { web: Web; model: LanguageModel; modelId: string; profile: Profile; seen: Seen; trace: (e: Omit<TraceEvent, "t">) => void; usage?: Usage; signal?: AbortSignal },
-  o: RunOptions,
-): Promise<RunReport> {
+type Deps = { web: Web; model: LanguageModel; modelId: string; profile: Profile; seen: Seen; trace: (e: Omit<TraceEvent, "t">) => void; usage?: Usage; signal?: AbortSignal };
+
+/** One pasted link. */
+export function screenBoard(board: string, deps: Deps, o: RunOptions): Promise<RunReport> {
+  return screenBoards([{ name: board, url: board }], deps, o);
+}
+
+/**
+ * Several boards, one run: each is read (at once), their jobs pooled, and one shortlist drawn
+ * from all of them. A job two boards list is one job. A board that fails doesn't stop the others.
+ */
+export async function screenBoards(refs: BoardRef[], deps: Deps, o: RunOptions): Promise<RunReport> {
   const t0 = Date.now();
+  const single = refs.length === 1;
   const usage = deps.usage ?? new Usage(deps.modelId); // passed in so a live view can show cost as it grows
   const { web, model, profile, trace } = deps;
   const report: RunReport = {
-    board,
+    board: single ? refs[0]!.url : refs.map((r) => r.name).join(", "),
+    boards: [],
     startedAt: new Date().toISOString(),
     model: deps.modelId,
     strategy: [],
@@ -63,6 +91,7 @@ export async function screenBoard(
     violations: [],
   };
   const boardUrls = new Set<string>();
+  const listedOn = new Map<string, string[]>(); // job → the boards that listed it
   // Jobs land here as they finish, so a stop (Ctrl+C) can still report them.
   const finished: RunReport["results"] = [];
   const stopped = new Promise<"stopped">((res) => {
@@ -70,19 +99,36 @@ export async function screenBoard(
     deps.signal?.addEventListener("abort", () => res("stopped"), { once: true });
   });
   const work = async () => {
-    // 1. Read the board (workflow).
-    trace({ kind: "stage", stage: "board" });
-    const b = await readBoard(board, { web, model, usage, profile, maxPages: o.maxPages, trace });
-    report.strategy = b.strategy;
-    report.unreadPages = b.unreadPages;
-    report.shortfall = b.shortfall;
-    report.movedTo = b.movedTo;
-    report.jobsOnBoard = b.jobs.length;
-    b.jobs.forEach((j) => boardUrls.add(j.url));
-    trace({ kind: "board", jobs: b.jobs.length, strategy: b.strategy, statedTotal: b.statedTotal, shortfall: b.shortfall });
+    // 1. Read the boards (workflow), all at once.
+    trace({ kind: "stage", stage: "board", boards: refs.map((r) => r.name) });
+    const read = await Promise.all(
+      refs.map(async (ref) => {
+        trace({ kind: "board_start", board: ref.name });
+        try {
+          const b = await readBoard(ref.url, { web, model, usage, profile, maxPages: o.maxPages, trace });
+          b.jobs.forEach((j) => boardUrls.add(j.url));
+          trace({ kind: "board", board: ref.name, jobs: b.jobs.length, strategy: b.strategy, statedTotal: b.statedTotal, shortfall: b.shortfall });
+          return { ref, b, run: { name: ref.name, url: ref.url, jobs: b.jobs.length, strategy: b.strategy, shortfall: b.shortfall, movedTo: b.movedTo, unreadPages: b.unreadPages } as BoardRun };
+        } catch (e) {
+          // One board's failure (a 404, the credit cap) leaves the others; a run of one board fails as before.
+          if (single) throw e;
+          const error = (e as Error).message;
+          trace({ kind: "board_error", board: ref.name, error });
+          return { ref, run: { name: ref.name, url: ref.url, jobs: 0, strategy: [], error } as BoardRun };
+        }
+      }),
+    );
+    report.boards = read.map((r) => r.run);
+    if (read.every((r) => r.run.error)) throw new Error(`couldn't read any of the ${refs.length} boards: ${read[0]!.run.error}`);
+    const jobs = poolJobs(read.flatMap((r) => (r.b ? [{ name: r.ref.name, jobs: r.b.jobs }] : [])), single);
+    report.strategy = single ? read[0]!.run.strategy : report.boards.map((b) => `${b.name}: ${b.error ? `failed (${b.error})` : b.strategy.join(" → ")}`);
+    if (single) Object.assign(report, { unreadPages: read[0]!.run.unreadPages, shortfall: read[0]!.run.shortfall, movedTo: read[0]!.run.movedTo });
+    report.jobsOnBoard = jobs.length;
+    for (const j of jobs) listedOn.set(urlKey(j.url), j.boards ?? [refs[0]!.name]);
+    trace({ kind: "boards", jobs: jobs.length, boards: refs.length, failed: report.boards.filter((b) => b.error).length });
 
     // 2. Skip jobs checked recently, then the cheap filter on the rest.
-    const fresh = b.jobs.filter((j) => {
+    const fresh = jobs.filter((j) => {
       const s = deps.seen.get(j.url);
       if (s) report.seenBefore.push(s);
       return !s;
@@ -115,6 +161,13 @@ export async function screenBoard(
     if ((await Promise.race([w, stopped])) === "stopped") report.stopped = true;
     report.results = rank(finished) as RunReport["results"];
     for (const r of report.results) if (r.stats.finished) deps.seen.add(r);
+    for (const b of report.boards ?? []) {
+      if (b.error) continue;
+      const counts = { apply: 0, maybe: 0, skip: 0 };
+      for (const x of [...report.results.map((r) => ({ url: r.job.url, bucket: r.bucket })), ...report.seenBefore])
+        if (listedOn.get(urlKey(x.url))?.includes(b.name)) counts[x.bucket]++;
+      b.counts = counts;
+    }
   } catch (e) {
     report.error = (e as Error).message;
     trace({ kind: "run_error", error: report.error });
@@ -124,6 +177,35 @@ export async function screenBoard(
   report.ms = Date.now() - t0;
   report.violations = checkRun({ results: report.results, creditsSpent: report.creditsSpent, creditCap: report.creditCap, boardUrls });
   return report;
+}
+
+/**
+ * All boards' jobs as one list. The same link on two boards is one job, and so is the same title
+ * at the same company (boards link to their own copy of a posting). It keeps the first board's
+ * copy, notes every board that listed it, and fills in a place or pay only another board showed.
+ */
+function poolJobs(lists: { name: string; jobs: Job[] }[], single: boolean): Job[] {
+  if (single) return lists[0]?.jobs ?? [];
+  const out: Job[] = [];
+  const byKey = new Map<string, Job>();
+  const norm = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+  for (const { name, jobs } of lists) {
+    for (const j of jobs) {
+      const keys = [`u|${urlKey(j.url)}`, ...(j.company.trim() ? [`t|${norm(j.title)}|${norm(j.company)}`] : [])];
+      // Within one board the same title can be different jobs (three cities); only merge across boards.
+      const had = keys.map((k) => byKey.get(k)).find((x) => x && !x.boards!.includes(name));
+      if (had) {
+        had.boards!.push(name);
+        had.location ??= j.location;
+        had.pay ??= j.pay;
+        continue;
+      }
+      const job = { ...j, boards: [name] };
+      out.push(job);
+      for (const k of keys) if (!byKey.has(k)) byKey.set(k, job);
+    }
+  }
+  return out;
 }
 
 async function pool<T, R>(items: T[], n: number, fn: (x: T) => Promise<R>): Promise<R[]> {

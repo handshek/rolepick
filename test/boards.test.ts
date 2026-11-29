@@ -1,0 +1,270 @@
+// Picking boards and screening several in one run (2026-11-29).
+
+import { describe, expect, test } from "bun:test";
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { Picker, type TryResult } from "../src/picker.ts";
+import { allBoards, estimateCredits, lastLabel, loadSaved, nameFor, pickedBoards, saveSaved } from "../src/boards.ts";
+import { screenBoards, type RunReport } from "../src/run.ts";
+import { terminal } from "../src/report.ts";
+import { Seen } from "../src/seen.ts";
+import { Budget } from "../src/web.ts";
+import { REPO } from "../src/options.ts";
+import { FakeWeb, json, scriptedModel } from "./fakes.ts";
+
+const A = { name: "Board A", url: "https://a.example.com/jobs", note: "remote, worldwide", own: false };
+const B = { name: "Board B", url: "https://b.example.com/jobs", own: false };
+const picker = (o: Partial<ConstructorParameters<typeof Picker>[0]> = {}, tryBoard: (u: string) => Promise<TryResult> = async () => ({ jobs: 12 })) =>
+  new Picker({ boards: [A, B], selection: [], last: {}, maxJobs: 10, maxCredits: 50, tryBoard, ...o });
+const keys = async (p: Picker, ...ks: string[]) => {
+  for (const k of ks) await p.key(k);
+};
+const DOWN = "\x1b[B";
+const UP = "\x1b[A";
+
+describe("the board checklist", () => {
+  test("first run: tick with space, start with enter", async () => {
+    const p = picker();
+    expect(p.mode).toBe("list");
+    await keys(p, DOWN, " ", "\r");
+    expect(p.done).toEqual({ boards: [{ name: "Board B", url: B.url, note: undefined }], own: [], removed: [] });
+  });
+
+  test("enter with nothing ticked says what to do instead of starting", async () => {
+    const p = picker();
+    await keys(p, "\r");
+    expect(p.done).toBeUndefined();
+    expect(p.render().join("\n")).toContain("Tick at least one board");
+  });
+
+  test("last time's boards: one enter starts them; e opens the checklist with them ticked", async () => {
+    const p = picker({ selection: [A.url] });
+    expect(p.mode).toBe("reuse");
+    const screen = p.render().join("\n");
+    expect(screen).toContain("Same board as last time?");
+    expect(screen).toContain("Board A");
+    expect(screen).toMatch(/about \d+ credits \(cap 50\)/);
+    await keys(p, "\r");
+    expect(p.done).toMatchObject({ boards: [{ url: A.url }] });
+
+    const q = picker({ selection: [A.url, B.url] });
+    await keys(q, "e");
+    expect(q.mode).toBe("list");
+    expect(q.ticked().map((r) => r.url)).toEqual([A.url, B.url]);
+  });
+
+  test("a last selection whose boards are gone opens the checklist", () => {
+    expect(picker({ selection: ["https://gone.example.com/"] }).mode).toBe("list");
+  });
+
+  test("adding your own board: it's read once, saved, ticked, and shown under Your boards", async () => {
+    const tried: string[] = [];
+    const p = picker({}, async (u) => (tried.push(u), { jobs: 31 }));
+    await keys(p, "a", "https://berlinstartupjobs.com/engineering/\r");
+    expect(tried).toEqual(["https://berlinstartupjobs.com/engineering/"]);
+    expect(p.mode).toBe("list");
+    const screen = p.render().join("\n");
+    expect(screen).toContain("Found 31 jobs ✔");
+    expect(screen).toContain("Your boards");
+    expect(screen).toContain("berlinstartupjobs.com/engineering");
+    await keys(p, "\r");
+    expect(p.done).toMatchObject({ boards: [{ url: "https://berlinstartupjobs.com/engineering/" }], own: [{ name: "berlinstartupjobs.com/engineering", jobsWhenAdded: 31 }] });
+  });
+
+  test("the add line at the bottom opens the link box too; esc cancels it", async () => {
+    const p = picker();
+    await keys(p, UP); // wraps to "Add your own board link…"
+    await keys(p, "\r");
+    expect(p.mode).toBe("input");
+    await keys(p, "\x1b");
+    expect(p.mode).toBe("list");
+  });
+
+  test("a board with no jobs: warned, and Enter means don't save (live: Naukri)", async () => {
+    const p = picker({}, async () => ({ jobs: 0 }));
+    await keys(p, "a", "https://www.naukri.com/frontend-jobs\r");
+    expect(p.mode).toBe("confirm-empty");
+    expect(p.render().join("\n")).toContain("Found no jobs on this page");
+    await keys(p, "\r");
+    expect(p.rows).toHaveLength(2);
+    expect(p.render().join("\n")).toContain("Not saved.");
+
+    await keys(p, "a", "https://www.naukri.com/frontend-jobs\r", "y");
+    expect(p.rows).toHaveLength(3);
+    expect(p.rows[2]).toMatchObject({ own: true, ticked: true });
+  });
+
+  test("a link that can't be read, or isn't a link, isn't saved", async () => {
+    const p = picker({}, async () => ({ error: "The page returned HTTP 404." }));
+    await keys(p, "a", "https://x.example.com/404\r");
+    expect(p.rows).toHaveLength(2);
+    expect(p.render().join("\n")).toContain("Couldn't read that page (The page returned HTTP 404.)");
+    await keys(p, "a", "berlin jobs\r");
+    expect(p.mode).toBe("input");
+    expect(p.render().join("\n")).toContain("isn't a web link");
+  });
+
+  test("a link already on the list is ticked, not added twice", async () => {
+    const tried: string[] = [];
+    const p = picker({}, async (u) => (tried.push(u), { jobs: 1 }));
+    await keys(p, "a", "https://a.example.com/jobs/\r");
+    expect(tried).toEqual([]);
+    expect(p.rows).toHaveLength(2);
+    expect(p.rows[0]!.ticked).toBe(true);
+  });
+
+  test("x removes your own board; a picked one is only unticked", async () => {
+    const own = { name: "mine", url: "https://mine.example.com/", own: true };
+    const p = picker({ boards: [A, own] });
+    await keys(p, "x");
+    expect(p.rows).toHaveLength(2);
+    expect(p.render().join("\n")).toContain("Only your own boards can be removed");
+    await keys(p, DOWN, "x", " ", "\r"); // remove "mine", then tick A (cursor is back on it) and start
+    expect(p.rows).toHaveLength(1);
+    expect(p.done).toMatchObject({ removed: ["https://mine.example.com/"] });
+  });
+
+  test("a board removed before quitting stays removed", async () => {
+    const p = picker({ boards: [A, { name: "mine", url: "https://mine.example.com/", own: true }] });
+    await keys(p, DOWN, "x", "q");
+    expect(p.done).toEqual({ quit: true, own: [], removed: ["https://mine.example.com/"] });
+  });
+
+  test("q and Ctrl+C quit without starting", async () => {
+    const p = picker();
+    await keys(p, "q");
+    expect(p.done).toMatchObject({ quit: true });
+    const r = picker({ selection: [A.url] });
+    await keys(r, "\x03");
+    expect(r.done).toMatchObject({ quit: true });
+  });
+
+  test("each line shows its note and how it went last time", () => {
+    const p = picker({ last: { "a.example.com/jobs": { at: "2026-11-27T10:00:00Z", apply: 2, maybe: 1, skip: 3 } } });
+    const line = p.render().find((l) => l.includes("Board A"))!;
+    expect(line).toContain("remote, worldwide");
+    expect(line).toContain("last: 2 apply, 1 maybe · Nov 27");
+  });
+});
+
+describe("what's saved", () => {
+  test("the starter list loads, every entry a link", () => {
+    const list = pickedBoards(REPO);
+    expect(list.length).toBeGreaterThanOrEqual(10);
+    for (const b of list) expect(b.url).toMatch(/^https:\/\//);
+  });
+  test("own boards, the selection and last results survive a save; a broken file starts fresh", async () => {
+    const file = join(mkdtempSync(join(tmpdir(), "js-boards-")), "boards.json");
+    expect(loadSaved(file)).toEqual({ own: [], selection: [], last: {} });
+    saveSaved(file, { own: [{ name: "x", url: "https://x.example.com/", addedAt: "", jobsWhenAdded: 3 }], selection: ["https://x.example.com/"], last: {} });
+    expect(loadSaved(file).own).toHaveLength(1);
+    await Bun.write(file, "{ broken");
+    expect(loadSaved(file)).toEqual({ own: [], selection: [], last: {} });
+  });
+  test("a board both picked and added shows once", () => {
+    expect(allBoards([A], { own: [{ name: "dup", url: "https://a.example.com/jobs/", addedAt: "", jobsWhenAdded: 1 }], selection: [], last: {} })).toHaveLength(1);
+  });
+  test("names, labels and the estimate", () => {
+    expect(nameFor("https://www.berlinstartupjobs.com/engineering/")).toBe("berlinstartupjobs.com/engineering");
+    expect(nameFor("https://jobs.example.de/")).toBe("jobs.example.de");
+    expect(lastLabel({ at: "2026-11-27T10:00:00Z", apply: 0, maybe: 0, skip: 4 })).toBe("last: nothing to apply to · Nov 27");
+    expect(estimateCredits(3, 10, 50)).toBe(36);
+    expect(estimateCredits(30, 10, 50)).toBe(50);
+  });
+});
+
+describe("several boards in one run", () => {
+  const profile = { about: "", roles: ["frontend engineer"], levels: ["mid-level"], notLevels: ["senior"], location: "Remote from India", pay: "show it" };
+  const PA = "https://a.example.com/jobs";
+  const PB = "https://b.example.com/jobs";
+  const extracted = (jobs: any[]) => json({ jobs, filterUrl: null, nextPages: [], lastPage: null, statedTotal: null });
+  const job = (title: string, company: string, url: string, extra: object = {}) => ({ title, company, location: null, pay: null, posted: null, url, ...extra });
+
+  const run = async (pages: Record<string, string>, refs = [{ name: "Board A", url: PA }, { name: "Board B", url: PB }]) => {
+    const web = new FakeWeb(pages, {}, new Budget(20));
+    let shortlisted = "";
+    const { model } = scriptedModel((system, all) => {
+      if (system.includes("You read job-board pages")) {
+        if (all.includes(PA)) return [extracted([job("Frontend Engineer", "Acme", "https://a.example.com/job/1", { location: "Remote" }), job("Designer", "Beta", "https://a.example.com/job/2")])];
+        return [extracted([job("Frontend Engineer", "Acme", "https://b.example.com/acme-fe", { pay: "$100k" }), job("Product Engineer", "Gamma", "https://b.example.com/job/3")])];
+      }
+      shortlisted = all;
+      return [json({ picks: [], skipped: "none fit" })];
+    });
+    const seen = new Seen(join(mkdtempSync(join(tmpdir(), "js-multi-")), "seen.json"));
+    const events: any[] = [];
+    const r = await screenBoards(refs, { web, model, modelId: "x", profile, seen, trace: (e) => events.push(e) }, { maxJobs: 3, maxPages: 1, maxToolsPerJob: 2, maxStepsPerJob: 3, concurrency: 1 });
+    return { r, shortlisted, events };
+  };
+  const pages = {
+    [PA]: "# A\n- [Frontend Engineer](https://a.example.com/job/1)\n- [Designer](https://a.example.com/job/2)",
+    [PB]: "# B\n- [Frontend Engineer](https://b.example.com/acme-fe)\n- [Product Engineer](https://b.example.com/job/3)",
+  };
+
+  test("one shortlist from every board; the same job on two boards is one job with both names", async () => {
+    const { r, shortlisted } = await run(pages);
+    expect(r.boards!.map((b) => [b.name, b.jobs])).toEqual([["Board A", 2], ["Board B", 2]]);
+    expect(r.jobsOnBoard).toBe(3);
+    expect(shortlisted.match(/Frontend Engineer/g)).toHaveLength(1);
+    expect(shortlisted).toContain("Product Engineer");
+    expect(shortlisted).toContain("Designer");
+    // The merged job keeps A's link and place, and takes B's pay.
+    expect(shortlisted).toMatch(/Frontend Engineer \| Acme \| Remote \| \$100k/);
+  });
+
+  test("a board that fails doesn't stop the run; the summary says which", async () => {
+    const { r, events } = await run({ [PA]: pages[PA] });
+    expect(r.error).toBeUndefined();
+    expect(r.boards![1]!.error).toBeTruthy();
+    expect(r.jobsOnBoard).toBe(2);
+    expect(events.some((e) => e.kind === "board_error" && e.board === "Board B")).toBe(true);
+    expect(terminal(r).replace(/\s+/g, " ")).toContain("✖ Board B: couldn't read it");
+  });
+
+  test("every board failing is the run failing", async () => {
+    const { r } = await run({});
+    expect(r.error).toContain("couldn't read any of the 2 boards");
+  });
+
+  test("each board's counts are kept for the checklist's 'last:' note", async () => {
+    const { r } = await run(pages);
+    expect(r.boards![0]!.counts).toEqual({ apply: 0, maybe: 0, skip: 0 });
+  });
+});
+
+describe("the results as grouped cards", () => {
+  const base: RunReport = {
+    board: "Board A, Board B", startedAt: "", model: "m", strategy: [], jobsOnBoard: 40, seenBefore: [], skippedNote: "",
+    results: [], creditsSpent: 12, creditCap: 50, usage: { calls: 0, input: 0, output: 0, dollars: 0 }, ms: 1000, violations: [],
+    boards: [
+      { name: "Board A", url: "https://a.example.com/", jobs: 25, strategy: [] },
+      { name: "Board B", url: "https://b.example.com/", jobs: 15, strategy: [] },
+    ],
+  };
+  const stats = { toolCalls: 0, modelCalls: 0, credits: 0, ms: 0, finished: true, challenged: false };
+  const result = (bucket: "apply" | "maybe" | "skip", title: string, extra: object = {}) => ({
+    job: { title, company: "Acme", url: `https://a.example.com/${title}`, from: "page" as const, boards: ["Board A", "Board B"], pay: "$100K" },
+    fit: "strong" as const, bucket, reasons: [bucket === "skip" ? 'not remote from India: "US only"' : "ok"], claims: [], summary: "", pages: [], stats, ...extra,
+  });
+
+  test("APPLY, MAYBE and SKIP headings with counts; each card names its boards and pay", () => {
+    const out = terminal({ ...base, results: [result("apply", "FE"), result("maybe", "PE", { toCheck: "Ask whether they hire in India." }), result("skip", "BE")] });
+    expect(out).toContain("1 apply · 1 maybe · 1 skip");
+    expect(out).toContain("from 2 boards, 40 jobs");
+    expect(out).toMatch(/── APPLY \(1\) ─+/);
+    expect(out).toMatch(/── MAYBE \(1\) ─+/);
+    expect(out).toMatch(/── SKIP \(1\) ─+/);
+    expect(out).toContain("Board A, Board B · $100K");
+    expect(out).toContain("? Ask whether they hire in India.");
+    expect(out).toContain("→ https://a.example.com/FE");
+    expect(out).toMatch(/Acme · BE\s+not remote · "US only"/);
+    expect(out.indexOf("APPLY (1)")).toBeLessThan(out.indexOf("MAYBE (1)"));
+  });
+
+  test("a run of one board doesn't repeat the board under every job", () => {
+    const out = terminal({ ...base, boards: [base.boards![0]!], results: [result("apply", "FE")] });
+    expect(out).not.toContain("Board A, Board B");
+    expect(out).not.toContain("from 2 boards");
+  });
+});

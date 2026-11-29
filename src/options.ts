@@ -8,7 +8,8 @@ import type { Profile } from "./types.ts";
 import { DEFAULT_MODEL } from "./llm.ts";
 
 export type Options = {
-  board: string;
+  /** A pasted link; none means "open the board checklist". */
+  board?: string;
   maxJobs: number;
   maxCredits: number;
   pages: number;
@@ -26,9 +27,11 @@ export type Parsed = { ok: true; opts: Options } | { ok: false; error: string } 
 export const USAGE = `job-screener reads a job board, picks the jobs that fit your profile, reads each
 posting, and sorts them into Apply, Maybe and Skip, with quotes from the posting.
 
-Usage: job-screener <board-link> [options]
+Usage: job-screener                 pick boards from a checklist (yours are remembered)
+       job-screener <board-link>    screen one board you paste
 
 Examples:
+  job-screener
   job-screener https://weworkremotely.com/categories/remote-front-end-programming-jobs
   job-screener https://jobs.ashbyhq.com/openai --max-jobs 5
   job-screener https://himalayas.app/jobs/countries/india --pages 10
@@ -92,9 +95,8 @@ export function parseOptions(argv: string[], cwd = process.cwd()): Parsed {
   const { values: v, positionals } = parsed;
   if (v.help) return { ok: false, usage: true, exitCode: 0 };
   const board = positionals[0];
-  if (!board) return { ok: false, usage: true, exitCode: 1 };
-  if (positionals.length > 1) return { ok: false, error: `one board link at a time, got ${positionals.length} ("${positionals.slice(1).join('", "')}")` };
-  if (!/^https?:\/\/[^\s/]+/i.test(board)) return { ok: false, error: `the board must be a web link starting with http:// or https://, got "${board}"` };
+  if (positionals.length > 1) return { ok: false, error: `one board link at a time, got ${positionals.length} ("${positionals.slice(1).join('", "')}"). To screen several, run job-screener with no link and tick them` };
+  if (board !== undefined && !/^https?:\/\/[^\s/]+/i.test(board)) return { ok: false, error: `the board must be a web link starting with http:// or https://, got "${board}"` };
 
   const n: Record<string, number> = {};
   for (const k of Object.keys(COUNTS)) {

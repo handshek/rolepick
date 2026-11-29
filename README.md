@@ -1,6 +1,6 @@
 # job-screener
 
-Paste a job-board link. It finds the jobs that fit your roles, checks the best few in depth, and sorts them into **Apply / Maybe / Skip**, each backed by quotes from real pages.
+Pick job boards from a checklist (or paste one link). It finds the jobs that fit your roles, checks the best few in depth, and sorts them into **Apply / Maybe / Skip**, each backed by quotes from real pages.
 
 Agent 1 of a series built on [Context.dev](https://context.dev). Each agent teaches one skill; this one teaches the **basic agent loop**: choosing a tool, using the result, and knowing when to stop.
 
@@ -8,7 +8,8 @@ Agent 1 of a series built on [Context.dev](https://context.dev). Each agent teac
 bun install && bun link                 # once: adds the `job-screener` command, usable from any folder
 # keys, once: ~/.config/job-screener/anthropic.key and ~/.config/context-dev/account1.key
 # (or ANTHROPIC_API_KEY / CONTEXT_DEV_API_KEY in the terminal)
-job-screener https://weworkremotely.com/categories/remote-front-end-programming-jobs
+job-screener                            # a checklist of boards: tick some, add your own, enter starts
+job-screener https://weworkremotely.com/categories/remote-front-end-programming-jobs   # or one board you paste
 job-screener <board> --profile ./me.json   # a profile from the folder you're in; the default is the repo's profile.json
 bun run screen https://weworkremotely.com/categories/remote-front-end-programming-jobs   # same thing, inside the repo
 bun run screen <board> --max-jobs 5 --max-credits 20 --pages 5 --model claude-haiku-5-5
@@ -20,6 +21,16 @@ bun run eval --runs 3                   # each case 3 times, to see flaky ones (
 ```
 
 Your needs live in [`profile.json`](profile.json): target roles and levels, the location rule, how to treat pay.
+
+### Picking boards
+
+`job-screener` with no link opens a checklist. The boards on it are in [`boards.json`](boards.json): only pages that worked in our test runs (We Work Remotely, Himalayas, Wellfound, RemoteOK, Working Nomads, moaijobs, Cutshort, YC, Hacker News). Each line has a short note and, after a run, how it went last time ("last: 2 apply, 1 maybe · Nov 27").
+
+- **↑↓** move, **space** ticks, **enter** starts. The bottom line shows the estimate first ("3 boards · up to 10 checks · about 36 credits (cap 50)").
+- **a** adds your own board (another country's board, a niche site). The link's first page is read once to see that it lists jobs ("Found 29 jobs ✔"), then it's saved under "Your boards", ticked. A page with no jobs asks "Save it anyway? y/N"; enter means no. **x** removes one of yours.
+- The next run asks "Same 3 boards as last time?": enter starts, **e** changes them, **q** quits.
+
+All ticked boards are one run: one shortlist across them, with the same totals (10 checks, 50 credits) however many boards. A job two boards list is checked once and shows both names. A board that fails is named in the summary and the others carry on. Your own boards, the last selection and each board's last result are in `data/boards.json`. Words used here are defined in [`CONTEXT.md`](CONTEXT.md).
 
 ## How it works
 
@@ -52,7 +63,7 @@ Page text is untrusted. It's wrapped in `<<<PAGE … PAGE>>>`, and lookalike del
 
 While it runs, the terminal shows a live view ([`ui.ts`](src/ui.ts), colors from `picocolors`): each stage with a spinner, each job's current step ("reading jobs.ashbyhq.com/…", "searching …", "pushed back"), a credits bar, and the model cost so far. Only real warnings (a page that failed, the credit cap, a second look that moved a job to Maybe) print above it. When the output is piped or not a terminal, it prints one plain line per event instead.
 
-At the end, Apply and Maybe jobs show their key quotes and link, and each Maybe gets a **to check** line saying what's missing, for example "The posting never says where you can work from. Ask whether they hire in India." Maybes closest to Apply come first: remote from India quoted, then still open quoted. The view only listens to the same events that go into `trace.jsonl`.
+At the end, the results are cards grouped under APPLY, MAYBE and SKIP headings: name, then the board (in a run of several) and pay, then the key quotes and link, indented. Apply and Maybe jobs show their key quotes and link, and each Maybe gets a **to check** line saying what's missing, for example "The posting never says where you can work from. Ask whether they hire in India." Maybes closest to Apply come first: remote from India quoted, then still open quoted. The view only listens to the same events that go into `trace.jsonl`.
 
 Jobs checked in an earlier run (last 14 days) aren't checked again, but the summary lists the earlier Apply and Maybe ones with their date and link, so a rerun never looks empty. `--fresh` checks them again. Long lines wrap to the terminal; a reason cut to one line keeps the end of its quote, where the deciding words usually are. `job-screener --help` has examples and says where results and keys go.
 
