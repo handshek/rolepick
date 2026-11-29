@@ -249,17 +249,24 @@ describe("the results: what to do, first (live: 'an extremely overwhelming amoun
     fit: "strong" as const, bucket, reasons: [bucket === "skip" ? 'not remote from India: "US only"' : "ok"], claims: [], summary: "", pages: [], stats, ...extra,
   });
 
-  test("one line of what's ready, then a table: numbered rows to act on, dim skips, links by number", () => {
+  // One table row, cells in order, whatever the column widths.
+  const cellsRe = (...cells: string[]) => new RegExp("│\\s*" + cells.map((x) => x.replace(/[.*+?^${}()|[\]\\$]/g, "\\$&")).join("\\s*│\\s*") + "\\s*│");
+
+  test("one line of what's ready, then a boxed table: numbered rows to act on, dim skips, links by number", () => {
     const out = terminal({ ...base, results: [result("apply", "FE", { claims: [claim("Open to candidates from all countries.")] }), result("maybe", "PE", { toCheck: "The posting never says where you can work from. Ask whether they hire in India." }), result("skip", "BE"), result("skip", "BE"), result("skip", "QA", { reasons: ['closed: "no longer accepting"'] })] });
     const lines = out.split("\n").filter(Boolean);
     expect(lines[0]).toMatch(/1 to apply to\s+·\s+1 to ask about\s+·\s+2 skipped/); // the BE listed twice counts once
-    expect(lines[1]).toMatch(/#\s+Result\s+Company\s+Role\s+Pay\s+Next step/);
-    expect(out).toMatch(/ 1\s+APPLY\s+Acme\s+FE\s+\$100K\s+Apply/);
-    expect(out).toMatch(/ 2\s+MAYBE\s+Acme\s+PE\s+\$100K\s+Ask if they hire in India/);
-    expect(out).toMatch(/ {4}skip\s+Acme\s+BE\s+\$100K\s+Not remote from India/);
-    expect(out).toMatch(/skip\s+Acme\s+QA\s+\$100K\s+Closed/);
-    expect(out.split("Acme   BE").length - 1).toBeLessThanOrEqual(1);
-    expect(out).toMatch(/ 1  Board A\s+https:\/\/a\.example\.com\/FE/);
+    expect(lines[1]).toMatch(/^ ┌─+┬/);
+    expect(out).toMatch(cellsRe("#", "Result", "Company", "Role", "Board", "Pay", "Next step"));
+    expect(out).toMatch(/╞═+╪/);
+    expect(out).toMatch(cellsRe("1", "APPLY", "Acme", "FE", "Board A, Board", "$100K", "Apply"));
+    expect(out).toMatch(cellsRe("2", "MAYBE", "Acme", "PE", "Board A, Board", "$100K", "Ask if they hire in India"));
+    expect(out).toMatch(cellsRe("", "skip", "Acme", "BE", "Board A, Board", "$100K", "Not remote from India"));
+    expect(out).toMatch(cellsRe("", "skip", "Acme", "QA", "Board A, Board", "$100K", "Closed"));
+    expect(out.match(/│ BE /g)).toHaveLength(1);
+    expect(out).toMatch(/├─+┼/); // a line between rows
+    expect(out).toMatch(/└─+┴/);
+    expect(out).toMatch(/ 1 {2}https:\/\/a\.example\.com\/FE/);
     expect(out).not.toContain("Open to candidates"); // quotes are in report.md
     expect(out).toContain("40 jobs on 2 boards · 5 checked · 12/50 credits");
   });
@@ -278,7 +285,8 @@ describe("the results: what to do, first (live: 'an extremely overwhelming amoun
     (process.stdout as any).columns = 61;
     try {
       const out = terminal({ ...base, results: [result("apply", "A very long role title that goes on and on and on")] });
-      expect(out).not.toMatch(/\bPay\b/);
+      expect(out).not.toMatch(/│ Pay /);
+      expect(out).toMatch(/│ Role /);
       for (const l of out.split("\n").filter((l) => !l.includes("https://"))) expect(Bun.stringWidth(l)).toBeLessThanOrEqual(60);
     } finally {
       (process.stdout as any).columns = cols;

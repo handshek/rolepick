@@ -5,7 +5,7 @@ import { join } from "node:path";
 import type { RunReport } from "./run.ts";
 import type { JobResult } from "./types.ts";
 import { createColors } from "picocolors";
-import { cleanTitle, cut, plainQuote, shortReason, wrap } from "./format.ts";
+import { boxTable, cleanTitle, cut, plainQuote, shortReason, wrap, type Column } from "./format.ts";
 import { cleanUrl } from "./verify.ts";
 import { isEmptyRemoteLabel } from "./verdict.ts";
 
@@ -53,57 +53,61 @@ export function terminal(r: RunReport, extra: { balance?: number; reportPath?: s
   }
   if (r.movedTo) lines.push("", para(`${c.yellow("!")} Your link opened ${r.movedTo} instead (it may have moved, or be dead). The jobs below are from there.`));
 
-  // 2. The table.
+  // 2. The table: boxed, one row per job, long text wrapped in its cell.
   const rows = [...applies, ...maybes, ...skips];
   if (rows.length) {
     const company = (x: JobResult) => x.job.company.replace(/\s*\(YC [A-Z]\d+\)/i, "") || "?";
     const role = (x: JobResult) => (x.job.company ? cleanTitle(x.job.title, x.job.company) : x.job.title);
     const pay = (x: JobResult) => (x.job.pay ?? "").replace(/\s*[-–]\s*/g, "–").replace(/ per year| a year|\/year/i, "").replace(/\s*•.*$/, "");
-    const step = (x: JobResult) => nextStep(x, !!extra.cacheOnly);
-    // Column widths: fixed ones first, the role takes what's left (and Pay goes on a narrow screen).
-    const W = { n: 2, result: 6, company: Math.min(16, Math.max(7, ...rows.map((x) => Bun.stringWidth(company(x))))), pay: Math.min(13, Math.max(3, ...rows.map((x) => Bun.stringWidth(pay(x))))), step: Math.min(30, Math.max(9, ...rows.map((x) => Bun.stringWidth(step(x))))) };
-    const gaps = 2 * 5 + 1;
-    let roleW = width - gaps - W.n - W.result - W.company - W.pay - W.step;
-    const showPay = roleW >= 24;
-    if (!showPay) roleW += W.pay + 2;
-    roleW = Math.max(12, Math.min(48, roleW));
-    const cell = (s: string, w: number) => {
-      const t = Bun.stringWidth(s) > w ? cut(s, w) : s;
-      return t + " ".repeat(Math.max(0, w - Bun.stringWidth(t)));
-    };
-    // The last column isn't padded: trailing spaces would only wrap a narrow terminal.
-    const row = (cells: [string, number, (s: string) => string][]) => " " + cells.map(([s, w, color], i) => color(i === cells.length - 1 ? cut(s, w) : cell(s, w))).join("  ");
-    const id = (s: string) => s;
-    const head = (s: string) => c.dim(s);
-    const cols = (n: string, result: string, comp: string, rl: string, p: string, st: string): [string, number, (s: string) => string][] => {
-      const all: [string, number, (s: string) => string][] = [[n, W.n, id], [result, W.result, id], [comp, W.company, id], [rl, roleW, id]];
-      if (showPay) all.push([p, W.pay, id]);
-      all.push([st, W.step, id]);
-      return all;
-    };
-    lines.push("", row(cols("#", "Result", "Company", "Role", "Pay", "Next step").map(([s, w]) => [s, w, head] as [string, number, (s: string) => string])));
-    lines.push(c.dim(row(cols("─".repeat(W.n), "─".repeat(W.result), "─".repeat(W.company), "─".repeat(roleW), "─".repeat(W.pay), "─".repeat(W.step)))));
+    const board = (x: JobResult) => [...new Set((x.job.boards ?? []).map((b) => b.split(" · ")[0]!))].join(", "); // the site: "moaijobs"
+    const hasPay = rows.some((x) => pay(x));
+    type Col = Column & { key: string; get: (x: JobResult, n: string) => string };
+    const all: Col[] = [
+      { key: "n", title: "#", min: 1, max: 2, give: 9, get: (_x, n) => n },
+      { key: "result", title: "Result", min: 6, max: 6, give: 9, get: (x) => (x.bucket === "apply" ? "APPLY" : x.bucket === "maybe" ? "MAYBE" : "skip") },
+      // Mins fit the usual content whole ("AccessOwl", "$251K–$278K", "Not remote from India"); Role wraps first.
+      { key: "company", title: "Company", min: 9, max: 16, give: 2, lines: 2, get: company },
+      { key: "role", title: "Role", min: 18, max: 44, give: 1, lines: 3, get: role },
+      { key: "board", title: "Board", min: 11, max: 14, give: 0, lines: 2, get: board },
+      { key: "pay", title: "Pay", min: 11, max: 13, give: 0, lines: 2, get: pay },
+      { key: "step", title: "Next step", min: 21, max: 26, give: 3, lines: 2, get: (x) => nextStep(x, !!extra.cacheOnly) },
+    ];
+    // On a narrow screen Pay goes first, then Board (both are in report.md).
+    const core = all.filter((c) => c.key !== "pay" && c.key !== "board");
+    const tries = [
+      all.filter((c) => (c.key !== "board" || many) && (c.key !== "pay" || hasPay)),
+      all.filter((c) => c.key !== "pay" && (c.key !== "board" || many)),
+      core,
+      // A very narrow screen: everything may wrap more.
+      core.map((c) => ({ ...c, min: Math.min(c.min, Math.max(c.title.length, 10)), give: ({ step: 0, company: 1, role: 2 } as Record<string, number>)[c.key] ?? 9, lines: 4 })),
+    ];
     let k = 0;
-    for (const x of rows) {
-      const act = x.bucket !== "skip";
-      const n = act ? String(++k) : "";
-      const tag = x.bucket === "apply" ? "APPLY" : x.bucket === "maybe" ? "MAYBE" : "skip";
-      const color = x.bucket === "apply" ? (s: string) => c.bold(c.green(s)) : x.bucket === "maybe" ? (s: string) => c.bold(c.yellow(s)) : c.dim;
-      const text = act ? id : c.dim;
-      const cells = cols(n, tag, company(x), role(x), pay(x), step(x)).map(([s, w], i) => [s, w, i === 1 ? color : i === 0 || i === 2 || i === 3 || (showPay && i === 4) ? text : act ? c.cyan : c.dim] as [string, number, (s: string) => string]);
-      lines.push(row(cells));
+    const nums = rows.map((x) => (x.bucket === "skip" ? "" : String(++k)));
+    let table: string[] | undefined;
+    for (const cols of tries) {
+      table = boxTable(
+        cols,
+        rows.map((x, i) => {
+          const act = x.bucket !== "skip";
+          const tag = x.bucket === "apply" ? (s: string) => c.bold(c.green(s)) : x.bucket === "maybe" ? (s: string) => c.bold(c.yellow(s)) : c.dim;
+          return {
+            cells: cols.map((col) => col.get(x, nums[i]!)),
+            paint: cols.map((col) => (col.key === "result" ? tag : !act ? c.dim : col.key === "step" ? (s: string) => c.cyan(s) : col.key === "role" ? c.bold : col.key === "board" || col.key === "pay" ? c.dim : (s: string) => s)),
+          };
+        }),
+        width - 1, // the table is indented by one space
+        { border: c.dim, head: c.bold },
+      );
+      if (table) break;
     }
+    lines.push("", ...(table ?? []).map((l) => " " + l));
 
-    // 3. Links for the numbered rows (a link would break the table's columns).
+    // 3. Links for the numbered rows, below the table: a link is too long for a cell and only
+    // clicks when it's in one piece.
     const acted = [...applies, ...maybes];
     if (acted.length) {
       lines.push("");
-      const boardW = Math.max(0, ...acted.map((x) => Bun.stringWidth((x.job.boards ?? [])[0] ?? "")));
-      acted.forEach((x, i) => {
-        const b = (x.job.boards ?? [])[0] ?? "";
-        const where = many ? c.dim(b + " ".repeat(boardW - Bun.stringWidth(b) + 2)) : "";
-        lines.push(` ${c.dim(String(i + 1).padStart(W.n))}  ${where}${cleanUrl(x.job.url)}`);
-      });
+      acted.forEach((x, i) => lines.push(` ${c.dim(String(i + 1).padStart(3))}  ${cleanUrl(x.job.url)}`));
     }
   }
 

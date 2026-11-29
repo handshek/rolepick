@@ -83,3 +83,72 @@ export function cutReason(r: string, n: number): string {
   const head = Math.ceil(room * 0.4);
   return `${m[1]}${m[2]!.slice(0, head).trimEnd()}…${m[2]!.slice(-(room - head)).trimStart()}"`;
 }
+
+/** `give`: lower gives up width first on a narrow screen. `lines`: a cell's most lines (the last ends in "…"). */
+export type Column = { title: string; min: number; max: number; give?: number; lines?: number };
+export type Row = { cells: string[]; paint: ((s: string) => string)[] };
+
+/** A cell's text as lines of at most `w` columns: wrapped at spaces, a longer word cut. */
+function cellLines(text: string, w: number): string[] {
+  const out: string[] = [];
+  let line = "";
+  for (const word of text.replace(/\s+/g, " ").trim().split(" ")) {
+    let wd = word;
+    while (Bun.stringWidth(wd) > w) {
+      if (line) out.push(line), (line = "");
+      out.push(wd.slice(0, w));
+      wd = wd.slice(w);
+    }
+    if (!wd) continue;
+    if (line && Bun.stringWidth(line) + 1 + Bun.stringWidth(wd) > w) out.push(line), (line = "");
+    line = line ? `${line} ${wd}` : wd;
+  }
+  if (line || !out.length) out.push(line);
+  return out;
+}
+
+/**
+ * A boxed table that fits `width`: borders all round, a line under the header and between rows,
+ * long text wrapped inside its cell. Columns start at their content's width (within min..max) and
+ * the widest give way first when the screen is too narrow. Returns undefined if even the minimums
+ * don't fit, so the caller can drop a column and try again.
+ */
+export function boxTable(cols: Column[], rows: Row[], width: number, o: { border: (s: string) => string; head: (s: string) => string }): string[] | undefined {
+  // Each column starts at its content's width (a short column stays short); `min` is only how far it shrinks.
+  const w = cols.map((col, i) => Math.min(col.max, Math.max(Bun.stringWidth(col.title), ...rows.map((r) => Bun.stringWidth(r.cells[i] ?? "")))));
+  const floor = cols.map((col, i) => Math.min(col.min, w[i]!));
+  const frame = 3 * cols.length + 1;
+  while (w.reduce((a, b) => a + b, 0) + frame > width) {
+    // shrink the column that gives first (lowest `give`), then the one with the most room
+    let best = -1;
+    const give = (i: number) => cols[i]!.give ?? 0;
+    for (let i = 0; i < w.length; i++) {
+      if (w[i]! <= floor[i]!) continue;
+      if (best < 0 || give(i) < give(best) || (give(i) === give(best) && w[i]! - floor[i]! > w[best]! - floor[best]!)) best = i;
+    }
+    if (best < 0) return undefined;
+    w[best]!--;
+  }
+  const b = o.border;
+  const rule = (l: string, m: string, r: string, h: string) => b(l + w.map((x) => h.repeat(x + 2)).join(m) + r);
+  const pad = (s: string, n: number) => s + " ".repeat(Math.max(0, n - Bun.stringWidth(s)));
+  const lines = (cells: string[], paint: ((s: string) => string)[]) => {
+    const wrapped = cells.map((t, i) => {
+      const all = cellLines(t, w[i]!);
+      const max = cols[i]!.lines ?? Infinity;
+      if (all.length <= max) return all;
+      const kept = all.slice(0, max);
+      kept[max - 1] = cut(`${kept[max - 1]} ${all[max]}`, w[i]!);
+      return kept;
+    });
+    const h = Math.max(...wrapped.map((x) => x.length));
+    return Array.from({ length: h }, (_, k) => b("│") + wrapped.map((x, i) => ` ${paint[i]!(pad(x[k] ?? "", w[i]!))} `).join(b("│")) + b("│"));
+  };
+  const out = [rule("┌", "┬", "┐", "─"), ...lines(cols.map((c) => c.title), cols.map(() => o.head)), rule("╞", "╪", "╡", "═")];
+  rows.forEach((r, i) => {
+    if (i) out.push(rule("├", "┼", "┤", "─"));
+    out.push(...lines(r.cells, r.paint));
+  });
+  out.push(rule("└", "┴", "┘", "─"));
+  return out;
+}
