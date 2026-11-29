@@ -59,7 +59,8 @@ export function terminal(r: RunReport, extra: { balance?: number; reportPath?: s
     const company = (x: JobResult) => x.job.company.replace(/\s*\(YC [A-Z]\d+\)/i, "") || "?";
     const role = (x: JobResult) => (x.job.company ? cleanTitle(x.job.title, x.job.company) : x.job.title);
     const pay = (x: JobResult) => (x.job.pay ?? "").replace(/\s*[-–]\s*/g, "–").replace(/ per year| a year|\/year/i, "").replace(/\s*•.*$/, "");
-    const board = (x: JobResult) => [...new Set((x.job.boards ?? []).map((b) => b.split(" · ")[0]!))].join(", "); // the site: "moaijobs"
+    // The site: "moaijobs" from "moaijobs · Remote AI", "weworkremotely.com" from your own board's link name.
+    const board = (x: JobResult) => [...new Set((x.job.boards ?? []).map((b) => b.split(" · ")[0]!.split("/")[0]!))].join(", ");
     const hasPay = rows.some((x) => pay(x));
     type Col = Column & { key: string; get: (x: JobResult, n: string) => string };
     const all: Col[] = [
@@ -68,7 +69,7 @@ export function terminal(r: RunReport, extra: { balance?: number; reportPath?: s
       // Mins fit the usual content whole ("AccessOwl", "$251K–$278K", "Not remote from India"); Role wraps first.
       { key: "company", title: "Company", min: 9, max: 16, give: 2, lines: 2, get: company },
       { key: "role", title: "Role", min: 18, max: 44, give: 1, lines: 3, get: role },
-      { key: "board", title: "Board", min: 11, max: 14, give: 0, lines: 2, get: board },
+      { key: "board", title: "Board", min: 11, max: 18, give: 0, lines: 2, get: board },
       { key: "pay", title: "Pay", min: 11, max: 13, give: 0, lines: 2, get: pay },
       // Apply and Maybe rows: a link you click to open the posting. Skip rows: why it was skipped.
       { key: "link", title: "Link", min: 9, max: 22, give: 3, lines: 2, get: (x) => (x.bucket === "skip" ? nextStep(x) : "Apply ↗") },
@@ -113,6 +114,8 @@ export function terminal(r: RunReport, extra: { balance?: number; reportPath?: s
 
   // 4. The rest, one dim line each.
   const notes: string[] = [];
+  // Few checked out of many: say why the rest weren't picked (the shortlist's own words).
+  if (r.results.length && considered > r.results.length && r.skippedNote) notes.push(`Not picked (${considered - r.results.length} of ${considered}): ${firstSentence(r.skippedNote).replace(/^[A-Z]/, (ch) => ch.toLowerCase())}`);
   const trouble = boards.filter((b) => b.error || b.movedTo || (!b.jobs && many));
   if (many && trouble.length) notes.push(`${plural(trouble.length, "board")} had trouble: ${trouble.map((b) => `${b.name} (${b.error ? "couldn't read it" : b.movedTo ? "its link moved" : "no jobs found"})`).join(", ")}.`);
   const partial = many ? boards.filter((b) => b.shortfall).map((b) => b.name) : r.shortfall ? ["the board"] : [];
