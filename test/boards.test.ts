@@ -249,17 +249,40 @@ describe("the results: what to do, first (live: 'an extremely overwhelming amoun
     fit: "strong" as const, bucket, reasons: [bucket === "skip" ? 'not remote from India: "US only"' : "ok"], claims: [], summary: "", pages: [], stats, ...extra,
   });
 
-  test("the first line says what's ready; Apply and Maybe jobs are numbered, each with one line of why and its link", () => {
-    const out = terminal({ ...base, results: [result("apply", "FE", { claims: [claim("Open to candidates from all countries.")] }), result("maybe", "PE", { toCheck: "Ask whether they hire in India." }), result("skip", "BE"), result("skip", "QA", { reasons: ["closed: \"no longer accepting\""] })] });
+  test("one line of what's ready, then a table: numbered rows to act on, dim skips, links by number", () => {
+    const out = terminal({ ...base, results: [result("apply", "FE", { claims: [claim("Open to candidates from all countries.")] }), result("maybe", "PE", { toCheck: "The posting never says where you can work from. Ask whether they hire in India." }), result("skip", "BE"), result("skip", "BE"), result("skip", "QA", { reasons: ['closed: "no longer accepting"'] })] });
     const lines = out.split("\n").filter(Boolean);
-    expect(lines[0]).toContain("1 job to apply to");
-    expect(lines[0]).toContain("1 job to ask about first");
-    expect(out).toMatch(/APPLY {2}1\. Acme · FE\n {8}✓ "Open to candidates from all countries\."\n {8}Board A, Board B · \$100K\n {8}https:\/\/a\.example\.com\/FE/);
-    expect(out).toMatch(/MAYBE {2}2\. Acme · PE\n {8}Ask whether they hire in India\./);
-    // Skips are one count, not a list.
-    expect(out).toContain("Skipped 2: 1 not remote from India, 1 closed.");
-    expect(out).not.toContain("Acme · BE");
-    expect(out).toContain("40 jobs on 2 boards · 4 checked · 12/50 credits");
+    expect(lines[0]).toMatch(/1 to apply to\s+·\s+1 to ask about\s+·\s+2 skipped/); // the BE listed twice counts once
+    expect(lines[1]).toMatch(/#\s+Result\s+Company\s+Role\s+Pay\s+Next step/);
+    expect(out).toMatch(/ 1\s+APPLY\s+Acme\s+FE\s+\$100K\s+Apply/);
+    expect(out).toMatch(/ 2\s+MAYBE\s+Acme\s+PE\s+\$100K\s+Ask if they hire in India/);
+    expect(out).toMatch(/ {4}skip\s+Acme\s+BE\s+\$100K\s+Not remote from India/);
+    expect(out).toMatch(/skip\s+Acme\s+QA\s+\$100K\s+Closed/);
+    expect(out.split("Acme   BE").length - 1).toBeLessThanOrEqual(1);
+    expect(out).toMatch(/ 1  Board A\s+https:\/\/a\.example\.com\/FE/);
+    expect(out).not.toContain("Open to candidates"); // quotes are in report.md
+    expect(out).toContain("40 jobs on 2 boards · 5 checked · 12/50 credits");
+  });
+
+  test("next steps are a few words", () => {
+    const { nextStep } = require("../src/report.ts") as typeof import("../src/report.ts");
+    const maybe = (toCheck: string) => nextStep({ bucket: "maybe", toCheck, reasons: [] });
+    expect(maybe("Another site says \"New York\", but the company's own pages don't. Ask whether they hire in India.")).toBe("Ask if they hire in India");
+    expect(maybe("Two sources disagree on whether it's still open. Open the link to check.")).toBe("Check it's still open");
+    expect(maybe("The posting never says where you can work from. Ask whether they hire in India. Also check it's still open.")).toBe("Ask about India + if open");
+    expect(maybe("It looked like a Skip, but this quote doesn't clearly rule you out: \"x\". Read it and decide.")).toBe("Read its location, decide");
+  });
+
+  test("a narrow terminal drops the Pay column, and no line overflows", () => {
+    const cols = process.stdout.columns;
+    (process.stdout as any).columns = 61;
+    try {
+      const out = terminal({ ...base, results: [result("apply", "A very long role title that goes on and on and on")] });
+      expect(out).not.toMatch(/\bPay\b/);
+      for (const l of out.split("\n").filter((l) => !l.includes("https://"))) expect(Bun.stringWidth(l)).toBeLessThanOrEqual(60);
+    } finally {
+      (process.stdout as any).columns = cols;
+    }
   });
 
   test("a run of one board doesn't repeat the board under every job", () => {
