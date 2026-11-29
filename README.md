@@ -9,6 +9,7 @@ bun install && bun link                 # once: adds the `job-screener` command,
 # keys, once: ~/.config/job-screener/anthropic.key and ~/.config/context-dev/account1.key
 # (or ANTHROPIC_API_KEY / CONTEXT_DEV_API_KEY in the terminal)
 job-screener                            # a checklist of boards: tick some, add your own, enter starts
+job-screener --role "AI engineer"       # the same, looking only for this role this run (levels, location, pay stay)
 job-screener https://weworkremotely.com/categories/remote-front-end-programming-jobs   # or one board you paste
 job-screener <board> --profile ./me.json   # a profile from the folder you're in; the default is the repo's profile.json
 bun run screen https://weworkremotely.com/categories/remote-front-end-programming-jobs   # same thing, inside the repo

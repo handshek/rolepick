@@ -20,6 +20,8 @@ export type Options = {
   profile: Profile;
   fresh: boolean;
   cacheOnly: boolean;
+  /** Set when --role chose the roles for this run. */
+  roles?: string[];
 };
 
 export type Parsed = { ok: true; opts: Options } | { ok: false; error: string } | { ok: false; usage: true; exitCode: 0 | 1 };
@@ -33,6 +35,7 @@ Usage: job-screener                 pick boards from a checklist (yours are reme
 Examples:
   job-screener
   job-screener https://weworkremotely.com/categories/remote-front-end-programming-jobs
+  job-screener --role "AI engineer"
   job-screener https://jobs.ashbyhq.com/openai --max-jobs 5
   job-screener https://himalayas.app/jobs/countries/india --pages 10
 
@@ -42,6 +45,7 @@ Options:
   --pages 5          listing pages to read at most (feeds and company job systems are free)
   --fresh            check again jobs already checked in the last 14 days
   --cache-only       replay pages saved by earlier runs: no Context.dev calls, 0 credits
+  --role "AI engineer"  look only for this role this run (repeat for more); the rest of the profile stays
   --profile FILE     who you are and what you want (default: the repo's profile.json)
   --model ID         default ${DEFAULT_MODEL}
   -h, --help         this text
@@ -80,6 +84,7 @@ export function parseOptions(argv: string[], cwd = process.cwd()): Parsed {
         ...Object.fromEntries(Object.entries(COUNTS).map(([k, d]) => [k, { type: "string" as const, default: d }])),
         model: { type: "string", default: DEFAULT_MODEL },
         profile: { type: "string" },
+        role: { type: "string", multiple: true },
         fresh: { type: "boolean", default: false },
         "cache-only": { type: "boolean", default: false },
         help: { type: "boolean", short: "h" },
@@ -118,6 +123,10 @@ export function parseOptions(argv: string[], cwd = process.cwd()): Parsed {
   } catch {
     return { ok: false, error: `the profile ${file} isn't valid JSON` };
   }
+  // --role replaces the profile's roles for this run only; levels, location and pay stay.
+  const roles = ((v.role as string[] | undefined) ?? []).map((r) => r.trim()).filter(Boolean);
+  if (v.role && !roles.length) return { ok: false, error: `--role needs a role, like --role "AI engineer"` };
+  if (roles.length) profile = { ...profile, roles };
   const bad = profileProblem(profile);
   if (bad) return { ok: false, error: `the profile ${file} needs ${bad}` };
 
@@ -135,6 +144,7 @@ export function parseOptions(argv: string[], cwd = process.cwd()): Parsed {
       profile,
       fresh: !!v.fresh,
       cacheOnly: !!v["cache-only"],
+      roles: roles.length ? roles : undefined,
     },
   };
 }

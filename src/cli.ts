@@ -83,7 +83,7 @@ else if (!process.stdin.isTTY || !process.stderr.isTTY) {
 const dir = makeRunDir();
 mkdirSync("data", { recursive: true });
 const t0 = Date.now();
-const view = new LiveView({ board: o.board ?? `${refs.length} board${refs.length === 1 ? "" : "s"}`, model: o.model, maxJobs: o.maxJobs, budget, usage, cacheOnly: o.cacheOnly });
+const view = new LiveView({ board: o.board ?? `${refs.length} board${refs.length === 1 ? "" : "s"}`, model: o.model, maxJobs: o.maxJobs, budget, usage, cacheOnly: o.cacheOnly, roles: o.roles });
 
 // One stream of events: saved to trace.jsonl and shown live.
 emit = (e) => {
