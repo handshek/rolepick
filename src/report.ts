@@ -5,83 +5,110 @@ import { join } from "node:path";
 import type { RunReport } from "./run.ts";
 import type { JobResult } from "./types.ts";
 import { createColors } from "picocolors";
-import { cut, jobName, plainQuote, shortReason, wrap } from "./format.ts";
+import { cleanTitle, cut, plainQuote, shortReason, wrap } from "./format.ts";
 import { cleanUrl } from "./verify.ts";
 import { isEmptyRemoteLabel } from "./verdict.ts";
 
 const CHECK_LABEL: Record<string, string> = { remote_abroad: "remote", live: "open" };
 
 /**
- * The end-of-run summary. It answers "what do I do now?" and nothing else:
- *   - one line saying what's ready (apply to N, ask about M), or why nothing is
- *   - the Apply and Maybe jobs, numbered, each with one line of why and its link
- *   - one line each for what was skipped, boards that had trouble, earlier runs, and the report
- * Every quote, Skip reason and board detail is in report.md. Colors switch off when not a terminal.
+ * The end-of-run summary: one table, one row per checked job, then the links by number.
+ *
+ *    #  Result  Company   Role                         Pay          Next step
+ *    1  APPLY   Adfolks   Azure AI Engineer            $90-155/h    Apply
+ *    2  MAYBE   OpenAI    Applied AI Engineer, HLS     $251K-278K   Ask if they hire in India
+ *       skip    Clay      Machine Learning Engineer                 Not remote: "Hybrid"
+ *
+ * Rows to act on come first and are numbered; skips follow, dim. Every quote and reason is in
+ * report.md. Colors switch off when not a terminal.
  */
 export function terminal(r: RunReport, extra: { balance?: number; reportPath?: string; cacheOnly?: boolean } = {}): string {
   const c = createColors(!!process.stdout.isTTY && !("NO_COLOR" in process.env));
   const width = Math.max(60, (process.stdout.columns || 100) - 1);
-  const para = (text: string, indent = 1) => " ".repeat(indent) + wrap(text, width, indent);
+  const para = (text: string) => " " + wrap(text, width, 1);
   const boards = r.boards ?? [];
   const many = boards.length > 1;
   const applies = r.results.filter((x) => x.bucket === "apply");
   const maybes = r.results.filter((x) => x.bucket === "maybe");
-  const skips = r.results.filter((x) => x.bucket === "skip");
+  // A board can list one opening twice; it shows once.
+  const shownSkip = new Set<string>();
+  const skips = r.results.filter((x) => x.bucket === "skip").filter((x) => {
+    const k = `${x.job.company}|${x.job.title}`.toLowerCase();
+    return !shownSkip.has(k) && !!shownSkip.add(k);
+  });
   const plural = (n: number, one: string, more = `${one}s`) => `${n} ${n === 1 ? one : more}`;
-  const lines: string[] = [""];
+  const lines: string[] = process.stdout.isTTY ? [] : [""]; // in a terminal the live view's header already left a blank line
 
-  // 1. What's ready.
+  // 1. One line: what's ready.
   const considered = Math.max(0, r.jobsOnBoard - r.seenBefore.length);
   const here = many ? "on these boards" : "here";
   if (r.error) lines.push(` ${c.red(`✖ ${r.error}`)}`);
   else if (r.stopped) lines.push(` ${c.yellow(`Stopped with Ctrl+C. Kept the ${plural(r.results.length, "job")} that finished.`)}`);
-  if (applies.length || maybes.length) {
-    const what = [applies.length && c.bold(c.green(`${plural(applies.length, "job")} to apply to`)), maybes.length && c.bold(c.yellow(`${plural(maybes.length, "job")} to ask about first`))].filter(Boolean);
-    lines.push(` ${what.join(c.dim("  ·  "))}`);
+  if (r.results.length) {
+    lines.push(` ${[c.bold(c.green(`${applies.length} to apply to`)), c.bold(c.yellow(`${maybes.length} to ask about`)), c.dim(`${skips.length} skipped`)].join(c.dim("  ·  "))}`);
   } else if (!r.error && !r.stopped) {
     if (r.jobsOnBoard === 0 && !many) lines.push(para("No jobs were found on this page. It may need a sign-in, build its list in the browser, or not be a job list. Paste a page that lists jobs, like a category or a search."));
     else if (!considered && r.seenBefore.length) lines.push(para(`Nothing new: all ${r.jobsOnBoard} jobs ${here} were checked in an earlier run. Add --fresh to check them again.`));
-    else if (!r.results.length) lines.push(para(`Nothing to apply to. None of the ${considered} new jobs fit your roles. ${firstSentence(r.skippedNote)}`.trimEnd()));
-    else lines.push(` ${c.bold("Nothing to apply to this time.")}`);
+    else lines.push(para(`Nothing to apply to. None of the ${considered} new jobs fit your roles. ${firstSentence(r.skippedNote)}`.trimEnd()));
   }
   if (r.movedTo) lines.push("", para(`${c.yellow("!")} Your link opened ${r.movedTo} instead (it may have moved, or be dead). The jobs below are from there.`));
 
-  // 2. The jobs to act on: numbered, one line of why, the link.
-  let i = 0;
-  const item = (x: JobResult) => {
-    i++;
-    const tag = x.bucket === "apply" ? c.bold(c.green("APPLY")) : c.bold(c.yellow("MAYBE"));
-    const sub = [many && x.job.boards?.join(", "), x.job.pay].filter(Boolean).join(" · ");
-    lines.push("", ` ${tag}  ${c.bold(`${i}. ${jobName(x.job)}`)}`);
-    const pad = "        ";
-    if (x.bucket === "apply") {
-      // The one quote that makes it an Apply: where you can work from.
-      // (A cut-off label like "Hires remotely in" proved nothing and isn't shown.)
-      const said = x.claims.filter((cl) => cl.check === "remote_abroad" && cl.status === "meets" && cl.quote && !isEmptyRemoteLabel(cl));
-      const proof = said.find((cl) => cl.kind !== "tag") ?? said[0];
-      if (proof) lines.push(`${pad}${c.green("✓")} ${cut(`"${plainQuote(proof.quote!)}"`, width - pad.length - 2)}`);
-    } else {
-      // A replay only has the pages earlier runs saved; a posting it never saw isn't a broken link.
-      const unsaved = extra.cacheOnly && x.toCheck?.startsWith("The posting couldn't be opened");
-      const ask = unsaved ? "No earlier run saved this posting, so the replay couldn't read it. Run without --cache-only to check it." : (x.toCheck ?? shortReason(x.reasons[0] ?? ""));
-      lines.push(`${pad}${wrap(ask, width, pad.length)}`);
+  // 2. The table.
+  const rows = [...applies, ...maybes, ...skips];
+  if (rows.length) {
+    const company = (x: JobResult) => x.job.company.replace(/\s*\(YC [A-Z]\d+\)/i, "") || "?";
+    const role = (x: JobResult) => (x.job.company ? cleanTitle(x.job.title, x.job.company) : x.job.title);
+    const pay = (x: JobResult) => (x.job.pay ?? "").replace(/\s*[-–]\s*/g, "–").replace(/ per year| a year|\/year/i, "").replace(/\s*•.*$/, "");
+    const step = (x: JobResult) => nextStep(x, !!extra.cacheOnly);
+    // Column widths: fixed ones first, the role takes what's left (and Pay goes on a narrow screen).
+    const W = { n: 2, result: 6, company: Math.min(16, Math.max(7, ...rows.map((x) => Bun.stringWidth(company(x))))), pay: Math.min(13, Math.max(3, ...rows.map((x) => Bun.stringWidth(pay(x))))), step: Math.min(30, Math.max(9, ...rows.map((x) => Bun.stringWidth(step(x))))) };
+    const gaps = 2 * 5 + 1;
+    let roleW = width - gaps - W.n - W.result - W.company - W.pay - W.step;
+    const showPay = roleW >= 24;
+    if (!showPay) roleW += W.pay + 2;
+    roleW = Math.max(12, Math.min(48, roleW));
+    const cell = (s: string, w: number) => {
+      const t = Bun.stringWidth(s) > w ? cut(s, w) : s;
+      return t + " ".repeat(Math.max(0, w - Bun.stringWidth(t)));
+    };
+    // The last column isn't padded: trailing spaces would only wrap a narrow terminal.
+    const row = (cells: [string, number, (s: string) => string][]) => " " + cells.map(([s, w, color], i) => color(i === cells.length - 1 ? cut(s, w) : cell(s, w))).join("  ");
+    const id = (s: string) => s;
+    const head = (s: string) => c.dim(s);
+    const cols = (n: string, result: string, comp: string, rl: string, p: string, st: string): [string, number, (s: string) => string][] => {
+      const all: [string, number, (s: string) => string][] = [[n, W.n, id], [result, W.result, id], [comp, W.company, id], [rl, roleW, id]];
+      if (showPay) all.push([p, W.pay, id]);
+      all.push([st, W.step, id]);
+      return all;
+    };
+    lines.push("", row(cols("#", "Result", "Company", "Role", "Pay", "Next step").map(([s, w]) => [s, w, head] as [string, number, (s: string) => string])));
+    lines.push(c.dim(row(cols("─".repeat(W.n), "─".repeat(W.result), "─".repeat(W.company), "─".repeat(roleW), "─".repeat(W.pay), "─".repeat(W.step)))));
+    let k = 0;
+    for (const x of rows) {
+      const act = x.bucket !== "skip";
+      const n = act ? String(++k) : "";
+      const tag = x.bucket === "apply" ? "APPLY" : x.bucket === "maybe" ? "MAYBE" : "skip";
+      const color = x.bucket === "apply" ? (s: string) => c.bold(c.green(s)) : x.bucket === "maybe" ? (s: string) => c.bold(c.yellow(s)) : c.dim;
+      const text = act ? id : c.dim;
+      const cells = cols(n, tag, company(x), role(x), pay(x), step(x)).map(([s, w], i) => [s, w, i === 1 ? color : i === 0 || i === 2 || i === 3 || (showPay && i === 4) ? text : act ? c.cyan : c.dim] as [string, number, (s: string) => string]);
+      lines.push(row(cells));
     }
-    if (sub) lines.push(`${pad}${c.dim(cut(sub, width - pad.length))}`);
-    lines.push(`${pad}${c.cyan(cleanUrl(x.job.url))}`);
-  };
-  applies.forEach(item);
-  maybes.forEach(item);
 
-  // 3. The rest, one line each.
-  const notes: string[] = [];
-  if (skips.length) {
-    const why = new Map<string, number>();
-    for (const x of skips) {
-      const k = /^not remote/.test(x.reasons[0] ?? "") ? "not remote from India" : /^closed/.test(x.reasons[0] ?? "") ? "closed" : "other reasons";
-      why.set(k, (why.get(k) ?? 0) + 1);
+    // 3. Links for the numbered rows (a link would break the table's columns).
+    const acted = [...applies, ...maybes];
+    if (acted.length) {
+      lines.push("");
+      const boardW = Math.max(0, ...acted.map((x) => Bun.stringWidth((x.job.boards ?? [])[0] ?? "")));
+      acted.forEach((x, i) => {
+        const b = (x.job.boards ?? [])[0] ?? "";
+        const where = many ? c.dim(b + " ".repeat(boardW - Bun.stringWidth(b) + 2)) : "";
+        lines.push(` ${c.dim(String(i + 1).padStart(W.n))}  ${where}${cleanUrl(x.job.url)}`);
+      });
     }
-    notes.push(`Skipped ${skips.length}: ${[...why].map(([k, n]) => `${n} ${k}`).join(", ")}.`);
   }
+
+  // 4. The rest, one dim line each.
+  const notes: string[] = [];
   const trouble = boards.filter((b) => b.error || b.movedTo || (!b.jobs && many));
   if (many && trouble.length) notes.push(`${plural(trouble.length, "board")} had trouble: ${trouble.map((b) => `${b.name} (${b.error ? "couldn't read it" : b.movedTo ? "its link moved" : "no jobs found"})`).join(", ")}.`);
   const partial = many ? boards.filter((b) => b.shortfall).map((b) => b.name) : r.shortfall ? ["the board"] : [];
@@ -95,14 +122,35 @@ export function terminal(r: RunReport, extra: { balance?: number; reportPath?: s
   if (r.violations.length) notes.push(c.red(`Rule checks failed: ${r.violations.join("; ")}`));
   if (notes.length) lines.push("", ...notes.map((n) => c.dim(para(n))));
 
-  // 4. The report and the cost.
+  // 5. The report and the cost.
   const cost = r.usage.dollars !== undefined ? `$${r.usage.dollars.toFixed(2)}` : "?";
   const balance = extra.balance !== undefined ? ` (${extra.balance.toLocaleString()} left)` : "";
   const spend = extra.cacheOnly ? "cache only, 0 credits" : `${r.creditsSpent}/${r.creditCap} credits${balance}`;
   lines.push("");
-  if (extra.reportPath) lines.push(` ${c.dim("Every quote and reason:")} ${extra.reportPath}`);
-  lines.push(c.dim(` ${r.jobsOnBoard} jobs${many ? ` on ${boards.length} boards` : ""} · ${r.results.length} checked · ${spend} · ${cost} · ${clock(r.ms)}`));
+  if (extra.reportPath) lines.push(` ${c.dim("Quotes and reasons:")} ${extra.reportPath}`);
+  lines.push(c.dim(para(`${r.jobsOnBoard} jobs${many ? ` on ${boards.length} boards` : ""} · ${r.results.length} checked · ${spend} · ${cost} · ${clock(r.ms)}`)));
   return lines.join("\n") + "\n";
+}
+
+/** What to do about a job, in a few words: the table's last column. */
+export function nextStep(x: Pick<JobResult, "bucket" | "toCheck" | "reasons">, cacheOnly = false): string {
+  if (x.bucket === "apply") return "Apply";
+  if (x.bucket === "skip") {
+    // The quote behind it is in report.md; cut to fit here it read as noise.
+    const r = x.reasons[0] ?? "";
+    if (/^not remote/.test(r)) return "Not remote from India";
+    if (/^closed/.test(r)) return "Closed";
+    return shortReason(r).replace(/ · ".*$/, "");
+  }
+  const t = `${x.toCheck ?? ""} ${x.reasons.join(" ")}`.toLowerCase();
+  if (/couldn't be opened/.test(t)) return cacheOnly ? "Not in cache; run live" : "Open the link, check it";
+  if (/doesn't clearly rule you out/.test(t)) return "Read its location, decide";
+  const ask = /hire in india|work from india|where you can work|location tag|board's tag|another site/.test(t);
+  const open = /still open|sources disagree on open/.test(t);
+  if (ask && open) return "Ask about India + if open";
+  if (ask) return "Ask if they hire in India";
+  if (open) return "Check it's still open";
+  return "Read the posting";
 }
 
 const firstSentence = (s: string) => s.match(/^.*?[.!?](\s|$)/)?.[0]?.trim() ?? s;
