@@ -260,10 +260,10 @@ describe("the results: what to do, first (live: 'an extremely overwhelming amoun
     expect(out).toMatch(cellsRe("#", "Result", "Company", "Role", "Board", "Pay", "Link"));
     expect(out).toMatch(/╞═+╪/);
     // The link to the posting sits in the row; Maybe or Apply, you click it to apply.
-    expect(out).toMatch(cellsRe("1", "APPLY", "Acme", "FE", "Board A, Board", "$100K", "Apply ↗"));
-    expect(out).toMatch(cellsRe("2", "MAYBE", "Acme", "PE", "Board A, Board", "$100K", "Apply ↗"));
-    expect(out).toMatch(cellsRe("", "skip", "Acme", "BE", "Board A, Board", "$100K", "Not remote from India"));
-    expect(out).toMatch(cellsRe("", "skip", "Acme", "QA", "Board A, Board", "$100K", "Closed"));
+    expect(out).toMatch(cellsRe("1", "APPLY", "Acme", "FE", "Board A, Board B", "$100K", "Apply ↗"));
+    expect(out).toMatch(cellsRe("2", "MAYBE", "Acme", "PE", "Board A, Board B", "$100K", "Apply ↗"));
+    expect(out).toMatch(cellsRe("", "skip", "Acme", "BE", "Board A, Board B", "$100K", "Not remote from India"));
+    expect(out).toMatch(cellsRe("", "skip", "Acme", "QA", "Board A, Board B", "$100K", "Closed"));
     expect(out.match(/│ BE /g)).toHaveLength(1);
     expect(out).toMatch(/├─+┼/); // a line between rows
     expect(out).toMatch(/└─+┴/);
