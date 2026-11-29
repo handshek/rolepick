@@ -37,6 +37,8 @@ export class LiveView {
     checks: { label: "Checks", status: "pending", detail: "" },
   };
   private jobs = new Map<string, JobView>();
+  /** One line per board, when the run has more than one. */
+  private boards = new Map<string, { status: Status; detail: string }>();
   private misses = 0;
 
   constructor(private o: { board: string; model: string; maxJobs: number; budget: Budget; usage: Usage; cacheOnly?: boolean; out?: Out }) {
@@ -76,13 +78,21 @@ export class LiveView {
 
     switch (e.kind) {
       case "stage":
-        if (e.stage === "board") Object.assign(b, { status: "running", t0: now, detail: "reading" });
+        if (e.stage === "board") {
+          Object.assign(b, { status: "running", t0: now, detail: "reading" });
+          const names = (e.boards as string[] | undefined) ?? [];
+          if (names.length > 1) {
+            b.label = "Boards";
+            b.detail = `0 of ${names.length}`;
+            for (const n of names) this.boards.set(n, { status: "pending", detail: "" });
+          }
+        }
         if (e.stage === "filter")
           Object.assign(this.stages.filter, { status: "running", t0: now, detail: `reading ${e.considered} titles`, seen: Number(e.seen) });
         break;
 
       case "web_start":
-        if (b.status === "running") b.detail = e.call === "map" ? "listing job pages from the sitemap" : `reading ${host(String(e.key))}`;
+        if (b.status === "running" && !this.boards.size) b.detail = e.call === "map" ? "listing job pages from the sitemap" : `reading ${host(String(e.key))}`;
         this.plain(`${e.call} ${short(String(e.key), 90)}`);
         break;
       case "web":
@@ -96,9 +106,36 @@ export class LiveView {
         else this.plain(`  ${e.cached ? "cached, 0 credits" : `${e.credits} credit${e.credits === 1 ? "" : "s"}, ${e.ms}ms`}`);
         break;
       case "extract_start":
-        if (b.status === "running") b.detail = "finding the jobs on the page";
+        if (b.status === "running" && !this.boards.size) b.detail = "finding the jobs on the page";
+        break;
+      case "board_start": {
+        const row = this.boards.get(String(e.board));
+        if (row) Object.assign(row, { status: "running", detail: "reading" });
+        break;
+      }
+      case "board_error": {
+        const row = this.boards.get(String(e.board));
+        if (row) Object.assign(row, { status: "failed", detail: "couldn't read it" });
+        this.updateBoards();
+        this.warn(`${e.board}: couldn't read it (${firstLine(e.error)}). The other boards carry on.`);
+        this.plain(`board ${e.board}: failed`);
+        break;
+      }
+      case "boards":
+        if (this.boards.size) {
+          const failed = Number(e.failed) || 0;
+          Object.assign(b, { status: failed === this.boards.size ? "failed" : "done", t1: now, detail: `${e.jobs} jobs from ${this.boards.size - failed} of ${this.boards.size} boards` });
+        }
         break;
       case "board": {
+        const row = e.board !== undefined ? this.boards.get(String(e.board)) : undefined;
+        if (row) {
+          Object.assign(row, { status: "done", detail: `${e.jobs} jobs` });
+          if (!e.jobs) this.warn(`${e.board}: no job listings found`);
+          this.updateBoards();
+          this.plain(`board ${e.board}: ${((e.strategy as string[]) ?? []).join(" → ")}`);
+          break;
+        }
         const strat = (e.strategy as string[]) ?? [];
         const viaMap = strat.some((s) => s.startsWith("mapped the site"));
         const of = typeof e.statedTotal === "number" && e.statedTotal > Number(e.jobs) ? ` of the ${e.statedTotal} it lists` : "";
@@ -175,6 +212,12 @@ export class LiveView {
     }
   }
 
+  private updateBoards() {
+    const all = [...this.boards.values()];
+    const jobs = all.reduce((n, r) => n + (Number(r.detail.match(/^(\d+) jobs/)?.[1]) || 0), 0);
+    this.stages.board.detail = `${all.filter((r) => r.status === "done" || r.status === "failed").length} of ${all.length} · ${jobs} jobs`;
+  }
+
   private updateChecks(now: number) {
     const all = [...this.jobs.values()];
     const done = all.filter((j) => j.status === "done" || j.status === "failed").length;
@@ -224,11 +267,15 @@ export class LiveView {
     for (const [key, s] of Object.entries(this.stages)) {
       const time = s.t0 && s.status !== "running" ? c.dim(`  ${secs((s.t1 ?? now) - s.t0)}`) : "";
       out.push(` ${icon(s.status)} ${pad(s.status === "pending" ? c.dim(s.label) : s.label, 10)} ${s.status === "pending" ? "" : c.dim(s.detail)}${time}`);
+      if (key === "board" && this.boards.size) {
+        const w = Math.min(36, Math.max(...[...this.boards.keys()].map((n) => Bun.stringWidth(n))));
+        for (const [n, r] of this.boards) out.push(`     ${icon(r.status)} ${pad(cut(n, w), w)}  ${r.status === "failed" ? c.red(r.detail) : c.dim(r.detail)}`);
+      }
       if (key !== "checks") continue;
 
       const jobs = [...this.jobs.values()];
       // The whole block must fit on screen to be redrawn in place: 3 stages, the jobs, "+N more", a blank and the footer.
-      const room = Math.max(1, (this.out.rows || 40) - 7);
+      const room = Math.max(1, (this.out.rows || 40) - 7 - this.boards.size);
       let shown = jobs;
       if (jobs.length > room) {
         const rank = (j: JobView) => (j.status === "running" ? 0 : j.status === "waiting" ? 2 : 1);

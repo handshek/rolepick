@@ -21,6 +21,8 @@ export type Job = {
   listingUrl?: string;
   /** page: read off the board page; feed: the board's RSS/Atom feed; api: the company's job system (Greenhouse, Lever…); map: a sitemap link (title only). */
   from: "page" | "map" | "feed" | "api";
+  /** The boards (by name) that listed this job, in a run of several boards. */
+  boards?: string[];
 };
 
 export type Candidate = { job: Job; fit: "strong" | "ok"; why: string };

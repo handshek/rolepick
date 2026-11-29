@@ -44,7 +44,7 @@ describe("command-line options", () => {
   test("a flag with a missing or unwanted value, or an extra word, is named (interrogate review)", () => {
     expect(parseOptions([BOARD, "--profile", good, "--max-jobs"])).toEqual({ ok: false, error: "--max-jobs needs a value" });
     expect(parseOptions([BOARD, "--profile", good, "--fresh=1"])).toEqual({ ok: false, error: "--fresh doesn't take a value" });
-    expect(parseOptions([BOARD, "5", "--profile", good])).toEqual({ ok: false, error: "one board link at a time, got 2 (\"5\")" });
+    expect(parseOptions([BOARD, "5", "--profile", good])).toEqual({ ok: false, error: "one board link at a time, got 2 (\"5\"). To screen several, run job-screener with no link and tick them" });
   });
 
   test("the board must be a web link", () => {
@@ -63,8 +63,8 @@ describe("command-line options", () => {
     expect(parseOptions([BOARD, "--profile", partial])).toEqual({ ok: false, error: `the profile ${partial} needs "levels": a list of text` });
   });
 
-  test("no board, or --help, shows the usage", () => {
-    expect(parseOptions([])).toMatchObject({ ok: false, usage: true, exitCode: 1 });
+  test("no board opens the checklist (the CLI decides); --help shows the usage", () => {
+    expect(parseOptions([])).toMatchObject({ ok: true, opts: { board: undefined, maxJobs: 10 } });
     expect(parseOptions(["--help"])).toMatchObject({ ok: false, usage: true, exitCode: 0 });
   });
 });

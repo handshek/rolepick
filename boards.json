@@ -1,0 +1,13 @@
+[
+  { "name": "We Work Remotely · Front-end", "url": "https://weworkremotely.com/categories/remote-front-end-programming-jobs", "note": "remote, worldwide" },
+  { "name": "We Work Remotely · Full-stack", "url": "https://weworkremotely.com/categories/remote-full-stack-programming-jobs", "note": "remote, worldwide" },
+  { "name": "Himalayas · Open to India", "url": "https://himalayas.app/jobs/countries/india", "note": "remote jobs open to India" },
+  { "name": "Himalayas · Frontend", "url": "https://himalayas.app/jobs/frontend-developer", "note": "remote, many countries" },
+  { "name": "Wellfound · Frontend", "url": "https://wellfound.com/role/r/frontend-engineer", "note": "startups" },
+  { "name": "RemoteOK · Frontend", "url": "https://remoteok.com/remote-frontend-jobs", "note": "remote, worldwide" },
+  { "name": "Working Nomads · Development", "url": "https://www.workingnomads.com/jobs?category=development", "note": "remote, worldwide" },
+  { "name": "moaijobs · Remote AI", "url": "https://www.moaijobs.com/remote-ai-jobs", "note": "AI companies" },
+  { "name": "Cutshort · Frontend", "url": "https://cutshort.io/jobs/frontend-developer-jobs", "note": "India" },
+  { "name": "YC startups · Remote software", "url": "https://www.ycombinator.com/jobs/role/software-engineer/remote", "note": "YC companies" },
+  { "name": "Hacker News · Jobs", "url": "https://news.ycombinator.com/jobs", "note": "YC companies, often on-site" }
+]
