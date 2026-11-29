@@ -23,6 +23,8 @@ export type Job = {
   from: "page" | "map" | "feed" | "api";
   /** The boards (by name) that listed this job, in a run of several boards. */
   boards?: string[];
+  /** Where you apply, when the posting links to the company's own application page (Ashby, Greenhouse…). */
+  applyUrl?: string;
 };
 
 export type Candidate = { job: Job; fit: "strong" | "ok"; why: string };

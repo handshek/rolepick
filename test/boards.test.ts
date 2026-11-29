@@ -257,10 +257,11 @@ describe("the results: what to do, first (live: 'an extremely overwhelming amoun
     const lines = out.split("\n").filter(Boolean);
     expect(lines[0]).toMatch(/1 to apply to\s+·\s+1 to ask about\s+·\s+2 skipped/); // the BE listed twice counts once
     expect(lines[1]).toMatch(/^ ┌─+┬/);
-    expect(out).toMatch(cellsRe("#", "Result", "Company", "Role", "Board", "Pay", "Next step"));
+    expect(out).toMatch(cellsRe("#", "Result", "Company", "Role", "Board", "Pay", "Link"));
     expect(out).toMatch(/╞═+╪/);
-    expect(out).toMatch(cellsRe("1", "APPLY", "Acme", "FE", "Board A, Board", "$100K", "Apply"));
-    expect(out).toMatch(cellsRe("2", "MAYBE", "Acme", "PE", "Board A, Board", "$100K", "Ask if they hire in India"));
+    // The link to the posting sits in the row; Maybe or Apply, you click it to apply.
+    expect(out).toMatch(cellsRe("1", "APPLY", "Acme", "FE", "Board A, Board", "$100K", "Apply ↗"));
+    expect(out).toMatch(cellsRe("2", "MAYBE", "Acme", "PE", "Board A, Board", "$100K", "Apply ↗"));
     expect(out).toMatch(cellsRe("", "skip", "Acme", "BE", "Board A, Board", "$100K", "Not remote from India"));
     expect(out).toMatch(cellsRe("", "skip", "Acme", "QA", "Board A, Board", "$100K", "Closed"));
     expect(out.match(/│ BE /g)).toHaveLength(1);
@@ -269,6 +270,13 @@ describe("the results: what to do, first (live: 'an extremely overwhelming amoun
     expect(out).toMatch(/ 1 {2}https:\/\/a\.example\.com\/FE/);
     expect(out).not.toContain("Open to candidates"); // quotes are in report.md
     expect(out).toContain("40 jobs on 2 boards · 5 checked · 12/50 credits");
+  });
+
+  test("what went wrong is a list of points, not a paragraph", () => {
+    const out = terminal({ ...base, boards: [{ ...base.boards![0]!, shortfall: "x" }, { ...base.boards![1]!, error: "404" }], seenBefore: [{ at: "2026-11-27T10:00:00Z", bucket: "maybe", title: "T", company: "C", url: "https://c.example.com/", reasons: [] }], jobsOnBoard: 40, results: [result("skip", "BE")] });
+    expect(out).toMatch(/^ • 1 board had trouble: Board B \(couldn't read it\)\.$/m);
+    expect(out).toMatch(/^ • Not every job was read on Board A/m);
+    expect(out).toMatch(/^ • From earlier runs: 1 to ask about \(Nov 27\)/m);
   });
 
   test("next steps are a few words", () => {
@@ -315,4 +323,43 @@ describe("the results: what to do, first (live: 'an extremely overwhelming amoun
 test("a company name loses its YC batch on screen", () => {
   const { jobName } = require("../src/format.ts") as typeof import("../src/format.ts");
   expect(jobName({ title: "Mbodi AI (YC P25) Is Hiring Founding ML Engineer", company: "Mbodi AI (YC P25)" })).toBe("Mbodi AI · Founding ML Engineer");
+});
+
+test("a posting whose link is dead (404) is a Skip, never an Apply or Maybe (live: a YC posting 404'd and came back Maybe)", async () => {
+  const { FakeWeb, json, scriptedModel } = await import("./fakes.ts");
+  const P = "https://h.example.com/jobs";
+  const J = "https://h.example.com/job/gone";
+  const web = new FakeWeb({ [P]: `# Jobs\n- [AI Engineer](${J})`, [J]: "Remote, anywhere in the world. Apply now." }, {}, new Budget(20));
+  web.dead[J] = 404;
+  const { model } = scriptedModel((system) => {
+    if (system.includes("You read job-board pages")) return [json({ jobs: [{ title: "AI Engineer", company: "Acme", location: "Remote", pay: null, posted: null, url: J }], filterUrl: null, nextPages: [], lastPage: null, statedTotal: null })];
+    if (system.includes("You shortlist jobs")) return [json({ picks: [{ i: 0, fit: "strong", why: "fits" }], skipped: "" })];
+    return [json({ claims: [], summary: "s", done: true })];
+  });
+  const seen = new Seen(join(mkdtempSync(join(tmpdir(), "js-dead-")), "seen.json"));
+  const events: any[] = [];
+  const r = await screenBoards([{ name: P, url: P }], { web, model, modelId: "x", profile: { about: "", roles: ["ai engineer"], levels: [], notLevels: [], location: "x", pay: "x" }, seen, trace: (e) => events.push(e) }, { maxJobs: 1, maxPages: 1, maxToolsPerJob: 1, maxStepsPerJob: 2, concurrency: 1 });
+  expect(r.results).toHaveLength(1);
+  expect(r.results[0]!.bucket).toBe("skip");
+  expect(r.results[0]!.reasons[0]).toBe("closed: the posting's link is dead (HTTP 404)");
+  expect(events.some((e) => e.kind === "dead_link")).toBe(true);
+  expect(terminal(r)).toMatch(/skip\s*│.*│\s*Dead link\s*│/);
+});
+
+describe("the link you click goes where you apply", () => {
+  const { applyLink } = require("../src/run.ts") as typeof import("../src/run.ts");
+  const page = (url: string, markdown: string) => [{ url, title: "", markdown }];
+  test("a board posting that links to the company's job system: that link (live: moaijobs → jobs.ashbyhq.com/openai/…)", () => {
+    const u = "https://www.moaijobs.com/job/applied-ai-engineer-openai-4552";
+    expect(applyLink(u, page(u, "[Apply for this position](https://jobs.ashbyhq.com/openai/6fc25168-bc4c)\n[OpenAI jobs](https://jobs.ashbyhq.com/openai)"))).toBe("https://jobs.ashbyhq.com/openai/6fc25168-bc4c");
+  });
+  test("an 'Apply' link that leaves the board counts; one to the board's own sign-up or its AI tool doesn't (live: Himalayas, We Work Remotely)", () => {
+    const h = "https://himalayas.app/companies/adfolks/jobs/azure-ai-engineer";
+    expect(applyLink(h, page(h, "[Apply now](https://himalayas.app/signup/talent?redirect=x)"))).toBeUndefined();
+    const w = "https://weworkremotely.com/remote-jobs/dropbox-fe";
+    expect(applyLink(w, page(w, "[Auto-Apply with AI](https://weworkremotely.com/career-services/job-copilot)\n[Apply for this position](https://jobs.dropbox.com/listing/123)"))).toBe("https://jobs.dropbox.com/listing/123");
+  });
+  test("nothing read, nothing guessed", () => {
+    expect(applyLink("https://x.example.com/job/1", [])).toBeUndefined();
+  });
 });

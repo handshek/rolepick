@@ -67,13 +67,6 @@ test("--help names the real command, gives examples, and says where results and 
   expect(USAGE).toContain("ANTHROPIC_API_KEY");
 });
 
-test("a replay doesn't call a posting it never saved 'couldn't be opened'", () => {
-  const r = { job: { title: "FE", company: "C", url: "https://c.example.com/1", from: "page" as const }, fit: "strong" as const, bucket: "maybe" as const, reasons: ["remote-from-India not confirmed"], toCheck: "The posting couldn't be opened, so only the board's listing was seen. Open the link and check where they hire and that it's still open.", claims: [], summary: "", pages: [], stats: { toolCalls: 0, modelCalls: 0, credits: 0, ms: 0, finished: true, challenged: false } };
-  const replay = terminal({ ...base, jobsOnBoard: 1, results: [r] }, { cacheOnly: true }).replace(/\s+/g, " ");
-  expect(replay).toContain("Not in cache; run live");
-  expect(terminal({ ...base, jobsOnBoard: 1, results: [r] }).replace(/\s+/g, " ")).toContain("Open the link, check it");
-});
-
 describe("reading a big page in pieces (live: a 218-job page took 89s as two pieces)", () => {
   const { extract } = require("../src/board.ts") as typeof import("../src/board.ts");
   const { json, scriptedModel } = require("./fakes.ts") as typeof import("./fakes.ts");

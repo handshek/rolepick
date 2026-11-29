@@ -159,6 +159,21 @@ export async function screenBoards(refs: BoardRef[], deps: Deps, o: RunOptions):
     const w = work();
     w.catch(() => {}); // after a stop, a late failure in an unfinished job has nowhere to go
     if ((await Promise.race([w, stopped])) === "stopped") report.stopped = true;
+    // 5. A link you're told to apply to must open. A posting gone 404 is closed, whatever the
+    // check concluded from other pages (live: a YC posting 404'd and still came back Maybe).
+    if (!report.stopped) {
+      await Promise.all(
+        finished.filter((r) => r.bucket !== "skip").map(async (r) => {
+          r.job.applyUrl = applyLink(r.job.url, r.pages);
+          const s = await web.linkStatus?.(r.job.applyUrl ?? r.job.url);
+          if (s?.state !== "dead") return;
+          r.reasons = [`closed: the posting's link is dead (HTTP ${s.status})`, ...r.reasons];
+          r.bucket = "skip";
+          r.toCheck = undefined;
+          trace({ job: r.job.url, kind: "dead_link", status: s.status });
+        }),
+      );
+    }
     report.results = rank(finished) as RunReport["results"];
     for (const r of report.results) if (r.stats.finished) deps.seen.add(r);
     for (const b of report.boards ?? []) {
@@ -177,6 +192,38 @@ export async function screenBoards(refs: BoardRef[], deps: Deps, o: RunOptions):
   report.ms = Date.now() - t0;
   report.violations = checkRun({ results: report.results, creditsSpent: report.creditsSpent, creditCap: report.creditCap, boardUrls });
   return report;
+}
+
+/** Company job systems: a link to one of these from a posting is where you apply. */
+const ATS = /(^|\.)(ashbyhq\.com|greenhouse\.io|lever\.co|myworkdayjobs\.com|workable\.com|smartrecruiters\.com|recruitee\.com|teamtailor\.com|bamboohr\.com|personio\.(de|com)|breezy\.hr|jobvite\.com|icims\.com|rippling-ats\.com|ats\.rippling\.com)$/i;
+
+/**
+ * The company's own application page, when the posting we read links to it: a link to a job
+ * system (moaijobs → jobs.ashbyhq.com/openai/…), or one labelled "Apply" that leaves the board's
+ * site (not a sign-up). Board pages that only lead to their own sign-up give nothing.
+ */
+export function applyLink(postingUrl: string, pages: Page[]): string | undefined {
+  const page = pages.find((p) => urlKey(p.url) === urlKey(postingUrl));
+  if (!page) return undefined;
+  let home: string;
+  try {
+    home = new URL(postingUrl).hostname.replace(/^www\./, "");
+  } catch {
+    return undefined;
+  }
+  const links = [...page.markdown.matchAll(/\[([^\]]{0,80})\]\((https?:\/\/[^)\s]+)\)/g)].flatMap((m) => {
+    try {
+      const u = new URL(m[2]!);
+      return [{ text: m[1]!, url: u, host: u.hostname.replace(/^www\./, "") }];
+    } catch {
+      return [];
+    }
+  });
+  const away = (l: (typeof links)[number]) => l.host !== home && !/sign-?up|log-?in|register|career-services/i.test(l.url.pathname + l.url.search);
+  // A job system link deeper than its board root (a posting, not the company's whole list).
+  const ats = links.find((l) => ATS.test(l.host) && l.host !== home && l.url.pathname.split("/").filter(Boolean).length >= 2);
+  const labelled = links.find((l) => /\bapply\b/i.test(l.text) && away(l));
+  return (ats ?? labelled)?.url.toString();
 }
 
 /**
