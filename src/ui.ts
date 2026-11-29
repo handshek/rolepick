@@ -65,8 +65,10 @@ export class LiveView {
     if (this.timer) clearInterval(this.timer);
     this.timer = undefined;
     if (this.tty) {
+      // The progress block goes away: the summary below says what came of it, once.
       this.draw(true);
-      this.out.write("\x1b[?25h");
+      this.out.write(`${this.drawn ? `\x1b[${this.drawn}A\r` : ""}\x1b[J\x1b[?25h`);
+      this.drawn = 0;
     }
   }
 
@@ -102,7 +104,7 @@ export class LiveView {
         } else if (e.ok === false && this.o.cacheOnly) {
           this.misses++; // expected in a replay: counted in the bottom line, not one warning each
           this.plain(`  not cached: ${short(String(e.key), 80)}`);
-        } else if (e.ok === false) this.warn(`couldn't ${e.call === "search" ? "search" : "read"} ${short(String(e.key), 60)}: ${firstLine(e.error)}`);
+        } else if (e.ok === false) this.plain(`  couldn't ${e.call === "search" ? "search" : "read"} ${short(String(e.key), 60)}: ${firstLine(e.error)}`); // the job's result says what it couldn't confirm
         else this.plain(`  ${e.cached ? "cached, 0 credits" : `${e.credits} credit${e.credits === 1 ? "" : "s"}, ${e.ms}ms`}`);
         break;
       case "extract_start":
@@ -187,12 +189,12 @@ export class LiveView {
         if (job) job.activity = "double-checking quotes";
         break;
       case "quote_check":
-        if (job && !e.ok) this.warn(`${name(job)}: its quotes didn't hold up on a second look, so ${e.side === "conflicts" ? "Skip" : "Apply"} became Maybe`);
+        if (job && !e.ok) this.plain(`${name(job)}: its quotes didn't hold up on a second look, so ${e.side === "conflicts" ? "Skip" : "Apply"} became Maybe`);
         break;
       case "job_done":
         if (job) {
           Object.assign(job, { status: "done", bucket: e.bucket, reason: shortReason(((e.reasons as string[]) ?? [])[0] ?? "") });
-          if (!(e.stats as { finished?: boolean })?.finished) this.warn(`${name(job)}: ran out of turns before finishing`);
+          if (!(e.stats as { finished?: boolean })?.finished) this.plain(`${name(job)}: ran out of turns before finishing`);
           this.plain(`${String(e.bucket).toUpperCase()} ${name(job)}: ${((e.reasons as string[]) ?? []).join("; ")}`);
         }
         this.updateChecks(now);

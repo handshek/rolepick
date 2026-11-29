@@ -219,7 +219,7 @@ describe("several boards in one run", () => {
     expect(r.boards![1]!.error).toBeTruthy();
     expect(r.jobsOnBoard).toBe(2);
     expect(events.some((e) => e.kind === "board_error" && e.board === "Board B")).toBe(true);
-    expect(terminal(r).replace(/\s+/g, " ")).toContain("✖ Board B: couldn't read it");
+    expect(terminal(r).replace(/\s+/g, " ")).toContain("1 board had trouble: Board B (couldn't read it).");
   });
 
   test("every board failing is the run failing", async () => {
@@ -233,7 +233,7 @@ describe("several boards in one run", () => {
   });
 });
 
-describe("the results as grouped cards", () => {
+describe("the results: what to do, first (live: 'an extremely overwhelming amount of text')", () => {
   const base: RunReport = {
     board: "Board A, Board B", startedAt: "", model: "m", strategy: [], jobsOnBoard: 40, seenBefore: [], skippedNote: "",
     results: [], creditsSpent: 12, creditCap: 50, usage: { calls: 0, input: 0, output: 0, dollars: 0 }, ms: 1000, violations: [],
@@ -243,28 +243,45 @@ describe("the results as grouped cards", () => {
     ],
   };
   const stats = { toolCalls: 0, modelCalls: 0, credits: 0, ms: 0, finished: true, challenged: false };
+  const claim = (quote: string) => ({ check: "remote_abroad" as const, status: "meets" as const, quote, kind: "explicit" as const, url: "u", note: "", grounding: "grounded" as const, modelStatus: "meets" as const });
   const result = (bucket: "apply" | "maybe" | "skip", title: string, extra: object = {}) => ({
     job: { title, company: "Acme", url: `https://a.example.com/${title}`, from: "page" as const, boards: ["Board A", "Board B"], pay: "$100K" },
     fit: "strong" as const, bucket, reasons: [bucket === "skip" ? 'not remote from India: "US only"' : "ok"], claims: [], summary: "", pages: [], stats, ...extra,
   });
 
-  test("APPLY, MAYBE and SKIP headings with counts; each card names its boards and pay", () => {
-    const out = terminal({ ...base, results: [result("apply", "FE"), result("maybe", "PE", { toCheck: "Ask whether they hire in India." }), result("skip", "BE")] });
-    expect(out).toContain("1 apply · 1 maybe · 1 skip");
-    expect(out).toContain("from 2 boards, 40 jobs");
-    expect(out).toMatch(/── APPLY \(1\) ─+/);
-    expect(out).toMatch(/── MAYBE \(1\) ─+/);
-    expect(out).toMatch(/── SKIP \(1\) ─+/);
-    expect(out).toContain("Board A, Board B · $100K");
-    expect(out).toContain("? Ask whether they hire in India.");
-    expect(out).toContain("→ https://a.example.com/FE");
-    expect(out).toMatch(/Acme · BE\s+not remote · "US only"/);
-    expect(out.indexOf("APPLY (1)")).toBeLessThan(out.indexOf("MAYBE (1)"));
+  test("the first line says what's ready; Apply and Maybe jobs are numbered, each with one line of why and its link", () => {
+    const out = terminal({ ...base, results: [result("apply", "FE", { claims: [claim("Open to candidates from all countries.")] }), result("maybe", "PE", { toCheck: "Ask whether they hire in India." }), result("skip", "BE"), result("skip", "QA", { reasons: ["closed: \"no longer accepting\""] })] });
+    const lines = out.split("\n").filter(Boolean);
+    expect(lines[0]).toContain("1 job to apply to");
+    expect(lines[0]).toContain("1 job to ask about first");
+    expect(out).toMatch(/APPLY {2}1\. Acme · FE\n {8}✓ "Open to candidates from all countries\."\n {8}Board A, Board B · \$100K\n {8}https:\/\/a\.example\.com\/FE/);
+    expect(out).toMatch(/MAYBE {2}2\. Acme · PE\n {8}Ask whether they hire in India\./);
+    // Skips are one count, not a list.
+    expect(out).toContain("Skipped 2: 1 not remote from India, 1 closed.");
+    expect(out).not.toContain("Acme · BE");
+    expect(out).toContain("40 jobs on 2 boards · 4 checked · 12/50 credits");
   });
 
   test("a run of one board doesn't repeat the board under every job", () => {
     const out = terminal({ ...base, boards: [base.boards![0]!], results: [result("apply", "FE")] });
     expect(out).not.toContain("Board A, Board B");
-    expect(out).not.toContain("from 2 boards");
+    expect(out).not.toContain("on 2 boards");
   });
+
+  test("Hacker News titles lose the 'Company (YC W25) is hiring' in front", () => {
+    const { cleanTitle } = require("../src/format.ts") as typeof import("../src/format.ts");
+    expect(cleanTitle("Mbodi AI (YC P25) Is Hiring Founding Machine Learning Engineer (Robotics)", "Mbodi AI")).toBe("Founding Machine Learning Engineer (Robotics)");
+    expect(cleanTitle("is hiring an applied ML engineer", "Wildcard")).toBe("Applied ML engineer");
+    expect(cleanTitle("Machine Learning Engineer", "Faculty")).toBe("Machine Learning Engineer");
+  });
+
+  test("more earlier jobs than the board lists doesn't make a negative count", () => {
+    const seen = Array.from({ length: 5 }, (_, i) => ({ at: "2026-11-27T10:00:00Z", bucket: "skip" as const, title: `J${i}`, company: "C", url: `https://c.example.com/${i}`, reasons: [] }));
+    expect(terminal({ ...base, boards: [], jobsOnBoard: 3, seenBefore: seen })).not.toContain("-2");
+  });
+});
+
+test("a company name loses its YC batch on screen", () => {
+  const { jobName } = require("../src/format.ts") as typeof import("../src/format.ts");
+  expect(jobName({ title: "Mbodi AI (YC P25) Is Hiring Founding ML Engineer", company: "Mbodi AI (YC P25)" })).toBe("Mbodi AI · Founding ML Engineer");
 });

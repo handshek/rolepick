@@ -21,7 +21,7 @@ const base: RunReport = {
 describe("the summary", () => {
   test("a remote label the verdict ignored isn't shown as a tick (live: Wellfound 'Hires remotely in')", () => {
     const c = (quote: string, kind: "tag" | "explicit") => ({ check: "remote_abroad" as const, status: "meets" as const, quote, kind, url: "u", note: "", grounding: "grounded" as const, modelStatus: "meets" as const });
-    const r = { job: { title: "FE", company: "C", url: "https://c.example.com/1", from: "page" as const }, fit: "strong" as const, bucket: "maybe" as const, reasons: [], claims: [c("Hires remotely in", "tag"), c("Hires remotely in Everywhere", "tag")], summary: "", pages: [], stats: { toolCalls: 0, modelCalls: 0, credits: 0, ms: 0, finished: true, challenged: false } };
+    const r = { job: { title: "FE", company: "C", url: "https://c.example.com/1", from: "page" as const }, fit: "strong" as const, bucket: "apply" as const, reasons: [], claims: [c("Hires remotely in", "tag"), c("Hires remotely in Everywhere", "tag")], summary: "", pages: [], stats: { toolCalls: 0, modelCalls: 0, credits: 0, ms: 0, finished: true, challenged: false } };
     const out = terminal({ ...base, jobsOnBoard: 1, results: [r] });
     expect(out).toContain('"Hires remotely in Everywhere"');
     expect(out).not.toContain('"Hires remotely in"');

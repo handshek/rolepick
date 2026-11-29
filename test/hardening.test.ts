@@ -115,7 +115,9 @@ describe("live view in a small terminal", () => {
     picked.forEach((p, i) => i < jobs - 2 && view.on({ kind: "job_done", job: p.url, bucket: "skip", reasons: ['not remote from India: "Fully remote within the United States."'], stats: { finished: true } }));
     view.on({ kind: "job_start", job: picked[jobs - 1]!.url });
     view.stop();
-    const frame = written.slice(written.lastIndexOf("\x1b[J") + 3).replace(/\x1b\[[0-9;?]*[A-Za-z]/g, "");
+    // The last drawn frame: stop() draws it, then clears the block for the summary.
+    const end = written.lastIndexOf("\x1b[J");
+    const frame = written.slice(written.lastIndexOf("\x1b[J", end - 1) + 3, end).replace(/\x1b\[\d+A\r$/, "").replace(/\x1b\[[0-9;?]*[A-Za-z]/g, "");
     return frame.split("\n").slice(0, -1);
   }
 
