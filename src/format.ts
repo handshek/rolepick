@@ -8,7 +8,21 @@ export type Colors = ReturnType<typeof createColors>;
 /** Fixed width (7) so names line up. */
 export const badge = (c: Colors, b: Bucket) => (b === "apply" ? c.bold(c.green("APPLY  ")) : b === "maybe" ? c.bold(c.yellow("MAYBE  ")) : c.dim("skip   "));
 
-export const jobName = (j: { title: string; company: string }) => (j.company ? `${j.company} · ${j.title}` : j.title);
+export const jobName = (j: { title: string; company: string }) => (j.company ? `${j.company.replace(/\s*\(YC [A-Z]\d+\)/i, "")} · ${cleanTitle(j.title, j.company)}` : j.title);
+
+/**
+ * A title without the "<Company> (YC W25) is hiring a" in front that Hacker News titles carry:
+ * "Mbodi AI (YC P25) Is Hiring Founding Machine Learning Engineer (Robotics)" → "Founding Machine
+ * Learning Engineer (Robotics)", "is hiring an applied ML engineer" → "Applied ML engineer".
+ */
+export function cleanTitle(title: string, company: string): string {
+  const esc = company.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const t = title
+    .replace(new RegExp(`^\\s*${esc}\\s*(\\([^)]*\\))?\\s*`, "i"), "")
+    .replace(/^(is|are)\s+hiring\s+(an?\s+|for\s+(an?\s+)?)?/i, "")
+    .trim();
+  return t.length >= 3 ? t[0]!.toUpperCase() + t.slice(1) : title;
+}
 
 export const cut = (s: string, n: number) => (s.length > n ? s.slice(0, n - 1) + "…" : s);
 

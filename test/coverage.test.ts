@@ -202,6 +202,6 @@ test("when nothing is picked, the terminal says why instead of just '0 apply' (m
     usage: { calls: 2, input: 0, output: 0 }, ms: 1000, violations: [], shortfall: "the board lists 263 jobs here; read 90.",
   };
   const out = terminal(r).replace(/\s+/g, " "); // long lines wrap to the terminal
-  expect(out).toContain("None of the 88 new jobs fit, so none were checked. Most remote roles are senior, or tied to US and European cities.");
-  expect(out).toContain("the board lists 263 jobs here; read 90.");
+  expect(out).toContain("Nothing to apply to. None of the 88 new jobs fit your roles. Most remote roles are senior, or tied to US and European cities.");
+  expect(out).toContain("Not every job was read on the board"); // the details are in report.md
 });

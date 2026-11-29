@@ -16,20 +16,15 @@ const base: RunReport = {
 const seen = (bucket: "apply" | "maybe" | "skip", title: string) => ({ at: "2026-11-27T10:00:00Z", bucket, title, company: "Acme", url: `https://acme.example.com/${title}`, reasons: [] });
 
 describe("jobs checked in an earlier run", () => {
-  test("the Apply and Maybe ones are listed again, so a rerun doesn't look empty (live: 'picked 0' on a board whose best jobs were checked the day before)", () => {
-    const out = terminal({ ...base, jobsOnBoard: 3, seenBefore: [seen("apply", "Frontend Engineer"), seen("maybe", "Product Engineer"), seen("skip", "Designer")] });
-    expect(out).toContain("All 3 jobs here were checked in an earlier run");
-    expect(out).toContain("--fresh");
-    expect(out).toMatch(/APPLY\s+Acme · Frontend Engineer\s+Nov 27/);
-    expect(out).toMatch(/MAYBE\s+Acme · Product Engineer/);
-    expect(out).toContain("https://acme.example.com/Frontend Engineer");
-    expect(out).toContain("and 1 job skipped then");
+  test("a rerun with nothing new says so, and that earlier Apply and Maybe jobs exist (live: 'picked 0' on a board checked the day before)", () => {
+    const out = terminal({ ...base, jobsOnBoard: 3, seenBefore: [seen("apply", "Frontend Engineer"), seen("maybe", "Product Engineer"), seen("skip", "Designer")] }).replace(/\s+/g, " ");
+    expect(out).toContain("Nothing new: all 3 jobs here were checked in an earlier run. Add --fresh to check them again.");
+    expect(out).toContain("From earlier runs: 1 to apply to, 1 to ask about (Nov 27). They're in the report");
     expect(out).not.toContain("Designer");
   });
-  test("only skips: one line, no list", () => {
+  test("earlier skips aren't mentioned: nothing to act on", () => {
     const out = terminal({ ...base, jobsOnBoard: 5, seenBefore: [seen("skip", "A"), seen("skip", "B")] });
-    expect(out).toContain("2 jobs here were checked in an earlier run and skipped");
-    expect(out).not.toContain("Checked in an earlier run, so not");
+    expect(out).not.toContain("From earlier runs");
   });
 });
 
@@ -118,14 +113,6 @@ test("a cut reason keeps the end of its quote, where the deciding words are (liv
   expect(r.startsWith('not remote · "Part-time')).toBe(true);
   expect(r.endsWith('United States"')).toBe(true);
   expect(cutReason("closed · short", 60)).toBe("closed · short");
-});
-
-test("a long earlier-run list is capped; the rest are in report.md", () => {
-  const many = Array.from({ length: 12 }, (_, i) => seen("maybe", `Job ${i}`));
-  const out = terminal({ ...base, jobsOnBoard: 12, seenBefore: [...many, seen("skip", "S")] });
-  expect(out).toContain("Job 7");
-  expect(out).not.toContain("Job 8");
-  expect(out).toContain("and 4 more like these (all in report.md), and 1 job skipped then");
 });
 
 test("--role picks the role for one run; levels, location and pay stay from the profile", () => {

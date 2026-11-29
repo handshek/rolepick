@@ -5,121 +5,108 @@ import { join } from "node:path";
 import type { RunReport } from "./run.ts";
 import type { JobResult } from "./types.ts";
 import { createColors } from "picocolors";
-import { badge, cut, cutReason, jobName, plainQuote, shortReason, wrap } from "./format.ts";
+import { cut, jobName, plainQuote, shortReason, wrap } from "./format.ts";
 import { cleanUrl } from "./verify.ts";
 import { isEmptyRemoteLabel } from "./verdict.ts";
 
 const CHECK_LABEL: Record<string, string> = { remote_abroad: "remote", live: "open" };
 
 /**
- * The end-of-run summary, as cards grouped under APPLY, MAYBE and SKIP. Apply and Maybe cards
- * carry their key quotes and link; a Skip is one line. Colors switch off when not a terminal.
+ * The end-of-run summary. It answers "what do I do now?" and nothing else:
+ *   - one line saying what's ready (apply to N, ask about M), or why nothing is
+ *   - the Apply and Maybe jobs, numbered, each with one line of why and its link
+ *   - one line each for what was skipped, boards that had trouble, earlier runs, and the report
+ * Every quote, Skip reason and board detail is in report.md. Colors switch off when not a terminal.
  */
 export function terminal(r: RunReport, extra: { balance?: number; reportPath?: string; cacheOnly?: boolean } = {}): string {
   const c = createColors(!!process.stdout.isTTY && !("NO_COLOR" in process.env));
   const width = Math.max(60, (process.stdout.columns || 100) - 1);
-  const para = (text: string) => " " + wrap(text, width, 1);
-  const n = (b: string) => r.results.filter((x) => x.bucket === b).length;
-  const name = (x: JobResult) => jobName(x.job);
+  const para = (text: string, indent = 1) => " ".repeat(indent) + wrap(text, width, indent);
   const boards = r.boards ?? [];
   const many = boards.length > 1;
-  const heading = (label: string, count: number, color: (s: string) => string) => {
-    const head = ` ── ${label} (${count}) `;
-    return color(head + "─".repeat(Math.max(3, Math.min(60, width) - head.length)));
-  };
-  const from = many ? c.dim(`   from ${boards.length - boards.filter((b) => b.error).length} boards, ${r.jobsOnBoard} jobs`) : "";
-  const lines = ["", ` ${c.bold("Results")}   ${c.green(`${n("apply")} apply`)} · ${c.yellow(`${n("maybe")} maybe`)} · ${c.dim(`${n("skip")} skip`)}${from}`];
-
-  // What the run couldn't do comes first: a board that failed, moved or was only partly read.
-  if (many) {
-    const notes = boards
-      .flatMap((b) => [
-        b.error && `${c.red("✖")} ${b.name}: couldn't read it (${b.error.split("\n")[0]})`,
-        b.movedTo && `${c.yellow("!")} ${b.name}: the link opened ${b.movedTo} instead (it may have moved, or be dead)`,
-        !b.error && !b.jobs && `${c.yellow("!")} ${b.name}: no jobs found (it may need a sign-in or build its list in the browser)`,
-        b.shortfall && `${c.yellow("!")} ${b.name}: not every job was read; ${b.shortfall}`,
-      ])
-      .filter((x): x is string => !!x);
-    if (notes.length) lines.push("", ...notes.map((x) => " " + wrap(x, width, 4, 1)));
-  }
-  // "0 apply 0 maybe 0 skip" alone reads like a failure; say what the filter saw instead.
-  const considered = r.jobsOnBoard - r.seenBefore.length;
-  const here = many ? "on these boards" : "here";
-  if (r.movedTo) lines.push("", para(`Your link opened ${r.movedTo} instead (it may have moved, or be dead). The jobs below are from there.`));
-  const quiet = !r.results.length && !r.error && !r.stopped;
-  if (quiet && considered > 0) lines.push("", para(`None of the ${considered} new jobs fit, so none were checked. ${r.skippedNote}`.trimEnd()));
-  if (quiet && considered === 0 && r.seenBefore.length)
-    lines.push("", para(`All ${r.jobsOnBoard} jobs ${here} were checked in an earlier run, so nothing new was checked. Add --fresh to check them again.`));
-  if (!r.error && !r.stopped && r.jobsOnBoard === 0 && !many)
-    lines.push("", para("No jobs were found on this page. It may need a sign-in, build its list in the browser, or not be a job list. Paste a page that lists jobs, like a category or a search."));
-  if (r.shortfall) lines.push("", ` ${c.yellow("Not every job was read:")} ${wrap(r.shortfall, width, 1, 25)}`);
-
-  const card = (x: JobResult) => {
-    // Under the name: which board listed it (in a run of several) and the pay.
-    const sub = [many && x.job.boards?.join(", "), x.job.pay].filter(Boolean).join(" · ");
-    lines.push("", `   ${c.bold(name(x))}`);
-    if (sub) lines.push(`   ${c.dim(cut(sub, width - 4))}`);
-    // A replay only has the pages earlier runs saved; a posting it never saw isn't a broken link.
-    const unsaved = extra.cacheOnly && x.toCheck?.startsWith("The posting couldn't be opened");
-    const toCheck = unsaved ? "No earlier run saved this posting, so the replay couldn't read it. Run without --cache-only to check it." : (x.toCheck ?? shortReason(x.reasons[0] ?? ""));
-    if (x.bucket === "maybe") lines.push(`     ${c.yellow("?")} ${wrap(toCheck, width, 7)}`);
-    const shown = new Set<string>();
-    // A label the verdict ignored ("Hires remotely in") isn't shown as a ✓: it proved nothing.
-    for (const cl of x.claims.filter((cl) => cl.check in CHECK_LABEL && cl.status !== "unknown" && !isEmptyRemoteLabel(cl))) {
-      const quote = plainQuote(cl.quote ?? "");
-      const key = `${cl.check}|${cl.status}|${quote.toLowerCase()}`;
-      if (shown.has(key)) continue; // the same sentence found on two pages
-      shown.add(key);
-      const mark = cl.status === "meets" ? c.green("✓") : c.red("✗");
-      lines.push(`     ${mark} ${c.dim(CHECK_LABEL[cl.check]!.padEnd(7))}${cut(`"${quote}"`, width - 15)}`);
-    }
-    lines.push(`     ${c.dim("→")} ${cleanUrl(x.job.url)}`);
-  };
-
   const applies = r.results.filter((x) => x.bucket === "apply");
   const maybes = r.results.filter((x) => x.bucket === "maybe");
   const skips = r.results.filter((x) => x.bucket === "skip");
-  if (applies.length) {
-    lines.push("", heading("APPLY", applies.length, (s) => c.bold(c.green(s))));
-    applies.forEach(card);
-  }
-  if (maybes.length) {
-    lines.push("", heading("MAYBE", maybes.length, (s) => c.bold(c.yellow(s))));
-    maybes.forEach(card);
-  }
-  if (skips.length) {
-    lines.push("", heading("SKIP", skips.length, c.dim), "");
-    const w = Math.min(40, Math.max(...skips.map((x) => name(x).length)));
-    for (const x of skips) lines.push(`   ${cut(name(x), w).padEnd(w)}  ${c.dim(cutReason(shortReason(x.reasons[0] ?? ""), width - w - 6))}`);
-  }
+  const plural = (n: number, one: string, more = `${one}s`) => `${n} ${n === 1 ? one : more}`;
+  const lines: string[] = [""];
 
-  // Jobs shared with an earlier run were skipped; the ones worth acting on are listed again.
-  if (r.seenBefore.length) {
-    const keep = r.seenBefore.filter((s) => s.bucket !== "skip").sort((a, b) => Number(b.bucket === "apply") - Number(a.bucket === "apply"));
-    const skipped = r.seenBefore.length - keep.length;
-    const jobs = (n: number) => `${n} job${n === 1 ? "" : "s"}`;
-    if (!keep.length) lines.push("", ` ${c.dim(`${jobs(skipped)} ${here} ${skipped === 1 ? "was" : "were"} checked in an earlier run and skipped (--fresh checks them again).`)}`);
-    else {
-      lines.push("", heading("CHECKED EARLIER", keep.length, c.dim), ` ${c.dim(wrap("Not checked again this run (--fresh checks them again).", width, 1))}`, "");
-      const w = Math.min(50, Math.max(10, ...keep.map((s) => jobName(s).length)));
-      const SHOW = 8; // a board screened many times would list them all; report.md has every one
-      for (const s of keep.slice(0, SHOW)) lines.push(`   ${badge(c, s.bucket)}${cut(jobName(s), w).padEnd(w)}  ${c.dim(day(s.at))}`, `          ${c.dim(cleanUrl(s.url))}`);
-      const more = [keep.length > SHOW && `${keep.length - SHOW} more like these (all in report.md)`, skipped && `${jobs(skipped)} skipped then`].filter(Boolean);
-      if (more.length) lines.push(`   ${c.dim(`and ${more.join(", and ")}`)}`);
-    }
-  }
-
-  lines.push("");
-  if (r.stopped) lines.push(` ${c.yellow(`Stopped with Ctrl+C: kept the ${r.results.length} job${r.results.length === 1 ? "" : "s"} that finished.`)}`);
+  // 1. What's ready.
+  const considered = Math.max(0, r.jobsOnBoard - r.seenBefore.length);
+  const here = many ? "on these boards" : "here";
   if (r.error) lines.push(` ${c.red(`✖ ${r.error}`)}`);
-  if (r.violations.length) lines.push(` ${c.red("✖ rule checks failed")}`, ...r.violations.map((v) => `   ${c.red("-")} ${v}`));
-  const cost = r.usage.dollars !== undefined ? `$${r.usage.dollars.toFixed(3)}` : "?";
+  else if (r.stopped) lines.push(` ${c.yellow(`Stopped with Ctrl+C. Kept the ${plural(r.results.length, "job")} that finished.`)}`);
+  if (applies.length || maybes.length) {
+    const what = [applies.length && c.bold(c.green(`${plural(applies.length, "job")} to apply to`)), maybes.length && c.bold(c.yellow(`${plural(maybes.length, "job")} to ask about first`))].filter(Boolean);
+    lines.push(` ${what.join(c.dim("  ·  "))}`);
+  } else if (!r.error && !r.stopped) {
+    if (r.jobsOnBoard === 0 && !many) lines.push(para("No jobs were found on this page. It may need a sign-in, build its list in the browser, or not be a job list. Paste a page that lists jobs, like a category or a search."));
+    else if (!considered && r.seenBefore.length) lines.push(para(`Nothing new: all ${r.jobsOnBoard} jobs ${here} were checked in an earlier run. Add --fresh to check them again.`));
+    else if (!r.results.length) lines.push(para(`Nothing to apply to. None of the ${considered} new jobs fit your roles. ${firstSentence(r.skippedNote)}`.trimEnd()));
+    else lines.push(` ${c.bold("Nothing to apply to this time.")}`);
+  }
+  if (r.movedTo) lines.push("", para(`${c.yellow("!")} Your link opened ${r.movedTo} instead (it may have moved, or be dead). The jobs below are from there.`));
+
+  // 2. The jobs to act on: numbered, one line of why, the link.
+  let i = 0;
+  const item = (x: JobResult) => {
+    i++;
+    const tag = x.bucket === "apply" ? c.bold(c.green("APPLY")) : c.bold(c.yellow("MAYBE"));
+    const sub = [many && x.job.boards?.join(", "), x.job.pay].filter(Boolean).join(" · ");
+    lines.push("", ` ${tag}  ${c.bold(`${i}. ${jobName(x.job)}`)}`);
+    const pad = "        ";
+    if (x.bucket === "apply") {
+      // The one quote that makes it an Apply: where you can work from.
+      // (A cut-off label like "Hires remotely in" proved nothing and isn't shown.)
+      const said = x.claims.filter((cl) => cl.check === "remote_abroad" && cl.status === "meets" && cl.quote && !isEmptyRemoteLabel(cl));
+      const proof = said.find((cl) => cl.kind !== "tag") ?? said[0];
+      if (proof) lines.push(`${pad}${c.green("✓")} ${cut(`"${plainQuote(proof.quote!)}"`, width - pad.length - 2)}`);
+    } else {
+      // A replay only has the pages earlier runs saved; a posting it never saw isn't a broken link.
+      const unsaved = extra.cacheOnly && x.toCheck?.startsWith("The posting couldn't be opened");
+      const ask = unsaved ? "No earlier run saved this posting, so the replay couldn't read it. Run without --cache-only to check it." : (x.toCheck ?? shortReason(x.reasons[0] ?? ""));
+      lines.push(`${pad}${wrap(ask, width, pad.length)}`);
+    }
+    if (sub) lines.push(`${pad}${c.dim(cut(sub, width - pad.length))}`);
+    lines.push(`${pad}${c.cyan(cleanUrl(x.job.url))}`);
+  };
+  applies.forEach(item);
+  maybes.forEach(item);
+
+  // 3. The rest, one line each.
+  const notes: string[] = [];
+  if (skips.length) {
+    const why = new Map<string, number>();
+    for (const x of skips) {
+      const k = /^not remote/.test(x.reasons[0] ?? "") ? "not remote from India" : /^closed/.test(x.reasons[0] ?? "") ? "closed" : "other reasons";
+      why.set(k, (why.get(k) ?? 0) + 1);
+    }
+    notes.push(`Skipped ${skips.length}: ${[...why].map(([k, n]) => `${n} ${k}`).join(", ")}.`);
+  }
+  const trouble = boards.filter((b) => b.error || b.movedTo || (!b.jobs && many));
+  if (many && trouble.length) notes.push(`${plural(trouble.length, "board")} had trouble: ${trouble.map((b) => `${b.name} (${b.error ? "couldn't read it" : b.movedTo ? "its link moved" : "no jobs found"})`).join(", ")}.`);
+  const partial = many ? boards.filter((b) => b.shortfall).map((b) => b.name) : r.shortfall ? ["the board"] : [];
+  if (partial.length) notes.push(`Not every job was read on ${partial.join(", ")}: a narrower link reaches more.`);
+  const earlier = r.seenBefore.filter((s) => s.bucket !== "skip");
+  if (earlier.length) {
+    const ea = earlier.filter((s) => s.bucket === "apply").length;
+    const parts = [ea && `${ea} to apply to`, earlier.length - ea && `${earlier.length - ea} to ask about`].filter(Boolean);
+    notes.push(`From earlier runs: ${parts.join(", ")} (${[...new Set(earlier.map((s) => day(s.at)))].join(", ")}). They're in the report; --fresh checks them again.`);
+  }
+  if (r.violations.length) notes.push(c.red(`Rule checks failed: ${r.violations.join("; ")}`));
+  if (notes.length) lines.push("", ...notes.map((n) => c.dim(para(n))));
+
+  // 4. The report and the cost.
+  const cost = r.usage.dollars !== undefined ? `$${r.usage.dollars.toFixed(2)}` : "?";
   const balance = extra.balance !== undefined ? ` (${extra.balance.toLocaleString()} left)` : "";
   const spend = extra.cacheOnly ? "cache only, 0 credits" : `${r.creditsSpent}/${r.creditCap} credits${balance}`;
-  lines.push(` ${r.violations.length || r.error ? "" : `${c.green("✔")} rule checks passed  `}${c.dim(`${spend} · ${cost} · ${(r.ms / 1000).toFixed(0)}s`)}`);
-  if (extra.reportPath) lines.push(`   ${c.dim(`full report: ${extra.reportPath}`)}`);
+  lines.push("");
+  if (extra.reportPath) lines.push(` ${c.dim("Every quote and reason:")} ${extra.reportPath}`);
+  lines.push(c.dim(` ${r.jobsOnBoard} jobs${many ? ` on ${boards.length} boards` : ""} · ${r.results.length} checked · ${spend} · ${cost} · ${clock(r.ms)}`));
   return lines.join("\n") + "\n";
 }
+
+const firstSentence = (s: string) => s.match(/^.*?[.!?](\s|$)/)?.[0]?.trim() ?? s;
+const clock = (ms: number) => `${Math.floor(ms / 60000)}:${String(Math.floor((ms / 1000) % 60)).padStart(2, "0")}`;
 
 /** "2026-11-27T…" → "Nov 27" */
 const day = (iso: string) => new Date(iso).toLocaleDateString("en-US", { month: "short", day: "numeric" });
