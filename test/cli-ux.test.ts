@@ -127,3 +127,13 @@ test("a long earlier-run list is capped; the rest are in report.md", () => {
   expect(out).not.toContain("Job 8");
   expect(out).toContain("and 4 more like these (all in report.md), and 1 job skipped then");
 });
+
+test("--role picks the role for one run; levels, location and pay stay from the profile", () => {
+  const r = parseOptions(["--role", "AI engineer", "--role", "ML engineer"]);
+  expect(r).toMatchObject({ ok: true, opts: { roles: ["AI engineer", "ML engineer"], profile: { roles: ["AI engineer", "ML engineer"] } } });
+  const p = r.ok ? r.opts.profile : undefined;
+  expect(p?.notLevels.length).toBeGreaterThan(0);
+  expect(p?.location).toContain("India");
+  expect(parseOptions(["--role", " "])).toEqual({ ok: false, error: '--role needs a role, like --role "AI engineer"' });
+  expect(parseOptions([])).toMatchObject({ ok: true, opts: { roles: undefined } });
+});

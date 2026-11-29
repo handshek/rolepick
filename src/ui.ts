@@ -41,7 +41,7 @@ export class LiveView {
   private boards = new Map<string, { status: Status; detail: string }>();
   private misses = 0;
 
-  constructor(private o: { board: string; model: string; maxJobs: number; budget: Budget; usage: Usage; cacheOnly?: boolean; out?: Out }) {
+  constructor(private o: { board: string; model: string; maxJobs: number; budget: Budget; usage: Usage; cacheOnly?: boolean; roles?: string[]; out?: Out }) {
     this.out = o.out ?? process.stderr;
     this.tty = !!this.out.isTTY && process.env.TERM !== "dumb";
     this.c = createColors(this.tty && !("NO_COLOR" in process.env));
@@ -50,7 +50,7 @@ export class LiveView {
   start() {
     const { c } = this;
     const width = Math.max(1, (this.out.columns || 100) - 1);
-    let settings = `checks up to ${this.o.maxJobs} jobs · ${this.o.cacheOnly ? "cache only, 0 credits" : `${this.o.budget.max} credits max`}`;
+    let settings = `${this.o.roles ? `role: ${this.o.roles.join(", ")} · ` : ""}checks up to ${this.o.maxJobs} jobs · ${this.o.cacheOnly ? "cache only, 0 credits" : `${this.o.budget.max} credits max`}`;
     if (!this.tty || width - 17 - settings.length - this.o.model.length - 3 >= 24) settings += ` · ${this.o.model}`; // the model goes when there's no room
     // The link gives way first: the settings are what you'd check before it spends anything.
     const board = this.tty ? cut(safeHost(this.o.board), Math.max(24, width - 17 - settings.length)) : safeHost(this.o.board);
