@@ -1,0 +1,46 @@
+// The shapes the web page and the local server (server.ts) pass each other. Types only, so the
+// page can import them without pulling in server code.
+
+import type { Progress } from "./progress.ts";
+import type { Summary } from "./summary.ts";
+
+export type BoardRow = {
+  name: string;
+  url: string;
+  note?: string;
+  /** Added by you, not one of the picked boards: it can be removed. */
+  own: boolean;
+  /** Ticked last time. */
+  selected: boolean;
+  /** "last: 2 apply, 1 maybe · Nov 27", or "". */
+  last: string;
+};
+
+export type RunView = {
+  id: number;
+  status: "running" | "done";
+  startedAt: string;
+  boards: string[];
+  roles?: string[];
+  stopping?: boolean;
+  progress: Progress;
+  credits: number;
+  creditCap: number;
+  dollars?: number;
+  /** Set when the run is done. */
+  summary?: Summary;
+  /** Where report.md was written, once done. */
+  reportPath?: string;
+  /** A failure outside the pipeline (a key, a crash). */
+  error?: string;
+};
+
+export type State = {
+  boards: BoardRow[];
+  /** The profile's roles, used when a run names none. */
+  roles: string[];
+  settings: { maxJobs: number; maxCredits: number; model: string; cacheOnly: boolean };
+  run?: RunView;
+};
+
+export type TryResult = { name: string; url: string; jobs: number };

@@ -1,0 +1,214 @@
+@import "tailwindcss";
+
+/*
+ * Quartz (design.how/systems/quartz): cold navy ink on icy paper, paper cards on a fog canvas.
+ * Ink is the only strong color; hue appears only in labels, lines and selected rows.
+ * Values copied from the system's foundations pages. Quartz lists one (light) set of values.
+ */
+:root {
+  --ink-c: 20% 0.024 262;
+  --paper-c: 99.7% 0.001 250;
+  --grey-c: 95.6% 0.004 255;
+  --canvas-c: 99.1% 0.002 250;
+  --text-on-field-c: 20% 0.024 262;
+  --shadow-alpha: 0.2;
+
+  --ink: oklch(var(--ink-c));
+  --paper: oklch(var(--paper-c));
+  --surface-canvas: oklch(var(--canvas-c));
+  --surface-card: oklch(var(--grey-c));
+  --surface-hover: oklch(var(--ink-c) / 0.05);
+  --surface-selected: oklch(var(--ink-c) / 0.09);
+  --surface-pressed: oklch(var(--ink-c) / 0.08);
+  --surface-tile: oklch(var(--ink-c) / 0.08);
+  --surface-disabled: color-mix(in oklch, var(--paper), var(--ink) 8%);
+
+  --text-1: var(--ink);
+  --text-2: oklch(var(--ink-c) / 0.8);
+  --text-3: oklch(var(--ink-c) / 0.66);
+  --text-disabled: oklch(var(--ink-c) / 0.4);
+  --text-inverse: var(--paper);
+
+  --border-hair: oklch(var(--ink-c) / 0.08);
+  --border-faint: oklch(var(--ink-c) / 0.05);
+  --line-row: oklch(var(--ink-c) / 0.08);
+  --border-control: oklch(var(--ink-c) / 0.5);
+  --line-control: oklch(var(--ink-c) / 0.16);
+  --line-control-hover: oklch(var(--ink-c) / 0.32);
+  --line-frame: oklch(var(--ink-c) / 0.14);
+
+  --button-primary: var(--ink);
+  --button-secondary: oklch(var(--grey-c));
+  --button-secondary-hover: color-mix(in oklch, oklch(var(--grey-c)), oklch(var(--ink-c)) 7%);
+  --button-ghost-hover: oklch(var(--ink-c) / 0.05);
+
+  --key-primary-body: linear-gradient(180deg, color-mix(in oklch, var(--ink) 84%, white), color-mix(in oklch, var(--ink) 94%, black));
+  --key-primary-body-hover: linear-gradient(180deg, color-mix(in oklch, var(--ink) 76%, white), color-mix(in oklch, var(--ink) 90%, white));
+  --key-primary-edge: inset 0 2px 0 -1px oklch(1 0 0 / 0.2), inset 0 -2px 0 -1px oklch(0 0 0 / 0.3), inset 0 0 0 1px color-mix(in oklch, var(--ink) 88%, black),
+    0 1px 1px oklch(var(--text-on-field-c) / calc(var(--shadow-alpha) * 1.1)), 0 2px 5px -2px oklch(var(--text-on-field-c) / calc(var(--shadow-alpha) * 1.5));
+  --elev-control: 0 1px 2px -1px oklch(var(--text-on-field-c) / calc(var(--shadow-alpha) * 0.6));
+  --focus-halo: 0 0 0 3px oklch(var(--ink-c) / 0.08);
+
+  /* Hue 5 (green-teal) marks Apply; warn marks Maybe; fail marks errors. */
+  --hue-5-wash: oklch(96% 0.035 160);
+  --hue-5-line: oklch(52% 0.09 160);
+  --hue-5-label: oklch(38% 0.062 160);
+  --warn-wash: oklch(96% 0.028 68);
+  --warn-line: oklch(62% 0.132 68);
+  --warn-text: oklch(49% 0.1 68);
+  --fail-line: oklch(60% 0.236 26);
+  --fail-text: oklch(51% 0.18 26);
+
+  --ease-step: cubic-bezier(0.2, 0, 0, 1);
+}
+
+@theme inline {
+  --font-sans: "Quartz Sans", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "Quartz Mono", ui-monospace, "SF Mono", Menlo, monospace;
+
+  --color-ink: var(--ink);
+  --color-paper: var(--paper);
+  --color-canvas: var(--surface-canvas);
+  --color-card-grey: var(--surface-card);
+  --color-hover: var(--surface-hover);
+  --color-selected: var(--surface-selected);
+  --color-tile: var(--surface-tile);
+  --color-text-1: var(--text-1);
+  --color-text-2: var(--text-2);
+  --color-text-3: var(--text-3);
+  --color-text-disabled: var(--text-disabled);
+  --color-line-row: var(--line-row);
+  --color-line-frame: var(--line-frame);
+  --color-line-control: var(--line-control);
+  --color-line-control-hover: var(--line-control-hover);
+  --color-apply-wash: var(--hue-5-wash);
+  --color-apply-line: var(--hue-5-line);
+  --color-apply-label: var(--hue-5-label);
+  --color-warn-wash: var(--warn-wash);
+  --color-warn-line: var(--warn-line);
+  --color-warn-text: var(--warn-text);
+  --color-fail-line: var(--fail-line);
+  --color-fail-text: var(--fail-text);
+
+  /* shadcn's names, pointed at Quartz, for anything that still uses them. */
+  --color-background: var(--surface-canvas);
+  --color-foreground: var(--text-1);
+  --color-primary: var(--ink);
+  --color-primary-foreground: var(--paper);
+  --color-secondary: var(--button-secondary);
+  --color-secondary-foreground: var(--text-1);
+  --color-muted: var(--surface-card);
+  --color-muted-foreground: var(--text-3);
+  --color-accent: var(--surface-hover);
+  --color-accent-foreground: var(--text-1);
+  --color-border: var(--line-row);
+  --color-input: var(--line-control);
+  --color-ring: var(--ink);
+  --color-destructive: var(--fail-line);
+
+  --radius-inner: 4px;
+  --radius-soft: 6px;
+  --radius-frame: 10px;
+
+  --shadow-control: var(--elev-control);
+  --shadow-key: var(--key-primary-edge);
+  --shadow-halo: var(--focus-halo);
+
+  --ease-step: var(--ease-step);
+}
+
+@layer base {
+  html {
+    -webkit-font-smoothing: antialiased;
+    -webkit-text-size-adjust: 100%;
+  }
+  body {
+    background: var(--surface-canvas);
+    color: var(--text-1);
+    font-family: var(--font-sans);
+    font-size: 14px;
+    line-height: 20px;
+    font-weight: 340;
+  }
+  *,
+  ::before,
+  ::after {
+    border-color: var(--line-row);
+  }
+  :focus-visible {
+    outline: 2px solid var(--ink);
+    outline-offset: 2px;
+  }
+  button,
+  a {
+    -webkit-tap-highlight-color: transparent;
+  }
+}
+
+/* Type roles from Quartz's scale. */
+@utility type-heading {
+  font-size: 24px;
+  line-height: 28px;
+  font-weight: 400;
+  letter-spacing: -0.01em;
+}
+@utility type-heading-xs {
+  font-size: 16px;
+  line-height: 20px;
+  font-weight: 400;
+}
+@utility type-body {
+  font-size: 14px;
+  line-height: 20px;
+  font-weight: 340;
+}
+@utility type-body-sm {
+  font-size: 13px;
+  line-height: 18px;
+  font-weight: 380;
+}
+@utility type-label {
+  font-size: 14px;
+  line-height: 16px;
+  font-weight: 400;
+}
+@utility type-label-sm {
+  font-size: 12px;
+  line-height: 16px;
+  font-weight: 400;
+}
+@utility type-stat {
+  font-size: 32px;
+  line-height: 36px;
+  font-weight: 400;
+  letter-spacing: -0.025em;
+  font-feature-settings: "tnum", "zero", "ss04";
+}
+@utility tabular {
+  font-feature-settings: "tnum", "zero", "ss04";
+}
+
+/* Running: a small turning arc. Still when motion is reduced. */
+@keyframes spin-arc {
+  to {
+    transform: rotate(360deg);
+  }
+}
+.arc {
+  animation: spin-arc 800ms linear infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .arc {
+    animation: none;
+  }
+}
+
+/* Enter: opacity only, 160ms. */
+@keyframes fade-in {
+  from {
+    opacity: 0;
+  }
+}
+.enter {
+  animation: fade-in 160ms var(--ease-step);
+}

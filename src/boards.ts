@@ -69,7 +69,4 @@ export function lastLabel(l: LastResult | undefined): string {
   return `last: ${parts.length ? parts.join(", ") : "nothing to apply to"} · ${day}`;
 }
 
-/** A rough cost before the run starts: each board's list, then a few credits per check. Capped. */
-export function estimateCredits(boards: number, maxJobs: number, cap: number): number {
-  return Math.min(cap, boards * 2 + maxJobs * 3);
-}
+export { estimateCredits } from "./estimate.ts";

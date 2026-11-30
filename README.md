@@ -10,6 +10,7 @@ bun install && bun link                 # once: adds the `job-screener` command,
 # (or ANTHROPIC_API_KEY / CONTEXT_DEV_API_KEY in the terminal)
 job-screener                            # a checklist of boards: tick some, add your own, enter starts
 job-screener --role "AI engineer"       # the same, looking only for this role this run (levels, location, pay stay)
+job-screener web                        # the same in a page on this computer: http://localhost:4317
 job-screener https://weworkremotely.com/categories/remote-front-end-programming-jobs   # or one board you paste
 job-screener <board> --profile ./me.json   # a profile from the folder you're in; the default is the repo's profile.json
 bun run screen https://weworkremotely.com/categories/remote-front-end-programming-jobs   # same thing, inside the repo
@@ -32,6 +33,16 @@ Your needs live in [`profile.json`](profile.json): target roles and levels, the 
 - The next run asks "Same 3 boards as last time?": enter starts, **e** changes them, **q** quits.
 
 All ticked boards are one run: one shortlist across them, with the same totals (10 checks, 50 credits) however many boards. A job two boards list is checked once and shows both names. A board that fails is named in the summary and the others carry on. Your own boards, the last selection and each board's last result are in `data/boards.json`. Words used here are defined in [`CONTEXT.md`](CONTEXT.md).
+
+### The web page
+
+`job-screener web` serves the same tool as a page at http://localhost:4317 (it takes the same options, like `--cache-only` or `--max-jobs 5`). It has one screen at a time:
+
+1. **Boards:** the same checklist with each board's last result, a box to try and add your own board, a roles box (empty uses your profile), "Check earlier jobs again" (`--fresh`), and the estimate next to the start button.
+2. **Running:** each board (reading, its job count, or couldn't read), the shortlist, and each picked job with what it's doing now. **Stop** keeps the jobs already checked, like Ctrl+C.
+3. **Results:** counts, then a table: jobs to apply to and ask about first, each with an **Apply** button to the company's application page. Click a row for its reasons. Skipped jobs are behind "Show the N skipped". Notes, cost, and a link to the full report follow.
+
+It runs on this computer only: the server listens on 127.0.0.1 and refuses requests from other sites, since a run spends credits. The page is React with [shadcn/ui](https://ui.shadcn.com) parts styled to the [Quartz](https://design.how/systems/quartz) design system (`web/`), built by Bun when the server starts. The terminal and the page share the run (`src/session.ts`) and the summary (`src/summary.ts`), so they say the same things.
 
 ## How it works
 
