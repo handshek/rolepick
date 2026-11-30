@@ -84,7 +84,7 @@ export function Results({ run, onNew }: { run: RunView; onNew: () => void }) {
             <PageHeaderTitle>{title}</PageHeaderTitle>
             {s && (
               <PageHeaderDescription>
-                Read {s.jobs} jobs on {s.boards} board{s.boards === 1 ? "" : "s"} and checked {s.checked}. Open a row to see why it landed there.
+                {run.roles?.length ? `Looked for ${run.roles.join(", ")}.` : "Looked for the roles in your profile."} Read {s.jobs} jobs on {s.boards} board{s.boards === 1 ? "" : "s"} and checked {s.checked}. Open a row to see why it landed there.
               </PageHeaderDescription>
             )}
           </PageHeaderContent>

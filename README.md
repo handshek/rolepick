@@ -20,6 +20,7 @@ bun run screen <board> --fresh          # recheck jobs checked in the last 14 da
 bun test                                # offline, no model, no credits
 bun run eval                            # real model on planted pages, 0 credits, a few cents
 bun run eval --runs 3                   # each case 3 times, to see flaky ones (also --only a,b and --verbose)
+bun eval/role-replay.ts runs/<time> "product developer"   # a run's boards from the cache: what the shortlist picks for a role
 ```
 
 Your needs live in [`profile.json`](profile.json): target roles and levels, the location rule, how to treat pay.
@@ -177,6 +178,12 @@ Run in a pseudo-terminal at 60, 90, 100 and 110 columns, live and replayed:
 34. **A terminal that reports 0 columns drew every line as "…".** Some recorders and CI terminals do. Fix: 0 counts as unknown (100).
 35. **The board step sat at "finding the jobs on the page" for 89s.** A 218-job page was read in two pieces, and the time goes into writing the jobs out. Fix: big pages are read in pieces of about 20k characters at once, each running a little into the next, and a job that comes back twice keeps the fields either copy had: 41s. Small pages stay whole: cut in two, Himalayas' India page lost the place of 7 of 20 jobs, because its rows don't say it and the model takes it from the page heading. Telling every piece the heading made it worse (13 of 20 in 4 of 4 runs), so that was dropped.
 36. **Smaller ones:** a cut reason dropped the deciding words (`"Part-time, under 20 hours a …"` for a job that ends "fully remote, United States"); `--help` named `bun run screen` and had no examples; a run with nothing to check said "Checks 0 of 0"; long notes wrapped with no indent; quotes showed the page's `**` marks; the shortlist note cited jobs by a number the reader never sees ("#105"); a replay called postings it had never saved "couldn't be opened"; the top line ran past the screen edge.
+
+### The web page's first real runs (2026-11-30)
+
+37. **"Product developer" returned Android, Backend and Flutter jobs.** The shortlist read the role as any developer and ranked by an India location and a plain mid-level title, so it passed over Dropbox's Full Stack Product Software Engineer on the same boards. Fix: role comes first. A specific role isn't stretched to a generic or different title (mobile, backend, data, QA), and location only breaks ties. On a replay of that run (`eval/role-replay.ts`), Dropbox comes first and the mobile and backend picks are gone; the profile's roles still pick frontend, full-stack and AI jobs. Each run now records the roles it looked for (report.md, the results page).
+38. **A shortlist pass failed on 1,000 titles.** Its answer ran out of room at 4,000 tokens and the run lost that pass. Fix: 8,000, and each reason kept to one short sentence.
+39. **The web page lost Quartz's lit primary button and hover shades.** Tailwind's build rewrites `color-mix()` for older browsers and dropped some of it. Fix: Quartz's tokens and the Pine palette are served as written after the built CSS; all 255 tokens were checked against design.how in light and dark.
 
 ## Measured (2026-11-26, Haiku 5.5)
 

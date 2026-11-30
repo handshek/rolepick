@@ -155,6 +155,7 @@ export function markdown(r: RunReport): string {
     ...(r.movedTo ? ["", `**Your link opened ${r.movedTo} instead** (it may have moved, or be dead). The jobs below are from there.`] : []),
     ...(r.shortfall ? ["", `**Not every job was read:** ${r.shortfall}`] : []),
     "",
+    ...(r.roles?.length ? [`**Roles looked for:** ${r.roles.join("; ")}`, ""] : []),
     `**Filter:** ${r.jobsOnBoard} jobs on the board, ${r.seenBefore.length} skipped as seen before, ${r.results.length} picked. ${r.skippedNote}`,
     "",
     sec("apply", "Apply"),

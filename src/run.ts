@@ -56,6 +56,8 @@ export type RunReport = {
   error?: string;
   /** Stopped early (Ctrl+C): `results` holds only the jobs that finished. */
   stopped?: boolean;
+  /** The roles this run looked for: the profile's, or the ones given for this run. */
+  roles?: string[];
 };
 
 type Deps = { web: Web; model: LanguageModel; modelId: string; profile: Profile; seen: Seen; trace: (e: Omit<TraceEvent, "t">) => void; usage?: Usage; signal?: AbortSignal };
