@@ -3,6 +3,7 @@
 
 import type { Progress } from "./progress.ts";
 import type { Summary } from "./summary.ts";
+import type { LastResult } from "./boards.ts";
 
 export type BoardRow = {
   name: string;
@@ -12,8 +13,8 @@ export type BoardRow = {
   own: boolean;
   /** Ticked last time. */
   selected: boolean;
-  /** "last: 2 apply, 1 maybe · Nov 27", or "". */
-  last: string;
+  /** How its jobs came out in the last run that read it. */
+  last?: LastResult;
 };
 
 export type RunView = {

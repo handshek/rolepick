@@ -3,11 +3,11 @@
 // requests from other sites, since a run spends credits.
 
 import { join, normalize } from "node:path";
-import { existsSync, readFileSync, rmSync, statSync } from "node:fs";
+import { existsSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import tailwind from "bun-plugin-tailwind";
 import type { Options } from "./options.ts";
 import { REPO } from "./options.ts";
-import { allBoards, lastLabel, loadSaved, nameFor, pickedBoards, saveSaved, type BoardRef } from "./boards.ts";
+import { allBoards, loadSaved, nameFor, pickedBoards, saveSaved, type BoardRef } from "./boards.ts";
 import { urlKey } from "./verify.ts";
 import { SAVED, Session } from "./session.ts";
 import { newProgress, onEvent } from "./progress.ts";
@@ -16,11 +16,25 @@ import type { BoardRow, RunView, State, TryResult } from "./api.ts";
 
 const PORT = 4317;
 
-/** Builds web/ into .web-dist: one HTML file, its script and its CSS (Tailwind). */
+/**
+ * Stylesheets served as written, after the built CSS. Tailwind's build rewrites color-mix() for older
+ * browsers and drops some of it (the primary button's lit gradient, the secondary hover), so Quartz's
+ * tokens load again untouched, then the Pine palette on top. Neither file holds Tailwind directives.
+ */
+const RAW_CSS = [
+  ["quartz-tokens.css", "web/components/quartz/tokens.css"],
+  ["pine.css", "web/app/pine.css"],
+] as const;
+
+/** Builds web/ into .web-dist: one HTML file, its script and its CSS (Tailwind), plus RAW_CSS. */
 export async function buildPage(out = join(REPO, ".web-dist")): Promise<string> {
   rmSync(out, { recursive: true, force: true }); // old chunks would pile up
   const r = await Bun.build({ entrypoints: [join(REPO, "web/index.html")], outdir: out, plugins: [tailwind], minify: true, target: "browser", define: { "process.env.NODE_ENV": JSON.stringify("production") } });
   if (!r.success) throw new Error(`the page didn't build:\n${r.logs.map(String).join("\n")}`);
+  for (const [name, src] of RAW_CSS) writeFileSync(join(out, name), readFileSync(join(REPO, src)));
+  const html = join(out, "index.html");
+  const links = RAW_CSS.map(([name]) => `<link rel="stylesheet" href="./${name}">`).join("");
+  writeFileSync(html, readFileSync(html, "utf8").replace("</head>", `${links}</head>`));
   return out;
 }
 
@@ -91,7 +105,7 @@ export class App {
   state(): State {
     const saved = loadSaved(SAVED);
     const ticked = new Set(saved.selection.map(urlKey));
-    const boards: BoardRow[] = allBoards(pickedBoards(REPO), saved).map((b) => ({ name: b.name, url: b.url, note: b.note, own: b.own, selected: ticked.has(urlKey(b.url)), last: lastLabel(saved.last[urlKey(b.url)]) }));
+    const boards: BoardRow[] = allBoards(pickedBoards(REPO), saved).map((b) => ({ name: b.name, url: b.url, note: b.note, own: b.own, selected: ticked.has(urlKey(b.url)), last: saved.last[urlKey(b.url)] }));
     const { maxJobs, maxCredits, model, cacheOnly } = this.o;
     return { boards, roles: this.o.roles ?? this.o.profile.roles, settings: { maxJobs, maxCredits, model, cacheOnly }, run: this.view() };
   }

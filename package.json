@@ -9,17 +9,20 @@
     "screen": "bun run src/cli.ts",
     "eval": "bun run eval/planted.ts",
     "test": "bun test",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit && tsc --noEmit -p web",
+    "lint:web": "eslint -c web/quartz.eslint.config.mjs web/app web/main.tsx"
   },
   "dependencies": {
     "@ai-sdk/anthropic": "4.0.103",
+    "@base-ui/react": "1.8.0",
+    "@fortawesome/free-solid-svg-icons": "7.3.1",
+    "@tanstack/react-table": "8.21.3",
+    "@tanstack/react-virtual": "3.14.13",
     "ai": "7.0.171",
     "class-variance-authority": "0.7.1",
     "clsx": "2.1.1",
     "context.dev": "3.29.0",
-    "lucide-react": "1.84.0",
     "picocolors": "1.1.1",
-    "radix-ui": "1.8.1",
     "react": "19.3.1",
     "react-dom": "19.3.1",
     "tailwind-merge": "3.7.1",
@@ -29,7 +32,9 @@
     "@types/bun": "^1.4.5",
     "@types/react": "19.3.3",
     "@types/react-dom": "19.3.0",
+    "@typescript-eslint/parser": "8.71.0",
     "bun-plugin-tailwind": "0.1.2",
+    "eslint": "9.39.5",
     "tailwindcss": "4.3.5",
     "typescript": "5.9.3"
   }
