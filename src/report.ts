@@ -5,7 +5,8 @@ import { join } from "node:path";
 import type { RunReport } from "./run.ts";
 import type { JobResult } from "./types.ts";
 import { createColors } from "picocolors";
-import { boxTable, cleanTitle, cut, plainQuote, shortReason, wrap, type Column } from "./format.ts";
+import { boxTable, wrap, type Column } from "./format.ts";
+import { clock, summarize, type SummaryRow } from "./summary.ts";
 import { cleanUrl } from "./verify.ts";
 import { isEmptyRemoteLabel } from "./verdict.ts";
 
@@ -26,75 +27,52 @@ export function terminal(r: RunReport, extra: { balance?: number; reportPath?: s
   const c = createColors(!!process.stdout.isTTY && !("NO_COLOR" in process.env));
   const width = Math.max(60, (process.stdout.columns || 100) - 1);
   const para = (text: string) => " " + wrap(text, width, 1);
-  const boards = r.boards ?? [];
-  const many = boards.length > 1;
-  const applies = r.results.filter((x) => x.bucket === "apply");
-  const maybes = r.results.filter((x) => x.bucket === "maybe");
-  // A board can list one opening twice; it shows once.
-  const shownSkip = new Set<string>();
-  const skips = r.results.filter((x) => x.bucket === "skip").filter((x) => {
-    const k = `${x.job.company}|${x.job.title}`.toLowerCase();
-    return !shownSkip.has(k) && !!shownSkip.add(k);
-  });
-  const plural = (n: number, one: string, more = `${one}s`) => `${n} ${n === 1 ? one : more}`;
+  const s = summarize(r, extra.cacheOnly);
   const lines: string[] = process.stdout.isTTY ? [] : [""]; // in a terminal the live view's header already left a blank line
 
   // 1. One line: what's ready.
-  const considered = Math.max(0, r.jobsOnBoard - r.seenBefore.length);
-  const here = many ? "on these boards" : "here";
-  if (r.error) lines.push(` ${c.red(`✖ ${r.error}`)}`);
-  else if (r.stopped) lines.push(` ${c.yellow(`Stopped with Ctrl+C. Kept the ${plural(r.results.length, "job")} that finished.`)}`);
-  if (r.results.length) {
-    lines.push(` ${[c.bold(c.green(`${applies.length} to apply to`)), c.bold(c.yellow(`${maybes.length} to ask about`)), c.dim(`${skips.length} skipped`)].join(c.dim("  ·  "))}`);
-  } else if (!r.error && !r.stopped) {
-    if (r.jobsOnBoard === 0 && !many) lines.push(para("No jobs were found on this page. It may need a sign-in, build its list in the browser, or not be a job list. Paste a page that lists jobs, like a category or a search."));
-    else if (!considered && r.seenBefore.length) lines.push(para(`Nothing new: all ${r.jobsOnBoard} jobs ${here} were checked in an earlier run. Add --fresh to check them again.`));
-    else lines.push(para(`Nothing to apply to. None of the ${considered} new jobs fit your roles. ${firstSentence(r.skippedNote)}`.trimEnd()));
-  }
-  if (r.movedTo) lines.push("", para(`${c.yellow("!")} Your link opened ${r.movedTo} instead (it may have moved, or be dead). The jobs below are from there.`));
+  if (s.lead?.tone === "error") lines.push(` ${c.red(`✖ ${s.lead.text}`)}`);
+  else if (r.stopped) lines.push(` ${c.yellow(s.lead!.text.replace("Stopped early.", "Stopped with Ctrl+C."))}`);
+  if (s.rows.length) {
+    lines.push(` ${[c.bold(c.green(`${s.apply} to apply to`)), c.bold(c.yellow(`${s.maybe} to ask about`)), c.dim(`${s.skip} skipped`)].join(c.dim("  ·  "))}`);
+  } else if (s.lead?.tone === "plain") lines.push(para(s.lead.text));
+  if (s.movedTo) lines.push("", para(`${c.yellow("!")} Your link opened ${s.movedTo} instead (it may have moved, or be dead). The jobs below are from there.`));
 
   // 2. The table: boxed, one row per job, long text wrapped in its cell.
-  const rows = [...applies, ...maybes, ...skips];
+  const rows = s.rows;
   if (rows.length) {
-    const company = (x: JobResult) => x.job.company.replace(/\s*\(YC [A-Z]\d+\)/i, "") || "?";
-    const role = (x: JobResult) => (x.job.company ? cleanTitle(x.job.title, x.job.company) : x.job.title);
-    const pay = (x: JobResult) => (x.job.pay ?? "").replace(/\s*[-–]\s*/g, "–").replace(/ per year| a year|\/year/i, "").replace(/\s*•.*$/, "");
-    // The site: "moaijobs" from "moaijobs · Remote AI", "weworkremotely.com" from your own board's link name.
-    const board = (x: JobResult) => [...new Set((x.job.boards ?? []).map((b) => b.split(" · ")[0]!.split("/")[0]!))].join(", ");
-    const hasPay = rows.some((x) => pay(x));
-    type Col = Column & { key: string; get: (x: JobResult, n: string) => string };
+    const hasPay = rows.some((x) => x.pay);
+    type Col = Column & { key: string; get: (x: SummaryRow) => string };
     const all: Col[] = [
-      { key: "n", title: "#", min: 1, max: 2, give: 9, get: (_x, n) => n },
+      { key: "n", title: "#", min: 1, max: 2, give: 9, get: (x) => x.n },
       { key: "result", title: "Result", min: 6, max: 6, give: 9, get: (x) => (x.bucket === "apply" ? "APPLY" : x.bucket === "maybe" ? "MAYBE" : "skip") },
       // Mins fit the usual content whole ("AccessOwl", "$251K–$278K", "Not remote from India"); Role wraps first.
-      { key: "company", title: "Company", min: 9, max: 16, give: 2, lines: 2, get: company },
-      { key: "role", title: "Role", min: 18, max: 44, give: 1, lines: 3, get: role },
-      { key: "board", title: "Board", min: 11, max: 18, give: 0, lines: 2, get: board },
-      { key: "pay", title: "Pay", min: 11, max: 13, give: 0, lines: 2, get: pay },
+      { key: "company", title: "Company", min: 9, max: 16, give: 2, lines: 2, get: (x) => x.company },
+      { key: "role", title: "Role", min: 18, max: 44, give: 1, lines: 3, get: (x) => x.role },
+      { key: "board", title: "Board", min: 11, max: 18, give: 0, lines: 2, get: (x) => x.board },
+      { key: "pay", title: "Pay", min: 11, max: 13, give: 0, lines: 2, get: (x) => x.pay },
       // Apply and Maybe rows: a link you click to open the posting. Skip rows: why it was skipped.
-      { key: "link", title: "Link", min: 9, max: 22, give: 3, lines: 2, get: (x) => (x.bucket === "skip" ? nextStep(x) : "Apply ↗") },
+      { key: "link", title: "Link", min: 9, max: 22, give: 3, lines: 2, get: (x) => (x.bucket === "skip" ? x.step : "Apply ↗") },
     ];
     // On a narrow screen Pay goes first, then Board (both are in report.md).
     const core = all.filter((c) => c.key !== "pay" && c.key !== "board");
     const tries = [
-      all.filter((c) => (c.key !== "board" || many) && (c.key !== "pay" || hasPay)),
-      all.filter((c) => c.key !== "pay" && (c.key !== "board" || many)),
+      all.filter((c) => (c.key !== "board" || s.many) && (c.key !== "pay" || hasPay)),
+      all.filter((c) => c.key !== "pay" && (c.key !== "board" || s.many)),
       core,
       // A very narrow screen: everything may wrap more.
       core.map((c) => ({ ...c, min: Math.min(c.min, Math.max(c.title.length, 10)), give: ({ step: 0, company: 1, role: 2 } as Record<string, number>)[c.key] ?? 9, lines: 4 })),
     ];
-    let k = 0;
-    const nums = rows.map((x) => (x.bucket === "skip" ? "" : String(++k)));
     let table: string[] | undefined;
     for (const cols of tries) {
       table = boxTable(
         cols,
-        rows.map((x, i) => {
+        rows.map((x) => {
           const act = x.bucket !== "skip";
           const tag = x.bucket === "apply" ? (s: string) => c.bold(c.green(s)) : x.bucket === "maybe" ? (s: string) => c.bold(c.yellow(s)) : c.dim;
           return {
-            cells: cols.map((col) => col.get(x, nums[i]!)),
-            paint: cols.map((col) => (col.key === "result" ? tag : !act ? c.dim : col.key === "link" ? (s: string) => link(cleanUrl(x.job.applyUrl ?? x.job.url), c.bold(c.cyan(s))) : col.key === "role" ? c.bold : col.key === "board" || col.key === "pay" ? c.dim : (s: string) => s)),
+            cells: cols.map((col) => col.get(x)),
+            paint: cols.map((col) => (col.key === "result" ? tag : !act ? c.dim : col.key === "link" ? (s: string) => link(x.url, c.bold(c.cyan(s))) : col.key === "role" ? c.bold : col.key === "board" || col.key === "pay" ? c.dim : (s: string) => s)),
           };
         }),
         width - 1, // the table is indented by one space
@@ -105,37 +83,23 @@ export function terminal(r: RunReport, extra: { balance?: number; reportPath?: s
     lines.push("", ...(table ?? []).map((l) => " " + l));
 
     // 3. The same links in full, by row number: for a terminal where "Apply ↗" can't be clicked.
-    const acted = [...applies, ...maybes];
+    const acted = rows.filter((x) => x.bucket !== "skip");
     if (acted.length) {
       lines.push("");
-      acted.forEach((x, i) => lines.push(` ${c.dim(String(i + 1).padStart(3))}  ${c.dim(cleanUrl(x.job.applyUrl ?? x.job.url))}`));
+      for (const x of acted) lines.push(` ${c.dim(x.n.padStart(3))}  ${c.dim(x.url)}`);
     }
   }
 
   // 4. The rest, one dim line each.
-  const notes: string[] = [];
-  // Few checked out of many: say why the rest weren't picked (the shortlist's own words).
-  if (r.results.length && considered > r.results.length && r.skippedNote) notes.push(`Not picked (${considered - r.results.length} of ${considered}): ${firstSentence(r.skippedNote).replace(/^[A-Z]/, (ch) => ch.toLowerCase())}`);
-  const trouble = boards.filter((b) => b.error || b.movedTo || (!b.jobs && many));
-  if (many && trouble.length) notes.push(`${plural(trouble.length, "board")} had trouble: ${trouble.map((b) => `${b.name} (${b.error ? "couldn't read it" : b.movedTo ? "its link moved" : "no jobs found"})`).join(", ")}.`);
-  const partial = many ? boards.filter((b) => b.shortfall).map((b) => b.name) : r.shortfall ? ["the board"] : [];
-  if (partial.length) notes.push(`Not every job was read on ${partial.join(", ")}: a narrower link reaches more.`);
-  const earlier = r.seenBefore.filter((s) => s.bucket !== "skip");
-  if (earlier.length) {
-    const ea = earlier.filter((s) => s.bucket === "apply").length;
-    const parts = [ea && `${ea} to apply to`, earlier.length - ea && `${earlier.length - ea} to ask about`].filter(Boolean);
-    notes.push(`From earlier runs: ${parts.join(", ")} (${[...new Set(earlier.map((s) => day(s.at)))].join(", ")}). They're in the report; --fresh checks them again.`);
-  }
-  if (r.violations.length) notes.push(c.red(`Rule checks failed: ${r.violations.join("; ")}`));
-  if (notes.length) lines.push("", ...notes.map((n) => c.dim(` • ${wrap(n, width, 3, 3)}`)));
+  if (s.notes.length) lines.push("", ...s.notes.map((n) => c.dim(` • ${wrap(n.bad ? c.red(n.text) : n.text, width, 3, 3)}`)));
 
   // 5. The report and the cost.
-  const cost = r.usage.dollars !== undefined ? `$${r.usage.dollars.toFixed(2)}` : "?";
+  const cost = s.dollars !== undefined ? `$${s.dollars.toFixed(2)}` : "?";
   const balance = extra.balance !== undefined ? ` (${extra.balance.toLocaleString()} left)` : "";
-  const spend = extra.cacheOnly ? "cache only, 0 credits" : `${r.creditsSpent}/${r.creditCap} credits${balance}`;
+  const spend = extra.cacheOnly ? "cache only, 0 credits" : `${s.credits}/${s.creditCap} credits${balance}`;
   lines.push("");
   if (extra.reportPath) lines.push(` ${c.dim("Quotes and reasons:")} ${extra.reportPath}`);
-  lines.push(c.dim(para(`${r.jobsOnBoard} jobs${many ? ` on ${boards.length} boards` : ""} · ${r.results.length} checked · ${spend} · ${cost} · ${clock(r.ms)}`)));
+  lines.push(c.dim(para(`${s.jobs} jobs${s.many ? ` on ${s.boards} boards` : ""} · ${s.checked} checked · ${spend} · ${cost} · ${clock(s.ms)}`)));
   return lines.join("\n") + "\n";
 }
 
@@ -148,33 +112,8 @@ function link(url: string, text: string): string {
   return `\x1b]8;;${url}\x1b\\${text}\x1b]8;;\x1b\\`;
 }
 
-/** What to do about a job, in a few words. */
-export function nextStep(x: Pick<JobResult, "bucket" | "toCheck" | "reasons">, cacheOnly = false): string {
-  if (x.bucket === "apply") return "Apply";
-  if (x.bucket === "skip") {
-    // The quote behind it is in report.md; cut to fit here it read as noise.
-    const r = x.reasons[0] ?? "";
-    if (/^not remote/.test(r)) return "Not remote from India";
-    if (/link is dead/.test(r)) return "Dead link";
-    if (/^closed/.test(r)) return "Closed";
-    return shortReason(r).replace(/ · ".*$/, "");
-  }
-  const t = `${x.toCheck ?? ""} ${x.reasons.join(" ")}`.toLowerCase();
-  if (/couldn't be opened/.test(t)) return cacheOnly ? "Not in cache; run live" : "Open the link, check it";
-  if (/doesn't clearly rule you out/.test(t)) return "Read its location, decide";
-  const ask = /hire in india|work from india|where you can work|location tag|board's tag|another site/.test(t);
-  const open = /still open|sources disagree on open/.test(t);
-  if (ask && open) return "Ask about India + if open";
-  if (ask) return "Ask if they hire in India";
-  if (open) return "Check it's still open";
-  return "Read the posting";
-}
-
-const firstSentence = (s: string) => s.match(/^.*?[.!?](\s|$)/)?.[0]?.trim() ?? s;
-const clock = (ms: number) => `${Math.floor(ms / 60000)}:${String(Math.floor((ms / 1000) % 60)).padStart(2, "0")}`;
-
-/** "2026-11-27T…" → "Nov 27" */
-const day = (iso: string) => new Date(iso).toLocaleDateString("en-US", { month: "short", day: "numeric" });
+// Kept here too: tests and older callers import it from the report.
+export { nextStep } from "./summary.ts";
 
 const footer = (r: RunReport) =>
   `  ${r.creditsSpent} Context.dev credits (cap ${r.creditCap}) · ${r.usage.calls} model calls, ${r.usage.input.toLocaleString()} in / ${r.usage.output.toLocaleString()} out tokens${r.usage.dollars !== undefined ? ` ≈ $${r.usage.dollars.toFixed(3)}` : ""} · ${(r.ms / 1000).toFixed(0)}s · ${r.model}`;

@@ -5,3 +5,4 @@ data/seen*.json
 data/ledger.jsonl
 .env
 data/boards.json
+.web-dist/
