@@ -76,6 +76,7 @@ export class Session {
       for (const b of report.boards ?? []) if (b.counts) saved.last[urlKey(b.url)] = { at: report.startedAt, ...b.counts };
       saveSaved(SAVED, saved);
     }
+    report.roles = profile.roles;
     writeOutputs(dir, report);
     return { report, dir };
   }
