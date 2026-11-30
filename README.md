@@ -38,11 +38,15 @@ All ticked boards are one run: one shortlist across them, with the same totals (
 
 `job-screener web` serves the same tool as a page at http://localhost:4317 (it takes the same options, like `--cache-only` or `--max-jobs 5`). It has one screen at a time:
 
-1. **Boards:** the same checklist with each board's last result, a box to try and add your own board, a roles box (empty uses your profile), "Check earlier jobs again" (`--fresh`), and the estimate next to the start button.
-2. **Running:** each board (reading, its job count, or couldn't read), the shortlist, and each picked job with what it's doing now. **Stop** keeps the jobs already checked, like Ctrl+C.
-3. **Results:** counts, then a table: jobs to apply to and ask about first, each with an **Apply** button to the company's application page. Click a row for its reasons. Skipped jobs are behind "Show the N skipped". Notes, cost, and a link to the full report follow.
+1. **Find jobs:** the board checklist with each board's last result, a roles box (empty uses your profile), "Check earlier jobs again" (`--fresh`), a box to try and add your own board, and the boards, checks and credit estimate in the header.
+2. **Screening:** counts (jobs found, picked, checked, credits), a live table of the picked jobs with what each is doing, and a panel per board (reading, its job count, or couldn't read). **Stop run** keeps the jobs already checked, like Ctrl+C.
+3. **Results:** counts, then one table: jobs to apply to and to ask about first, each with an **Apply** button to the company's application page. "All checked" adds the skipped ones. Opening a row docks a panel with why it landed there. Notes and a link to the full report follow.
 
-It runs on this computer only: the server listens on 127.0.0.1 and refuses requests from other sites, since a run spends credits. The page is React with [shadcn/ui](https://ui.shadcn.com) parts styled to the [Quartz](https://design.how/systems/quartz) design system (`web/`), built by Bun when the server starts. The terminal and the page share the run (`src/session.ts`) and the summary (`src/summary.ts`), so they say the same things.
+A Light/Dark switch sits in the top bar; it starts on the system setting and remembers your choice.
+
+It runs on this computer only: the server listens on 127.0.0.1 and refuses requests from other sites, since a run spends credits. The terminal and the page share the run (`src/session.ts`) and the summary (`src/summary.ts`), so they say the same things.
+
+**How the page is built.** It's React on the [Quartz](https://design.how/systems/quartz) design system from design.how, installed with shadcn (`npx shadcn@latest add https://design.how/r/quartz/theme.json`, then each component by name into `web/components/quartz/`). Screens are in `web/app/` and use only Quartz components and tokens; the Quartz rules for agents are in `.claude/skills/quartz/SKILL.md`. The palette is Quartz's **Pine** (from the Customize tab on design.how): `web/app/pine.css` holds its exact light and dark values, read from that page. Bun builds the page when the server starts; Quartz's tokens and Pine are served as written after the built CSS, because Tailwind's build rewrites `color-mix()` and dropped some of it. `bun run lint:web` runs Quartz's own lint, and `bun run typecheck` checks both `src/` and `web/`.
 
 ## How it works
 

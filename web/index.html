@@ -1,12 +1,21 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-palette="pine">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Job screener</title>
-    <link rel="stylesheet" href="./styles.css" />
+    <script>
+      // The theme before the first paint: your last choice, else the system's.
+      try {
+        var t = localStorage.getItem("theme");
+        document.documentElement.dataset.theme = t === "light" || t === "dark" ? t : matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+      } catch (e) {
+        document.documentElement.dataset.theme = "light";
+      }
+    </script>
+    <link rel="stylesheet" href="./components/quartz/styles.css" />
   </head>
-  <body>
+  <body class="quartz">
     <div id="root"></div>
     <script type="module" src="./main.tsx"></script>
   </body>

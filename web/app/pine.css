@@ -1,0 +1,80 @@
+/* Quartz's Pine palette, as design.how's Customize tab applies it (Theme, Color: Pine), read from that page on
+   2026-11-30. Pine tints ink and paper a faint green (ink oklch 20% 0.018 171.9) and moves the five kind hues;
+   every other token derives from these channels, as in tokens.css. Set by data-palette="pine" on <html>; the
+   selectors outweigh Quartz's own light and dark blocks. */
+
+html[data-palette="pine"] body.quartz {
+  --ink-c: 20% 0.018 171.9;
+  --paper-c: 99.7% 0.001 159.9;
+  --grey-c: 95.6% 0.003 164.9;
+  --canvas-c: 99.1% 0.001 159.9;
+  --text-on-field-c: 20% 0.018 171.9;
+  --hue-1-mark: oklch(86% 0.09 175);
+  --hue-1-field: oklch(92% 0.067 175);
+  --hue-1-wash: oklch(96.5% 0.03 175);
+  --hue-1-line: oklch(60% 0.075 175);
+  --hue-1-tint: oklch(89% 0.037 175);
+  --hue-1-label: oklch(38% 0.046 175);
+  --hue-2-mark: oklch(82% 0.06 300);
+  --hue-2-field: oklch(90% 0.045 300);
+  --hue-2-wash: oklch(96% 0.022 300);
+  --hue-2-line: oklch(58% 0.056 300);
+  --hue-2-tint: oklch(89% 0.037 300);
+  --hue-2-label: oklch(38% 0.046 300);
+  --hue-3-mark: oklch(72% 0.075 230);
+  --hue-3-field: oklch(82% 0.045 230);
+  --hue-3-wash: oklch(94.5% 0.015 230);
+  --hue-3-line: oklch(52% 0.112 230);
+  --hue-3-tint: oklch(89% 0.037 230);
+  --hue-3-label: oklch(38% 0.046 230);
+  --hue-4-mark: oklch(72% 0.082 270);
+  --hue-4-field: oklch(83% 0.048 270);
+  --hue-4-wash: oklch(95% 0.019 270);
+  --hue-4-line: oklch(54% 0.112 270);
+  --hue-4-tint: oklch(89% 0.037 270);
+  --hue-4-label: oklch(38% 0.046 270);
+  --hue-5-mark: oklch(75% 0.075 140);
+  --hue-5-field: oklch(90% 0.052 140);
+  --hue-5-wash: oklch(96% 0.026 140);
+  --hue-5-line: oklch(52% 0.067 140);
+  --hue-5-tint: oklch(89% 0.037 140);
+  --hue-5-label: oklch(38% 0.046 140);
+}
+
+html[data-palette="pine"][data-theme="dark"] body.quartz {
+  --ink-c: 96.5% 0.004 159.9;
+  --paper-c: 18.5% 0.012 171.9;
+  --grey-c: 23.5% 0.013 171.9;
+  --canvas-c: 15% 0.01 171.9;
+  --text-on-field-c: 20% 0.018 171.9;
+  --hue-1-mark: oklch(86% 0.09 175);
+  --hue-1-field: oklch(92% 0.067 175);
+  --hue-1-wash: oklch(31% 0.045 175);
+  --hue-1-line: oklch(86% 0.09 175);
+  --hue-1-tint: oklch(30% 0.034 175);
+  --hue-1-label: oklch(88% 0.041 175);
+  --hue-2-mark: oklch(82% 0.06 300);
+  --hue-2-field: oklch(90% 0.045 300);
+  --hue-2-wash: oklch(31% 0.037 300);
+  --hue-2-line: oklch(82% 0.06 300);
+  --hue-2-tint: oklch(30% 0.034 300);
+  --hue-2-label: oklch(88% 0.041 300);
+  --hue-3-mark: oklch(72% 0.075 230);
+  --hue-3-field: oklch(82% 0.045 230);
+  --hue-3-wash: oklch(31% 0.06 230);
+  --hue-3-line: oklch(72% 0.075 230);
+  --hue-3-tint: oklch(30% 0.034 230);
+  --hue-3-label: oklch(88% 0.041 230);
+  --hue-4-mark: oklch(72% 0.082 270);
+  --hue-4-field: oklch(83% 0.048 270);
+  --hue-4-wash: oklch(31% 0.067 270);
+  --hue-4-line: oklch(72% 0.082 270);
+  --hue-4-tint: oklch(30% 0.034 270);
+  --hue-4-label: oklch(88% 0.041 270);
+  --hue-5-mark: oklch(75% 0.075 140);
+  --hue-5-field: oklch(90% 0.052 140);
+  --hue-5-wash: oklch(31% 0.041 140);
+  --hue-5-line: oklch(75% 0.075 140);
+  --hue-5-tint: oklch(30% 0.034 140);
+  --hue-5-label: oklch(88% 0.041 140);
+}
