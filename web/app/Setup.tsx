@@ -5,7 +5,7 @@ import type { BoardRow, State, TryResult } from "../../src/api.ts";
 import { estimateCredits } from "../../src/estimate.ts";
 import { api } from "@/lib/api.ts";
 import { Button } from "@/components/quartz/ui/button";
-import { Card, CardAction, CardContent, CardHeader, CardMeta, CardTitle } from "@/components/quartz/ui/card";
+import { Card, CardAction, CardContent, CardFooter, CardHeader, CardMeta, CardTitle } from "@/components/quartz/ui/card";
 import { Checkbox } from "@/components/quartz/ui/checkbox";
 import { Field, FieldDescription, FieldError, FieldLabel } from "@/components/quartz/ui/field";
 import { Input } from "@/components/quartz/ui/input";
@@ -28,15 +28,17 @@ export function Setup({ state, onState, onStarted, onBack }: { state: State; onS
   const all = n === state.boards.length;
   const { maxJobs, maxCredits, cacheOnly } = state.settings;
   const setBar = useContext(BarContext);
-  const headerEnd = useRef<HTMLDivElement>(null);
-  const [headerGone, setHeaderGone] = useState(false);
+  // The start button sits under the roles, where you finish. While it's off screen (a phone, scrolled), the top bar has it.
+  const startRow = useRef<HTMLDivElement>(null);
+  const [startHidden, setStartHidden] = useState(false);
   useEffect(() => {
-    const el = headerEnd.current;
+    const el = startRow.current;
     if (!el) return;
-    const io = new IntersectionObserver(([e]) => setHeaderGone(!e!.isIntersecting && e!.boundingClientRect.top < 0));
+    const io = new IntersectionObserver(([e]) => setStartHidden(!e!.isIntersecting));
     io.observe(el);
     return () => io.disconnect();
   }, []);
+  const label = n ? `Screen ${n} board${n === 1 ? "" : "s"}` : "Tick a board";
 
   const tick = (url: string, on: boolean) =>
     setTicked((t) => {
@@ -72,12 +74,8 @@ export function Setup({ state, onState, onStarted, onBack }: { state: State; onS
                 Back to results
               </Button>
             )}
-            <Button disabled={!n} pending={starting} pendingLabel="Starting" onClick={start}>
-              {n ? `Screen ${n} board${n === 1 ? "" : "s"}` : "Tick a board"}
-            </Button>
           </PageHeaderActions>
         </PageHeaderRow>
-        <div ref={headerEnd} aria-hidden className="h-0" />
         <PageHeaderStats aria-label="This run">
           <PageHeaderStat label="Boards" value={n} />
           <PageHeaderStat label="Jobs checked" value={maxJobs} detail="at most" />
@@ -85,14 +83,7 @@ export function Setup({ state, onState, onStarted, onBack }: { state: State; onS
         </PageHeaderStats>
       </PageHeader>
 
-      <BarButton show={headerGone} setBar={setBar} disabled={!n} pending={starting} onClick={start} label={n ? `Screen ${n} board${n === 1 ? "" : "s"}` : "Tick a board"} />
-
-      {error && (
-        <Alert status="fail">
-          <AlertTitle>The run didn't start</AlertTitle>
-          <AlertDescription>{error}</AlertDescription>
-        </Alert>
-      )}
+      <BarButton show={startHidden} setBar={setBar} disabled={!n} pending={starting} onClick={start} label={label} />
 
       <div className="grid items-start gap-6 lg:grid-cols-[3fr_2fr]">
         <Card role="group" aria-labelledby="boards-title">
@@ -127,8 +118,19 @@ export function Setup({ state, onState, onStarted, onBack }: { state: State; onS
           </ul>
         </Card>
 
-        <div className="flex flex-col gap-6">
-          <Card role="group" aria-labelledby="run-title">
+        <div className="flex flex-col gap-6 lg:sticky lg:top-20">
+          <Card
+            role="group"
+            aria-labelledby="run-title"
+            render={
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  if (n && !starting) start();
+                }}
+              />
+            }
+          >
             <CardHeader>
               <CardTitle id="run-title">This run</CardTitle>
             </CardHeader>
@@ -145,7 +147,21 @@ export function Setup({ state, onState, onStarted, onBack }: { state: State; onS
                   <span className="type-body-sm text-text-2">Jobs checked in the last 14 days are skipped unless this is ticked.</span>
                 </span>
               </label>
+              {error && (
+                <Alert status="fail" size="sm">
+                  <AlertTitle>The run didn't start</AlertTitle>
+                  <AlertDescription>{error}</AlertDescription>
+                </Alert>
+              )}
             </CardContent>
+            <CardFooter className="justify-between gap-3">
+              <span className="type-body-sm text-text-3">{cacheOnly ? "Cache only, 0 credits" : `About ${estimateCredits(n, maxJobs, maxCredits)} of ${maxCredits} credits`}</span>
+              <div ref={startRow}>
+                <Button type="submit" disabled={!n} pending={starting} pendingLabel="Starting">
+                  {label}
+                </Button>
+              </div>
+            </CardFooter>
           </Card>
 
           <AddBoard
@@ -160,12 +176,15 @@ export function Setup({ state, onState, onStarted, onBack }: { state: State; onS
   );
 }
 
-/** The start button again in the top bar, while the header's own is scrolled away. Renders nothing here. */
+/** The start button again in the top bar, while the one under the roles is off screen. Renders nothing here. */
 function BarButton({ show, setBar, label, disabled, pending, onClick }: { show: boolean; setBar: (n: ReactNode) => void; label: string; disabled: boolean; pending: boolean; onClick: () => void }) {
+  // Always the latest start, so the bar's button sends the roles as typed now.
+  const latest = useRef(onClick);
+  latest.current = onClick;
   useEffect(() => {
     setBar(
       show ? (
-        <Button size="sm" disabled={disabled} pending={pending} pendingLabel="Starting" onClick={onClick}>
+        <Button size="sm" disabled={disabled} pending={pending} pendingLabel="Starting" onClick={() => latest.current()}>
           {label}
         </Button>
       ) : null,

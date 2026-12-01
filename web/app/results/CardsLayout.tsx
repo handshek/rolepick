@@ -1,5 +1,5 @@
 // The jobs as cards, grouped by result under a heading that says what the group means. A card holds what you
-// need to decide at a glance: board, pay, role, company, three checks and the one line that matters. Research
+// need to decide at a glance: board, pay, role, company, three checks and the one line that matters. Findings
 // opens a drawer with every check, the quote behind it, the checker's summary and Apply.
 
 import { useState } from "react";
@@ -31,7 +31,7 @@ export function CardsLayout({ rows }: { rows: Row[] }) {
           ) : (
             <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
               {g.rows.map((r) => (
-                <JobCard key={r.id} row={r} onResearch={() => setOpenId(r.id)} />
+                <JobCard key={r.id} row={r} onFindings={() => setOpenId(r.id)} />
               ))}
             </div>
           )}
@@ -68,7 +68,7 @@ export function CardsLayout({ rows }: { rows: Row[] }) {
   );
 }
 
-function JobCard({ row: r, onResearch }: { row: Row; onResearch: () => void }) {
+function JobCard({ row: r, onFindings }: { row: Row; onFindings: () => void }) {
   return (
     <Card aria-label={`${r.role} at ${r.company}`} className="min-w-0">
       <div className="flex flex-1 flex-col gap-2.5 px-4 pt-3.5 pb-3">
@@ -90,9 +90,9 @@ function JobCard({ row: r, onResearch }: { row: Row; onResearch: () => void }) {
         <p className="line-clamp-2 type-body-sm text-text-1">{whyLine(r)}</p>
       </div>
       <CardFooter className="justify-between">
-        <Button variant="ghost" size="sm" onClick={onResearch}>
+        <Button variant="ghost" size="sm" onClick={onFindings}>
           <Icon icon={Search} size={12} />
-          Research
+          Findings
         </Button>
         <ApplyLink row={r} size="sm" />
       </CardFooter>
