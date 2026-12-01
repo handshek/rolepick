@@ -4,13 +4,14 @@
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { writeAtomic } from "./web.ts";
+import { isLevel, type LevelId } from "./levels.ts";
 import { urlKey } from "./verify.ts";
 
 export type BoardRef = { name: string; url: string; note?: string };
 export type OwnBoard = BoardRef & { addedAt: string; jobsWhenAdded: number };
 /** How a board's jobs came out in the last run that screened it. */
 export type LastResult = { at: string; apply: number; maybe: number; skip: number };
-export type Saved = { own: OwnBoard[]; selection: string[]; last: Record<string, LastResult> };
+export type Saved = { own: OwnBoard[]; selection: string[]; last: Record<string, LastResult>; /** The Level picked last on the home page. */ level?: LevelId };
 
 /** The picked boards, from boards.json in the repo. */
 export function pickedBoards(repo: string): BoardRef[] {
@@ -25,7 +26,7 @@ export function loadSaved(file: string): Saved {
   if (!existsSync(file)) return EMPTY();
   try {
     const d = JSON.parse(readFileSync(file, "utf8"));
-    return { own: Array.isArray(d.own) ? d.own : [], selection: Array.isArray(d.selection) ? d.selection : [], last: d.last && typeof d.last === "object" ? d.last : {} };
+    return { own: Array.isArray(d.own) ? d.own : [], selection: Array.isArray(d.selection) ? d.selection : [], last: d.last && typeof d.last === "object" ? d.last : {}, ...(isLevel(d.level) ? { level: d.level } : {}) };
   } catch {
     return EMPTY();
   }

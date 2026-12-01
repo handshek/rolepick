@@ -12,3 +12,72 @@ body.quartz .mark-ok { color: var(--hue-5-line); }
 /* The top bar: full width and sticky. Its hairline shows only once the page has scrolled under it. */
 body.quartz .app-bar { position: sticky; top: 0; z-index: 40; background: var(--surface-canvas); transition: box-shadow var(--dur-fast, 120ms) ease; }
 body.quartz .app-bar[data-scrolled] { box-shadow: inset 0 -1px 0 var(--border-hair); }
+
+/* The top bar lets the home pattern show through until the page scrolls under it. */
+body.quartz .app-bar:not([data-scrolled]) { background: transparent; }
+
+/* The home page pattern (web/DESIGN.md, Background): Nucleo's grid-dashed-3, x-grid-pixel and snow-grid-4 stacked on
+   one 48px tile, each its own layer of ink, inside a soft S-curve that is high at the sides and dips under the search.
+   It drifts one tile every 36s, and a light (the same tile, stronger) travels along the curve every 16s.
+   Transform and opacity only. */
+body.quartz .home-bg {
+  --tile-1: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='48' height='48'%3E%3Cpath d='M48 43V46H47V43H48M48 37V40H47V37H48M48 31V34H47V31H48M48 25V28H47V25H48M48 19V22H47V19H48M48 13V16H47V13H48M48 7V10H47V7H48M48 1V4H47V1H48M36 43V46H35V43H36M36 37V40H35V37H36M36 31V34H35V31H36M36 25V28H35V25H36M36 19V22H35V19H36M36 13V16H35V13H36M36 7V10H35V7H36M36 1V4H35V1H36M24 43V46H23V43H24M24 37V40H23V37H24M24 31V34H23V31H24M24 25V28H23V25H24M24 19V22H23V19H24M24 13V16H23V13H24M24 7V10H23V7H24M24 1V4H23V1H24M12 43V46H11V43H12M12 37V40H11V37H12M12 31V34H11V31H12M12 25V28H11V25H12M12 19V22H11V19H12M12 13V16H11V13H12M12 7V10H11V7H12M12 1V4H11V1H12M4 48L1 48L1 47L4 47L4 48M10 48L7 48L7 47L10 47L10 48M16 48L13 48L13 47L16 47L16 48M22 48L19 48L19 47L22 47L22 48M28 48L25 48L25 47L28 47L28 48M34 48L31 48L31 47L34 47L34 48M40 48L37 48L37 47L40 47L40 48M46 48L43 48L43 47L46 47L46 48M4 36L1 36L1 35L4 35L4 36M10 36L7 36L7 35L10 35L10 36M4 24L1 24L1 23L4 23L4 24M16 36L13 36L13 35L16 35L16 36M22 36L19 36L19 35L22 35L22 36M28 36L25 36L25 35L28 35L28 36M34 36L31 36L31 35L34 35L34 36M40 36L37 36L37 35L40 35L40 36M46 36L43 36L43 35L46 35L46 36M10 24L7 24L7 23L10 23L10 24M16 24L13 24L13 23L16 23L16 24M22 24L19 24L19 23L22 23L22 24M28 24L25 24L25 23L28 23L28 24M34 24L31 24L31 23L34 23L34 24M40 24L37 24L37 23L40 23L40 24M46 24L43 24L43 23L46 23L46 24M4 12L1 12L1 11L4 11L4 12M10 12L7 12L7 11L10 11L10 12M16 12L13 12L13 11L16 11L16 12M22 12L19 12L19 11L22 11L22 12M28 12L25 12L25 11L28 11L28 12M34 12L31 12L31 11L34 11L34 12M40 12L37 12L37 11L40 11L40 12M46 12L43 12L43 11L46 11L46 12'/%3E%3C/svg%3E");
+  --tile-2: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='48' height='48'%3E%3Cpath d='M22 26H21V25H22V26M26 26H25V25H26V26M23 25H22V24H23V25M25 25H24V24H25V25M24 24H23V23H24V24M23 23H22V22H23V23M25 23H24V22H25V23M22 22H21V21H22V22M26 22H25V21H26V22'/%3E%3C/svg%3E");
+  --tile-3: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='48' height='48'%3E%3Cpath d='M48 52H47V49H48V52M45 51H44V50H45V51M51 51H50V50H51V51M46 50H45V49H46V50M50 50H49V49H50V50M46 48H43V47H46V48M52 48H49V47H52V48M46 46H45V45H46V46M48 46H47V43H48V46M50 46H49V45H50V46M45 45H44V44H45V45M51 45H50V44H51V45M48 4H47V1H48V4M45 3H44V2H45V3M51 3H50V2H51V3M46 2H45V1H46V2M50 2H49V1H50V2M46 0H43V-1H46V0M52 0H49V-1H52V0M46 -2H45V-3H46V-2M48 -2H47V-5H48V-2M50 -2H49V-3H50V-2M45 -3H44V-4H45V-3M51 -3H50V-4H51V-3M0 52H-1V49H0V52M-3 51H-4V50H-3V51M3 51H2V50H3V51M-2 50H-3V49H-2V50M2 50H1V49H2V50M-2 48H-5V47H-2V48M4 48H1V47H4V48M-2 46H-3V45H-2V46M0 46H-1V43H0V46M2 46H1V45H2V46M-3 45H-4V44H-3V45M3 45H2V44H3V45M0 4H-1V1H0V4M-3 3H-4V2H-3V3M3 3H2V2H3V3M-2 2H-3V1H-2V2M2 2H1V1H2V2M-2 0H-5V-1H-2V0M4 0H1V-1H4V0M-2 -2H-3V-3H-2V-2M0 -2H-1V-5H0V-2M2 -2H1V-3H2V-2M-3 -3H-4V-4H-3V-3M3 -3H2V-4H3V-3'/%3E%3C/svg%3E");
+  position: absolute; inset: 0 0 auto; height: 620px; overflow: hidden; pointer-events: none;
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1200 700' preserveAspectRatio='none'%3E%3Cfilter id='b' x='-20%25' y='-30%25' width='140%25' height='160%25'%3E%3CfeGaussianBlur stdDeviation='42'/%3E%3C/filter%3E%3Cpath d='M-120 70 C 180 20, 330 640, 600 630 S 1020 40, 1320 90' stroke='black' stroke-width='190' fill='none' stroke-linecap='round' filter='url(%23b)'/%3E%3C/svg%3E") 0 0 / 100% 100% no-repeat;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1200 700' preserveAspectRatio='none'%3E%3Cfilter id='b' x='-20%25' y='-30%25' width='140%25' height='160%25'%3E%3CfeGaussianBlur stdDeviation='42'/%3E%3C/filter%3E%3Cpath d='M-120 70 C 180 20, 330 640, 600 630 S 1020 40, 1320 90' stroke='black' stroke-width='190' fill='none' stroke-linecap='round' filter='url(%23b)'/%3E%3C/svg%3E") 0 0 / 100% 100% no-repeat;
+  animation: home-fade 1.2s cubic-bezier(0.23, 1, 0.32, 1) both;
+}
+body.quartz .home-bg .drift { position: absolute; left: -48px; top: -48px; width: calc(100% + 96px); height: calc(100% + 96px); animation: home-drift 36s linear infinite; }
+body.quartz .home-bg .tile { position: absolute; inset: 0; background: var(--ink); opacity: 0.09; -webkit-mask-repeat: repeat; mask-repeat: repeat; -webkit-mask-size: 48px 48px; mask-size: 48px 48px; }
+body.quartz .home-bg .t1 { -webkit-mask-image: var(--tile-1); mask-image: var(--tile-1); }
+body.quartz .home-bg .t2 { -webkit-mask-image: var(--tile-2); mask-image: var(--tile-2); }
+body.quartz .home-bg .t3 { -webkit-mask-image: var(--tile-3); mask-image: var(--tile-3); }
+body.quartz .home-bg .light { position: absolute; left: 0; top: 0; width: 420px; height: 420px; -webkit-mask: radial-gradient(closest-side, black, transparent); mask: radial-gradient(closest-side, black, transparent); animation: home-light 16s linear infinite; will-change: transform; }
+/* The light moves; the tile inside it moves back the same amount, so the brighter copy stays on the grid. */
+body.quartz .home-bg .light-tiles { position: absolute; left: 0; top: 0; width: 100vw; height: 620px; animation: home-light-back 16s linear infinite; will-change: transform; }
+body.quartz .home-bg .light .tile { opacity: 0.3; }
+/* The light follows the curve as a share of the width, so it stays on it at any width. */
+@keyframes home-light {
+  0% { transform: translate(calc(-20vw - 210px), -170px); }
+  12% { transform: translate(calc(15.6vw - 210px), -80px); }
+  24% { transform: translate(calc(31.2vw - 210px), 170px); }
+  36% { transform: translate(calc(50vw - 210px), 340px); }
+  48% { transform: translate(calc(68.8vw - 210px), 170px); }
+  60% { transform: translate(calc(84.4vw - 210px), -80px); }
+  72%, 100% { transform: translate(calc(117vw - 210px), -170px); }
+}
+@keyframes home-light-back {
+  0% { transform: translate(calc(20vw + 210px), 170px); }
+  12% { transform: translate(calc(-15.6vw + 210px), 80px); }
+  24% { transform: translate(calc(-31.2vw + 210px), -170px); }
+  36% { transform: translate(calc(-50vw + 210px), -340px); }
+  48% { transform: translate(calc(-68.8vw + 210px), -170px); }
+  60% { transform: translate(calc(-84.4vw + 210px), 80px); }
+  72%, 100% { transform: translate(calc(-117vw + 210px), 170px); }
+}
+@keyframes home-drift { to { transform: translate(48px, 48px); } }
+@keyframes home-fade { from { opacity: 0; } }
+@keyframes home-rise { from { opacity: 0; transform: translateY(8px); } }
+body.quartz .home-rise { animation: home-rise 0.6s cubic-bezier(0.23, 1, 0.32, 1) both; }
+@media (prefers-reduced-motion: reduce) {
+  body.quartz .home-bg .drift { animation: none; }
+  body.quartz .home-bg .light { display: none; }
+  body.quartz .home-rise { animation-name: home-fade; }
+}
+
+/* A value the resume filled in wears Pine's wash, so it reads as the app's guess, not your choice. Editing it clears it. */
+body.quartz [data-from-resume] { background-color: var(--hue-1-wash); }
+body.quartz .home-rise[data-delay="1"] { animation-delay: 60ms; }
+body.quartz .home-rise[data-delay="2"] { animation-delay: 90ms; }
+body.quartz .home-rise[data-delay="3"] { animation-delay: 120ms; }
+body.quartz .home-rise[data-delay="4"] { animation-delay: 150ms; }
+/* Light ink on the dark canvas reads stronger than dark ink on the light one, so the pattern steps down in dark. */
+html[data-theme="dark"] body.quartz .home-bg .tile { opacity: 0.055; }
+html[data-theme="dark"] body.quartz .home-bg .light .tile { opacity: 0.18; }
+
+/* The Level menu's trigger in the home search bar: a 44px segment like the role field beside it. */
+body.quartz .bar-segment { display: flex; align-items: center; justify-content: space-between; gap: 8px; height: var(--control-lg); padding: 0 12px; border-radius: var(--radius-soft); font: var(--type-button); color: var(--text-1); cursor: pointer; transition: background-color 120ms ease; }
+body.quartz .bar-segment[data-popup-open] { background-color: var(--surface-pressed); }
+@media (hover: hover) and (pointer: fine) { body.quartz .bar-segment:hover { background-color: var(--surface-hover); } }

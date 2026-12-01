@@ -5,7 +5,7 @@ import type { RunView, State } from "../../src/api.ts";
 import { Alert, AlertDescription, AlertTitle } from "@/components/quartz/ui/alert";
 import { SegmentedControl, SegmentedControlItem } from "@/components/quartz/ui/segmented-control";
 import { api, watchRun } from "@/lib/api.ts";
-import { Setup } from "./Setup.tsx";
+import { Home } from "./Home.tsx";
 import { Running } from "./Running.tsx";
 import { Results } from "./Results.tsx";
 import { HostsContext } from "./results/shared.tsx";
@@ -56,7 +56,7 @@ export function App() {
   else if (run && !setup) screen = run.status === "running" ? <Running run={run} /> : <Results run={run} onNew={() => setSetup(true)} />;
   else
     screen = (
-      <Setup
+      <Home
         state={state}
         onState={setState}
         onBack={run?.status === "done" ? () => setSetup(false) : undefined}
@@ -68,11 +68,15 @@ export function App() {
       />
     );
 
+  // The home page sits in a narrower, centred column; the run and the results use the full container.
+  const home = !!state && !loadError && !(run && !setup);
+  const width = home ? "box-content max-w-220" : "w-full max-w-(--container)";
+
   return (
     <BarContext.Provider value={setBarAction}>
       <HostsContext.Provider value={hosts}>
         <div className="app-bar" data-scrolled={scrolled ? "" : undefined}>
-          <header className="mx-auto flex h-(--topbar) w-full max-w-(--container) items-center justify-between gap-3 px-(--gutter-sm) sm:px-(--gutter)">
+          <header className={`mx-auto flex h-(--topbar) ${width} items-center justify-between gap-3 px-(--gutter-sm) sm:px-(--gutter)`}>
             <span className="type-label text-text-2">Job screener</span>
             <div className="flex items-center gap-3">
               {barAction}

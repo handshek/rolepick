@@ -4,6 +4,11 @@
 import type { Progress } from "./progress.ts";
 import type { Summary } from "./summary.ts";
 import type { LastResult } from "./boards.ts";
+import type { LevelId } from "./levels.ts";
+import type { RecentSearch } from "./recent.ts";
+
+export type { LevelId, RecentSearch };
+export type { ResumeRead } from "./resume.ts";
 
 export type BoardRow = {
   name: string;
@@ -40,6 +45,10 @@ export type State = {
   boards: BoardRow[];
   /** The profile's roles, used when a run names none. */
   roles: string[];
+  /** The Level picked last. */
+  level: LevelId;
+  /** The last few searches, newest first. Empty on a first visit. */
+  recent: RecentSearch[];
   settings: { maxJobs: number; maxCredits: number; model: string; cacheOnly: boolean };
   run?: RunView;
 };

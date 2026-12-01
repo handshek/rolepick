@@ -14,6 +14,9 @@ import { newProgress, onEvent } from "./progress.ts";
 import { summarize } from "./summary.ts";
 import type { BoardRow, RunView, State, TryResult } from "./api.ts";
 import { boardIcon, iconHost, iconResponse, type Icon } from "./icons.ts";
+import { isLevel } from "./levels.ts";
+import { recentSearches } from "./recent.ts";
+import { readResume, resumeFile } from "./resume.ts";
 
 const PORT = 4317;
 
@@ -121,7 +124,7 @@ export class App {
     const ticked = new Set(saved.selection.map(urlKey));
     const boards: BoardRow[] = allBoards(pickedBoards(REPO), saved).map((b) => ({ name: b.name, url: b.url, note: b.note, own: b.own, selected: ticked.has(urlKey(b.url)), last: saved.last[urlKey(b.url)] }));
     const { maxJobs, maxCredits, model, cacheOnly } = this.o;
-    return { boards, roles: this.o.roles ?? this.o.profile.roles, settings: { maxJobs, maxCredits, model, cacheOnly }, run: this.view() };
+    return { boards, roles: this.o.roles ?? this.o.profile.roles, level: saved.level ?? "profile", recent: recentSearches(join(REPO, "runs")), settings: { maxJobs, maxCredits, model, cacheOnly }, run: this.view() };
   }
 
   private async api(req: Request, path: string): Promise<Response> {
@@ -163,6 +166,15 @@ export class App {
       case "POST /api/run":
         return this.start(body);
 
+      case "POST /api/resume": {
+        const file = resumeFile(body);
+        if (typeof file === "string") return json({ error: file }, 400);
+        const read = await readResume(file, this.session.model, this.session.usage).catch((e: Error) => {
+          throw new Error(`Couldn't read that resume: ${e.message.split("\n")[0]}`);
+        });
+        return json(read);
+      }
+
       case "POST /api/run/stop":
         this.stop();
         return json(this.state());
@@ -187,7 +199,9 @@ export class App {
     const refs: BoardRef[] = all.filter((b) => want.has(urlKey(b.url))).map(({ name, url, note }) => ({ name, url, note }));
     if (!refs.length) return json({ error: "Tick at least one board." }, 400);
     const roles = (Array.isArray(body.roles) ? body.roles : []).map((r) => String(r).trim()).filter(Boolean).slice(0, 10);
+    const level = isLevel(body.level) ? body.level : "profile";
     saved.selection = refs.map((r) => r.url);
+    saved.level = level;
     saveSaved(SAVED, saved);
 
     const session = new Session(this.o);
@@ -208,7 +222,7 @@ export class App {
       .run(refs, (e) => {
         onEvent(run.progress, e as { kind: string });
         this.push();
-      }, { signal: run.abort.signal, roles: run.roles, fresh: body.fresh === true || this.o.fresh })
+      }, { signal: run.abort.signal, roles: run.roles, level, fresh: body.fresh === true || this.o.fresh })
       .then(({ report, dir }) => {
         run.summary = summarize(report, this.o.cacheOnly, { add: "Tick “Check earlier jobs again” to check them again.", does: "“Check earlier jobs again” checks them again" });
         run.reportFile = join(REPO, dir, "report.md");
