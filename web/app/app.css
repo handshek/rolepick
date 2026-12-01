@@ -23,12 +23,12 @@ body.quartz .home-bg {
   position: absolute; inset: 0 0 auto; height: 660px; overflow: hidden; pointer-events: none;
   animation: home-fade 1.2s cubic-bezier(0.23, 1, 0.32, 1) both;
 }
-/* Each bracket is a 280px box with its inner arm 248px in. From 1440px wide that arm runs 52px outside the column
-   (column left = 50% - 440px); narrower, the gap shrinks so the tips stay on screen, to 28px inside it at 1280px. */
-body.quartz .home-bg { --bracket-gap: clamp(-28px, (100vw - 1440px) / 2 + 52px, 52px); }
+/* Each bracket is a 280px box with its inner arm 248px in, always 100px outside the column (column left =
+   50% - 440px), so its soft edge stays about 24px clear of the content at any width. On a narrower screen the
+   brackets run off the edges instead of moving in (Doop "BG study A2 · Brackets, further out"). */
 body.quartz .home-bg .bracket { position: absolute; top: 0; width: 280px; height: 660px; mask-size: 100% 100%; mask-repeat: no-repeat; }
-body.quartz .home-bg .bracket.left { left: calc(50% - 440px - 248px - var(--bracket-gap)); mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 280 660'%3E%3Cfilter id='b' x='-50%25' y='-50%25' width='200%25' height='200%25'%3E%3CfeGaussianBlur stdDeviation='18'/%3E%3C/filter%3E%3Cpath d='M248 52 C 256 150, 164 228, 134 322 C 164 418, 256 500, 248 600' stroke='black' stroke-width='130' fill='none' stroke-linecap='round' stroke-linejoin='round' filter='url(%23b)'/%3E%3C/svg%3E"); }
-body.quartz .home-bg .bracket.right { right: calc(50% - 440px - 248px - var(--bracket-gap)); mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 280 660'%3E%3Cfilter id='b' x='-50%25' y='-50%25' width='200%25' height='200%25'%3E%3CfeGaussianBlur stdDeviation='18'/%3E%3C/filter%3E%3Cpath d='M32 52 C 24 150, 116 228, 146 322 C 116 418, 24 500, 32 600' stroke='black' stroke-width='130' fill='none' stroke-linecap='round' stroke-linejoin='round' filter='url(%23b)'/%3E%3C/svg%3E"); }
+body.quartz .home-bg .bracket.left { left: calc(50% - 440px - 348px); mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 280 660'%3E%3Cfilter id='b' x='-50%25' y='-50%25' width='200%25' height='200%25'%3E%3CfeGaussianBlur stdDeviation='18'/%3E%3C/filter%3E%3Cpath d='M248 52 C 256 150, 164 228, 134 322 C 164 418, 256 500, 248 600' stroke='black' stroke-width='130' fill='none' stroke-linecap='round' stroke-linejoin='round' filter='url(%23b)'/%3E%3C/svg%3E"); }
+body.quartz .home-bg .bracket.right { right: calc(50% - 440px - 348px); mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 280 660'%3E%3Cfilter id='b' x='-50%25' y='-50%25' width='200%25' height='200%25'%3E%3CfeGaussianBlur stdDeviation='18'/%3E%3C/filter%3E%3Cpath d='M32 52 C 24 150, 116 228, 146 322 C 116 418, 24 500, 32 600' stroke='black' stroke-width='130' fill='none' stroke-linecap='round' stroke-linejoin='round' filter='url(%23b)'/%3E%3C/svg%3E"); }
 body.quartz .home-bg .tiles { position: absolute; inset: 0; mask-image: var(--tile-1), var(--tile-2), var(--tile-3); mask-size: 48px 48px; mask-repeat: repeat; }
 body.quartz .home-bg .tile { position: absolute; inset: 0; background: var(--ink); opacity: 0.08; }
 body.quartz .home-bg .spot { position: absolute; left: 0; top: 0; width: 300px; height: 300px; border-radius: 50%; background: radial-gradient(closest-side, var(--ink), transparent); opacity: 0.35; will-change: transform; animation: 14s cubic-bezier(0.45, 0, 0.55, 1) infinite; }
@@ -49,8 +49,8 @@ body.quartz .home-bg .right .spot { animation-name: home-light-up; }
   75% { transform: translate(-74px, 40px); }
   100% { transform: translate(-120px, -240px); }
 }
-/* No room beside the column: the brackets would sit behind the content, so they go. */
-@media (max-width: 1099px) { body.quartz .home-bg { display: none; } }
+/* Under 1200px only a sliver of each bracket would be left on screen, so they go. */
+@media (max-width: 1199px) { body.quartz .home-bg { display: none; } }
 @keyframes home-fade { from { opacity: 0; } }
 @keyframes home-rise { from { opacity: 0; transform: translateY(8px); } }
 body.quartz .home-rise { animation: home-rise 0.6s cubic-bezier(0.23, 1, 0.32, 1) both; }
