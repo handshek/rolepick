@@ -6,8 +6,9 @@ import type { Summary } from "./summary.ts";
 import type { LastResult } from "./boards.ts";
 import type { LevelId } from "./levels.ts";
 import type { RecentSearch } from "./recent.ts";
+import type { Region, Search, Workplace } from "./search.ts";
 
-export type { LevelId, RecentSearch };
+export type { LevelId, RecentSearch, Region, Search, Workplace };
 export type { ResumeRead } from "./resume.ts";
 
 export type BoardRow = {
@@ -45,8 +46,10 @@ export type State = {
   boards: BoardRow[];
   /** The profile's roles, used when a run names none. */
   roles: string[];
-  /** The Level picked last. */
-  level: LevelId;
+  /** The last search, remembered in data/boards.json. A first visit has every list empty. */
+  search: { roles: string[]; levels: LevelId[]; workplaces: Workplace[]; regions: Region[] };
+  /** Roles the person added themselves, kept for next time (data/boards.json). */
+  ownRoles: string[];
   /** The last few searches, newest first. Empty on a first visit. */
   recent: RecentSearch[];
   settings: { maxJobs: number; maxCredits: number; model: string; cacheOnly: boolean };

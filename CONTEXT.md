@@ -50,6 +50,6 @@ A job checked in an earlier run (last 14 days). It isn't checked again, but its 
 
 ## Flagged ambiguities
 
-- "Someone from a different country" meant boards from other countries, not people living elsewhere. The person screened for still works remotely from India.
+- "Someone from a different country" meant boards from other countries, not people living elsewhere. The terminal still screens for remote from India; the web page asks where (Workplace × Region, `src/search.ts`).
 
 - "Job board" was used for both a job site and a company's careers page. Resolved: both are a **Board**.

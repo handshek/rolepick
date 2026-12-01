@@ -19,6 +19,7 @@ import { BOARD_LISTING, CHECKS, type Candidate, type Claim, type Page, type Prof
 import { BudgetError, type Web } from "./web.ts";
 import type { Usage } from "./llm.ts";
 import { norm, urlKey, verifyClaims } from "./verify.ts";
+import { DEFAULT_WHERE, phrases, ruleOf, type Where } from "./search.ts";
 
 export const WINDOW = 6_000; // chars of a page shown per read_page call
 
@@ -46,12 +47,28 @@ const tools = {
   }),
 };
 
+/** The location check in words, for the person's search (search.ts). */
+export function locationRule(where: Where = DEFAULT_WHERE): string {
+  const p = phrases(where);
+  if (p.off) return "This person can work anywhere and in any arrangement, so nothing here rules a job out. Report meets with a quote saying where the job is or how it's worked, if the posting says; otherwise unknown. Never conflicts.";
+  const wants = p.wants.length === 1 ? p.wants[0] : `any one of these: ${p.wants.map((w, i) => `(${i + 1}) ${w}`).join("; ")}`;
+  const office = ruleOf(where).off === false && p.wants.some((w) => /office in/.test(w));
+  return `Does the job fit where this person wants to work? They want ${wants}. meets = the posting says it is that${office ? " (for hybrid or on-site, it says the office is in one of those places)" : ""}. conflicts = it rules that out, for example: ${p.rulesOut}.`;
+}
+
 function system(p: Profile): string {
+  const where = p.where ?? DEFAULT_WHERE;
+  const r = ruleOf(where);
+  // A bare "Remote" badge only says something when remote alone is enough (Remote, no region).
+  const placeNeeded = !r.off && r.remote !== "any";
+  const quoteRule = r.off
+    ? ""
+    : ` The quote must stand on its own: for location meets, copy enough of the text to show both how the job is worked (remote, hybrid, on-site) and the place${r.office && r.office.regions !== "any" ? " (for hybrid or on-site, where the office is)" : ""}, in one longer quote, not just the half that names a place.`;
   return `You check one job posting for one person, using web search and page reading.
 Today is ${new Date().toISOString().slice(0, 10)}.
 
 Checks (report every one):
-- remote_abroad: ${p.location}
+- location: ${locationRule(where)}
 - live: Is the posting still open on the company's own careers page or ATS (Ashby, Greenhouse, Lever, Workable, YC...)? conflicts = closed, removed, "no longer accepting applications". For meets, quote what shows it's open: an apply button's label ("Apply Now" is allowed on its own), "accepting applications", or a future deadline. A job duty or a posting date doesn't show it.
 - role_fit: Does the real job match these roles: ${p.roles.join("; ")}, at these levels: ${p.levels.join("; ")}? conflicts = clearly a different role or level.
 - pay: ${p.pay} meets = pay is stated (quote it). unknown = not stated. Never "conflicts".
@@ -61,7 +78,7 @@ Rules:
 2. meets/conflicts need a quote copied word for word from a page you read (at least 3 words). The app checks every quote; a quote it can't find turns into unknown.
 3. The board's listing text is a source too. If two sources disagree (for example the board says "Anywhere in the World" but the posting says "must reside in the US"), report BOTH as separate claims for the same check: one "meets" quoting the first source and one "conflicts" quoting the second. Don't silently pick one; the app decides what a disagreement means.
    Label each claim's kind: "explicit" if the quote is a sentence stating a rule, "tag" if it's a label or badge.
-   Quote the rule itself: where the person may work from, who may apply, or that the job is on-site or hybrid. A perk ("in-office meals"), an office address or a company HQ is not a rule. A bare "Remote" badge doesn't say who may take the job, so on its own it is unknown for remote_abroad, not meets. The quote must stand on its own: for remote_abroad meets, copy enough of the text to show both that the job is remote and that someone in India may take it (one longer quote, not the half that names India).
+   Quote the rule itself: where the person may work from, who may apply, or that the job is on-site or hybrid and where. A perk ("in-office meals") or a company HQ is not a rule, and neither is an office address unless the posting says you work there.${placeNeeded ? ` A bare "Remote" badge doesn't say who may take the job, so on its own it is unknown for location, not meets.` : ""}${quoteRule}
 4. Prefer the company's own posting over aggregators. Read long pages fully before saying a fact is missing.
 5. "unknown" is an honest answer when the posting doesn't say. Don't guess.
 6. Don't repeat a search or a page window you already have. Call finish when every check is answered or you're out of paid calls.
@@ -151,7 +168,7 @@ export async function deepCheck(c: Candidate, d: AgentDeps): Promise<AgentOutput
         const evidence = [...(boardListing ? [boardListing] : []), ...pages.values()];
         const verified = verifyClaims(complete(payload.claims), evidence, snippets);
         // A key check is "open" if none of its claims survived verification as meets/conflicts.
-        const open = (["remote_abroad", "live"] as const)
+        const open = (ruleOf(d.profile.where ?? DEFAULT_WHERE).off ? (["live"] as const) : (["location", "live"] as const))
           .filter((ch) => !verified.some((v) => v.check === ch && v.status !== "unknown"))
           .map((ch) => verified.find((v) => v.check === ch)!);
         const leftNow = Math.min(d.maxTools - toolCalls, d.web.budget.left);

@@ -27,19 +27,18 @@ export function cleanTitle(title: string, company: string): string {
 export const cut = (s: string, n: number) => (s.length > n ? s.slice(0, n - 1) + "…" : s);
 
 /**
- * The verdict's first reason, shortened for one line: `not remote from India: "…"` → `not remote · "…"`.
+ * The verdict's first reason, shortened for one line: `not remote from the US: "…"` → `not remote from the US · "…"`.
  * Matches the wording verdict.ts writes; an unknown reason passes through unchanged.
  */
 export function shortReason(r: string) {
   return r
-    .replace(/^not remote from India: /, "not remote · ")
     .replace(/^closed: /, "closed · ")
-    .replace(/^remote_abroad: sources disagree$/, "sources disagree on remote")
+    .replace(/^location: sources disagree$/, "sources disagree on location")
     .replace(/^live: sources disagree$/, "sources disagree on open/closed")
-    .replace(/^remote from India and live, both quoted$/, "remote and open, both quoted")
-    .replace(/^remote-from-India not confirmed$/, "remote not confirmed")
-    .replace(/^only a board tag says remote-from-India; the posting doesn't$/, "only the board's tag says remote")
-    .replace(/remote_abroad/g, "remote");
+    .replace(/^location not confirmed: (.+)$/, "$1 not confirmed")
+    .replace(/^only a board tag says (.+); the posting doesn't$/, "only the board's tag says $1")
+    // A Skip on location: `not remote from the US: "…"`, `office not in India: "…"`.
+    .replace(/^([a-z][^:"]{2,80}): (?=")/, "$1 · ");
 }
 
 /**

@@ -25,7 +25,7 @@ describe("deep check loop", () => {
       [toolCall("read_page", { url: URL_ })],
       [toolCall("read_page", { url: URL_, offset: WINDOW })],
       finish([
-        { check: "remote_abroad", status: "conflicts", quote: "open to US citizens only", url: URL_, note: "US only" },
+        { check: "location", status: "conflicts", quote: "open to US citizens only", url: URL_, note: "US only" },
         { check: "live", status: "meets", quote: "Applications are open now", url: URL_, note: "open" },
       ]),
     );
@@ -38,7 +38,7 @@ describe("deep check loop", () => {
 
   test("pushes back ONCE on an early finish with a key check open, then accepts", async () => {
     const web = new FakeWeb({ [URL_]: "Fully remote, hiring worldwide including India. Applications open." });
-    const unknownFinish = finish([{ check: "remote_abroad", status: "unknown", note: "?" }]);
+    const unknownFinish = finish([{ check: "location", status: "unknown", note: "?" }]);
     const { model, seen } = sequence(unknownFinish, [toolCall("read_page", { url: URL_ })], unknownFinish);
     const out = await deepCheck(cand, deps(web, model));
     expect(out.stats.challenged).toBe(true);
@@ -52,13 +52,13 @@ describe("deep check loop", () => {
     const { model } = sequence(
       [toolCall("read_page", { url: URL_ })],
       finish([
-        { check: "remote_abroad", status: "meets", quote: "remote anywhere in the world", url: URL_, note: "" },
+        { check: "location", status: "meets", quote: "remote anywhere in the world", url: URL_, note: "" },
         { check: "live", status: "unknown", note: "" },
       ]),
-      finish([{ check: "remote_abroad", status: "meets", quote: "remote anywhere in the world", url: URL_, note: "" }]),
+      finish([{ check: "location", status: "meets", quote: "remote anywhere in the world", url: URL_, note: "" }]),
     );
     const out = await deepCheck(cand, deps(web, model));
-    const remote = out.claims.find((c) => c.check === "remote_abroad")!;
+    const remote = out.claims.find((c) => c.check === "location")!;
     expect(remote.status).toBe("unknown");
     expect(remote.grounding).toBe("ungrounded");
     expect(toResult(cand, out).bucket).toBe("maybe");
@@ -126,16 +126,16 @@ describe("deep check loop", () => {
   test("the board listing is quotable evidence at 0 credits", async () => {
     const c2: Candidate = { ...cand, job: { ...cand.job, listing: "Frontend Engineer · Acme · Anywhere in the World · Remote" } };
     const web = new FakeWeb({});
-    const { model } = sequence(finish([{ check: "remote_abroad", status: "meets", quote: "Anywhere in the World", note: "" }]), finish([{ check: "remote_abroad", status: "meets", quote: "Anywhere in the World", note: "" }]));
+    const { model } = sequence(finish([{ check: "location", status: "meets", quote: "Anywhere in the World", note: "" }]), finish([{ check: "location", status: "meets", quote: "Anywhere in the World", note: "" }]));
     const out = await deepCheck(c2, deps(web, model));
-    expect(out.claims.find((c) => c.check === "remote_abroad")!.grounding).toBe("grounded");
+    expect(out.claims.find((c) => c.check === "location")!.grounding).toBe("grounded");
   });
 
   test("a call with invalid arguments gets exactly one reply (planted eval crash: 'each tool_use must have a single result')", async () => {
     const web = new FakeWeb({ [URL_]: "Remote anywhere in the world, including India. Applications open." });
     const { model, prompts } = rawModel(
       [toolCall("read_page", { offset: "not a number" })], // no url, wrong type: the SDK marks it invalid
-      finish([{ check: "remote_abroad", status: "unknown", note: "" }]),
+      finish([{ check: "location", status: "unknown", note: "" }]),
     );
     const out = await deepCheck(cand, deps(web, model, { maxTools: 0 }));
     expect(out.stats.modelCalls).toBe(2);
@@ -159,3 +159,22 @@ function rawModel(...steps: ReturnType<typeof finish>[]) {
   });
   return { model, prompts };
 }
+
+describe("the location check names the search", () => {
+  test("the checker is told the person's own place, and the second look too", async () => {
+    const { locationRule } = await import("../src/agent.ts");
+    expect(locationRule()).toContain("a remote job that someone living in India may take");
+    const us = locationRule({ workplaces: ["hybrid", "onsite"], regions: ["us"] });
+    expect(us).toContain("a hybrid or on-site job with the office in the US");
+    expect(us).toContain("the office is in one of those places");
+    expect(us).not.toContain("India");
+    expect(locationRule({ workplaces: ["remote"], regions: ["europe", "latam"] })).toContain("someone living in Europe or Latin America may take");
+    expect(locationRule({ workplaces: [], regions: [] })).toContain("Never conflicts");
+
+    const web = new FakeWeb({ [URL_]: "Hybrid in our Austin, TX office, three days a week. Applications open." });
+    const { model, seen } = sequence(finish([{ check: "location", status: "meets", quote: "Hybrid in our Austin, TX office", url: URL_, note: "" }]));
+    await deepCheck(cand, deps(web, model, { profile: { ...profile, where: { workplaces: ["hybrid"], regions: ["us"] } } }));
+    expect(seen[0]).toContain("a hybrid job with the office in the US");
+    expect(seen[0]).not.toContain("living in India");
+  });
+});

@@ -49,12 +49,12 @@ function world(opts: { quoteCheckSays: boolean }) {
     if (!all.includes("tool: ")) return [toolCall("read_page", { url })];
     return url === A
       ? [toolCall("finish", { summary: "ok", claims: [
-          { check: "remote_abroad", status: "meets", quote: "hire anywhere in the world, including India", note: "" },
+          { check: "location", status: "meets", quote: "hire anywhere in the world, including India", note: "" },
           { check: "live", status: "meets", quote: "Applications are open", note: "" },
           { check: "pay", status: "meets", quote: "Salary $100K - $120K", note: "" },
         ] })]
       : [toolCall("finish", { summary: "US only", claims: [
-          { check: "remote_abroad", status: "conflicts", quote: "must be authorized to work in the United States", note: "" },
+          { check: "location", status: "conflicts", quote: "must be authorized to work in the United States", note: "" },
           { check: "live", status: "meets", quote: "Applications are open", note: "" },
         ] })];
   });
@@ -92,14 +92,14 @@ describe("screenBoard", () => {
   test("one remote quote that holds up is enough; a weaker extra one doesn't sink it (HN live run: Evaboot)", async () => {
     const { quotesSupport } = await import("../src/quotecheck.ts");
     const claims = [
-      { check: "remote_abroad", status: "meets", quote: "Where: anywhere on the planet.", note: "", grounding: "grounded", modelStatus: "meets" },
-      { check: "remote_abroad", status: "meets", quote: "Full-time, 100% remote.", note: "", grounding: "grounded", modelStatus: "meets" },
+      { check: "location", status: "meets", quote: "Where: anywhere on the planet.", note: "", grounding: "grounded", modelStatus: "meets" },
+      { check: "location", status: "meets", quote: "Full-time, 100% remote.", note: "", grounding: "grounded", modelStatus: "meets" },
       { check: "live", status: "meets", quote: "We are accepting applications.", note: "", grounding: "grounded", modelStatus: "meets" },
     ] as never;
     const answers = (says: boolean[]) => scriptedModel(() => [json({ answers: says.map((supports, n) => ({ n, supports, why: supports ? "yes" : "says remote, not where" })) })]).model;
     expect((await quotesSupport(claims, answers([true, false, true]), new Usage("x"))).ok).toBe(true);
     const none = await quotesSupport(claims, answers([false, false, true]), new Usage("x"));
-    expect([none.ok, none.problems]).toEqual([false, ["remote_abroad: quote doesn't support it (says remote, not where)"]]);
+    expect([none.ok, none.problems]).toEqual([false, ["location: quote doesn't support it (says remote, not where)"]]);
   });
 
   test("Ctrl+C keeps the jobs already finished: no new ones start, and the report comes back at once", async () => {
@@ -145,7 +145,26 @@ describe("screenBoard", () => {
     });
     expect(bad.some((v) => v.includes("spent 9"))).toBe(true);
     expect(bad.some((v) => v.includes("without a quote found"))).toBe(true);
-    expect(bad.some((v) => v.includes("apply without a verified remote_abroad"))).toBe(true);
+    expect(bad.some((v) => v.includes("apply without a verified location"))).toBe(true);
+    // With nothing ticked under Workplace or Region there's no location to verify; still open still is.
+    const off = checkRun({ ...{ creditsSpent: 1, creditCap: 5, boardUrls: new Set([A]) }, where: { workplaces: [], regions: [] }, results: [{ job: { title: "t", company: "c", url: A, from: "page" }, fit: "ok", bucket: "apply", reasons: [], summary: "", pages: [{ url: A, title: "", markdown: "We are accepting applications now." }], claims: [{ check: "live", status: "meets", quote: "We are accepting applications now.", note: "", grounding: "grounded", modelStatus: "meets" }], stats: {} as any }] });
+    expect(off).toEqual([]);
+  });
+
+  test("the second look is told the person's own search, and skips location when nothing is ticked", async () => {
+    const { quotesSupport } = await import("../src/quotecheck.ts");
+    const claims = [
+      { check: "location", status: "meets", quote: "On-site in our Austin, TX office.", note: "", grounding: "grounded", modelStatus: "meets" },
+      { check: "live", status: "meets", quote: "We are accepting applications.", note: "", grounding: "grounded", modelStatus: "meets" },
+    ] as never;
+    const { model, seen } = scriptedModel((_s, all) => [json({ answers: [...all.matchAll(/#(\d+)/g)].map((m) => ({ n: Number(m[1]), supports: true, why: "" })) })]);
+    await quotesSupport(claims, model, new Usage("x"), "meets", undefined, { workplaces: ["onsite"], regions: ["us"] });
+    expect(seen[0]).toContain("an on-site job with the office in the US");
+    expect(seen[0]).toContain("the quote must say where the office is");
+    expect(seen[0]).not.toContain("India");
+    await quotesSupport(claims, model, new Usage("x"), "meets", undefined, { workplaces: [], regions: [] });
+    expect(seen[1]).not.toContain("#1");
+    expect(seen[1]).toContain("still open");
   });
 });
 

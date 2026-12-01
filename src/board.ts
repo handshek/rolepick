@@ -25,6 +25,13 @@ import type { Usage } from "./llm.ts";
 import { urlKey } from "./verify.ts";
 import { feedLinks, parseFeed } from "./feed.ts";
 import { readAts } from "./ats.ts";
+import { DEFAULT_WHERE, phrases } from "./search.ts";
+
+/** The search's place, for choosing a board's filtered view: " Where: remote from India." */
+const whereLine = (p: Pick<Profile, "where">) => {
+  const ph = phrases(p.where ?? DEFAULT_WHERE);
+  return ph.off ? "" : ` Where: ${ph.fit}.`;
+};
 
 // Page text per extraction call, about. The calls run at once and the model's time goes into
 // writing the jobs out, so a big page read in smaller pieces finishes sooner: a 218-job We Work
@@ -346,7 +353,7 @@ export async function extract(page: Page, d: Pick<BoardDeps, "model" | "usage" |
         system: SYSTEM,
         output: Output.object({ schema: Extracted }),
         maxOutputTokens: 32_000,
-        prompt: `Target roles (for choosing filterUrl only): ${d.profile.roles.join("; ")}. Remote from India.
+        prompt: `Target roles (for choosing filterUrl only): ${d.profile.roles.join("; ")}.${whereLine(d.profile)}
 
 Board page ${page.url} (${label}), title "${page.title}":
 <<<PAGE

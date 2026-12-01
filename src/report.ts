@@ -8,9 +8,9 @@ import { createColors } from "picocolors";
 import { boxTable, wrap, type Column } from "./format.ts";
 import { clock, summarize, type SummaryRow } from "./summary.ts";
 import { cleanUrl } from "./verify.ts";
-import { isEmptyRemoteLabel } from "./verdict.ts";
-
-const CHECK_LABEL: Record<string, string> = { remote_abroad: "remote", live: "open" };
+import { whereOf } from "./summary.ts";
+import { phrases } from "./search.ts";
+import { levelsLabel } from "./levels.ts";
 
 /**
  * The end-of-run summary: one table, one row per checked job, then the links by number.
@@ -18,7 +18,7 @@ const CHECK_LABEL: Record<string, string> = { remote_abroad: "remote", live: "op
  *    #  Result  Company   Role                         Pay          Next step
  *    1  APPLY   Adfolks   Azure AI Engineer            $90-155/h    Apply
  *    2  MAYBE   OpenAI    Applied AI Engineer, HLS     $251K-278K   Ask if they hire in India
- *       skip    Clay      Machine Learning Engineer                 Not remote: "Hybrid"
+ *       skip    Clay      Machine Learning Engineer                 Not remote from India
  *
  * Rows to act on come first and are numbered; skips follow, dim. Every quote and reason is in
  * report.md. Colors switch off when not a terminal.
@@ -156,6 +156,8 @@ export function markdown(r: RunReport): string {
     ...(r.shortfall ? ["", `**Not every job was read:** ${r.shortfall}`] : []),
     "",
     ...(r.roles?.length ? [`**Roles looked for:** ${r.roles.join("; ")}`, ""] : []),
+    `**Where:** ${phrases(whereOf(r)).fit}${r.levels ? ` · **Level:** ${levelsLabel(r.levels)}` : ""}`,
+    "",
     `**Filter:** ${r.jobsOnBoard} jobs on the board, ${r.seenBefore.length} skipped as seen before, ${r.results.length} picked. ${r.skippedNote}`,
     "",
     sec("apply", "Apply"),

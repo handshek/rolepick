@@ -68,7 +68,7 @@ function profileProblem(p: unknown): string | undefined {
   if (!list(o.roles) || !(o.roles as string[]).length) return `"roles": a non-empty list of text`;
   if (!list(o.levels)) return `"levels": a list of text`;
   if (!list(o.notLevels)) return `"notLevels": a list of text`;
-  if (!text(o.location)) return `"location": text saying where you can work from`;
+  if (o.location !== undefined && typeof o.location !== "string") return `"location" to be text`;
   if (!text(o.pay)) return `"pay": text saying how to treat pay`;
   if (o.about !== undefined && typeof o.about !== "string") return `"about" to be text`;
   return undefined;
@@ -124,7 +124,7 @@ export function parseOptions(argv: string[], cwd = process.cwd()): Parsed {
   } catch {
     return { ok: false, error: `the profile ${file} isn't valid JSON` };
   }
-  // --role replaces the profile's roles for this run only; levels, location and pay stay.
+  // --role replaces the profile's roles for this run only; levels, place and pay stay.
   const roles = ((v.role as string[] | undefined) ?? []).map((r) => r.trim()).filter(Boolean);
   if (v.role && !roles.length) return { ok: false, error: `--role needs a role, like --role "AI engineer"` };
   if (roles.length) profile = { ...profile, roles };

@@ -15,7 +15,7 @@ export const HostsContext = createContext<Map<string, string>>(new Map());
 export const useHost = (boardName: string) => useContext(HostsContext).get(boardName);
 
 export const GROUPS: { bucket: Bucket; title: string; hint: string }[] = [
-  { bucket: "apply", title: "Apply", hint: "Open to India and still taking applications, both quoted." },
+  { bucket: "apply", title: "Apply", hint: "Fits where you want to work and still taking applications, both quoted." },
   { bucket: "maybe", title: "Ask first", hint: "Worth it if one thing checks out. Each says what to ask." },
   { bucket: "skip", title: "Skipped", hint: "Ruled out. Each shows the line that ruled it out." },
 ];
@@ -66,8 +66,8 @@ export function whyLine(r: Row): string {
     if (no?.quote) return `${no.label}: “${no.quote}”`;
     return r.step;
   }
-  const yes = r.checks.find((c) => c.id === "remote_abroad");
-  return yes?.quote ? `“${yes.quote}”` : "Open to India and still open, both quoted.";
+  const yes = r.checks.find((c) => c.id === "location");
+  return yes?.quote ? `“${yes.quote}”` : "Fits where you want to work and still open, both quoted.";
 }
 
 /** One job, all of it: what it is, the checks with the quotes behind them, the checker's summary, Apply. */

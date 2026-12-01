@@ -1,9 +1,12 @@
-// Screen 1, the home page: one search bar (role, resume, level, where, Find jobs), your recent searches, and the
-// boards as cards to tick. Built from the Doop design "Home · Combo, animated"; the rules are in web/DESIGN.md.
+// Screen 1, the home page: one search bar (role, level, workplace, region, Find jobs), the resume upload under it, your
+// recent searches, and the boards as cards to tick. Built from the Doop designs "Home · Combo, animated" and
+// "Role picker · open"; the rules are in web/DESIGN.md.
 
 import { useContext, useEffect, useRef, useState, type ReactNode } from "react";
-import type { BoardRow, LevelId, RecentSearch, State, TryResult } from "../../src/api.ts";
-import { LEVELS, levelLabel } from "../../src/levels.ts";
+import type { BoardRow, LevelId, RecentSearch, Region, Search, State, TryResult, Workplace } from "../../src/api.ts";
+import { LEVELS, levelsLabel } from "../../src/levels.ts";
+import { REGIONS, WORKPLACES } from "../../src/search.ts";
+import { findRole } from "../../src/role-list.ts";
 import { api } from "@/lib/api.ts";
 import { Button } from "@/components/quartz/ui/button";
 import { Card } from "@/components/quartz/ui/card";
@@ -12,23 +15,23 @@ import { Checkbox } from "@/components/quartz/ui/checkbox";
 import { Field, FieldError, FieldLabel } from "@/components/quartz/ui/field";
 import { Input } from "@/components/quartz/ui/input";
 import { Alert, AlertDescription, AlertTitle } from "@/components/quartz/ui/alert";
-import { DropdownMenu, DropdownMenuContent, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuTrigger } from "@/components/quartz/ui/dropdown-menu";
-import { Icon, ChevronDown, Close, Upload } from "@/components/quartz/icon";
+import { Icon, Close, Upload } from "@/components/quartz/icon";
 import { cn } from "@/lib/quartz/utils";
 import { boardParts } from "./words.ts";
 import { BoardIcon } from "./marks.tsx";
 import { useHost } from "./results/shared.tsx";
 import { BarContext } from "./bar.ts";
+import { PickMenu, RolePicker, pickSummary } from "./search-bar.tsx";
 
-/** Only one place to work from is checked today: every verdict asks whether someone in India can take the job. */
-const WHERE = "Remote from India";
+const workplaceLabel = (w: Workplace[]) => pickSummary(w, WORKPLACES, "Any workplace", "workplaces");
+const regionLabel = (r: Region[]) => pickSummary(r, REGIONS, "Any region", "regions");
 
 export function Home({ state, onState, onStarted, onBack }: { state: State; onState: (s: State) => void; onStarted: (s: State) => void; onBack?: () => void }) {
   const [ticked, setTicked] = useState(() => new Set(state.boards.filter((b) => b.selected).map((b) => b.url)));
-  const [roles, setRoles] = useState("");
-  const [level, setLevel] = useState<LevelId>(state.level);
-  const [fromResume, setFromResume] = useState<{ roles?: boolean; level?: boolean }>({});
-  const [fresh, setFresh] = useState(false);
+  const [search, setSearch] = useState<Search>(state.search);
+  const [own, setOwn] = useState(state.ownRoles);
+  const [fromResume, setFromResume] = useState<{ roles?: boolean; levels?: boolean }>({});
+  const [resumeName, setResumeName] = useState<string>();
   const [starting, setStarting] = useState(false);
   const [reading, setReading] = useState(false);
   const [adding, setAdding] = useState(false);
@@ -36,6 +39,7 @@ export function Home({ state, onState, onStarted, onBack }: { state: State; onSt
   const file = useRef<HTMLInputElement>(null);
   const n = state.boards.filter((b) => ticked.has(b.url)).length;
   const all = n === state.boards.length;
+  const set = <K extends keyof Search>(k: K, v: Search[K]) => setSearch((s) => ({ ...s, [k]: v }));
 
   // Find jobs sits in the search bar. While the bar is off screen (a phone, scrolled to the boards), the top bar has it.
   const setBar = useContext(BarContext);
@@ -57,13 +61,24 @@ export function Home({ state, onState, onStarted, onBack }: { state: State; onSt
       return next;
     });
 
+  // Your own roles are kept as soon as you add or remove one, whether or not a search runs.
+  const saveOwn = async (roles: string[]) => {
+    setOwn(roles);
+    try {
+      const s = await api.ownRoles(roles);
+      setOwn(s.ownRoles);
+    } catch (e) {
+      setError({ title: "Couldn't keep that role", text: (e as Error).message });
+    }
+  };
+
+  const ready = n > 0 && search.roles.length > 0;
   const start = async () => {
-    if (!n || starting) return;
+    if (!ready || starting) return;
     setStarting(true);
     setError(undefined);
     try {
-      const roleList = roles.split(",").map((r) => r.trim()).filter(Boolean);
-      onStarted(await api.start(state.boards.filter((b) => ticked.has(b.url)).map((b) => b.url), roleList, level, fresh));
+      onStarted(await api.start(state.boards.filter((b) => ticked.has(b.url)).map((b) => b.url), search));
     } catch (e) {
       setError({ title: "The run didn't start", text: (e as Error).message });
       setStarting(false);
@@ -76,9 +91,12 @@ export function Home({ state, onState, onStarted, onBack }: { state: State; onSt
     setError(undefined);
     try {
       const r = await api.resume(f);
-      setRoles(r.roles.join(", "));
-      setLevel(r.level);
-      setFromResume({ roles: true, level: true });
+      setSearch((s) => ({ ...s, roles: r.roles, levels: [r.level] }));
+      // A role the list doesn't have is kept as one of yours, as one you added would be.
+      const extra = r.roles.filter((x) => !findRole(x) && !own.some((o) => o.toLowerCase() === x.toLowerCase()));
+      if (extra.length) saveOwn([...own, ...extra]);
+      setFromResume({ roles: true, levels: true });
+      setResumeName(f.name);
     } catch (e) {
       setError({ title: "Couldn't read the resume", text: (e as Error).message });
     }
@@ -87,28 +105,27 @@ export function Home({ state, onState, onStarted, onBack }: { state: State; onSt
   };
 
   const again = (r: RecentSearch) => {
-    setRoles(r.roles.join(", "));
-    setLevel(r.level ?? "profile");
+    setSearch({ roles: r.roles, levels: r.levels, workplaces: r.workplaces, regions: r.regions });
     setFromResume({});
     const urls = new Set(r.boards.map((b) => b.url));
     setTicked(new Set(state.boards.filter((b) => urls.has(b.url)).map((b) => b.url)));
-    bar.current?.querySelector("input")?.focus();
+    bar.current?.querySelector("button")?.focus();
   };
 
-  const label = n ? "Find jobs" : "Tick a board";
+  const label = !n ? "Tick a board" : search.roles.length ? "Find jobs" : "Pick a role";
 
   return (
     <div className="flex flex-col">
       <div className="home-bg" aria-hidden>
-        <Tiles />
-        <div className="light">
-          <div className="light-tiles">
-            <Tiles />
+        <div className="drift">
+          <div className="tile" />
+          <div className="light">
+            <div className="glow" />
           </div>
         </div>
       </div>
 
-      <BarButton show={barHidden} setBar={setBar} disabled={!n} pending={starting} onClick={start} label={label} onBack={onBack} />
+      <BarButton show={barHidden} setBar={setBar} disabled={!ready} pending={starting} onClick={start} label={label} onBack={onBack} />
 
       <div className="relative mx-auto flex w-full max-w-220 flex-col pt-14 pb-16 sm:pt-20">
         <h1 className="home-rise text-center type-heading-lg text-balance sm:type-display">Find jobs worth applying to</h1>
@@ -123,73 +140,68 @@ export function Home({ state, onState, onStarted, onBack }: { state: State; onSt
             start();
           }}
         >
-          <div className="flex min-w-0 flex-1 items-center gap-1 rounded-soft" data-from-resume={fromResume.roles || undefined}>
-            <label htmlFor="roles" className="sr-only">
-              Roles
-            </label>
-            {/* The bar's frame is this field's edge: a Quartz Input would draw a second edge inside it. Quartz's own
-                focus ring still draws on it. */}
-            {/* eslint-disable-next-line quartz/no-native-control */}
-            <input
-              id="roles"
-              value={roles}
-              autoComplete="off"
-              spellCheck={false}
-              placeholder="Role, like AI engineer"
-              onChange={(e) => {
-                setRoles(e.target.value);
-                setFromResume((f) => ({ ...f, roles: false }));
-              }}
-              className="h-11 min-w-0 flex-1 rounded-soft bg-transparent px-3 type-button text-text-1 placeholder:text-text-3"
-            />
-            {/* Hidden: the Resume button opens it. */}
-            {/* eslint-disable-next-line quartz/no-native-control */}
-            <input ref={file} type="file" accept=".pdf,.txt,.md,application/pdf,text/plain,text/markdown" hidden onChange={(e) => readResume(e.target.files?.[0])} />
-            <Button type="button" variant="ghost" size="sm" className="me-1 shrink-0" pending={reading} pendingLabel="Reading" onClick={() => file.current?.click()}>
-              <Icon icon={Upload} size={12} />
-              Resume
-            </Button>
-          </div>
-
-          <div className="flex items-center gap-1 sm:contents">
+          <RolePicker
+            value={search.roles}
+            own={own}
+            onOwnChange={saveOwn}
+            fromResume={fromResume.roles}
+            onChange={(roles) => {
+              set("roles", roles);
+              setFromResume((f) => ({ ...f, roles: false }));
+            }}
+          />
+          {/* A phone stacks every field at full width, as a booking site does; three in a row would cut "Any workplace". */}
+          <div className="flex flex-col gap-1 sm:contents">
             <span aria-hidden className="h-6 w-px shrink-0 bg-line-row max-sm:hidden" />
-            <DropdownMenu>
-              {/* A segment of the bar, not a Button: an open Button menu trigger turns ink, and the view's one ink fill is Find jobs. */}
-              <DropdownMenuTrigger aria-label={`Level: ${levelLabel(level)}`} data-from-resume={fromResume.level || undefined} className="bar-segment min-w-0 flex-1 sm:w-40 sm:flex-none">
-                <span className="truncate">{levelLabel(level)}</span>
-                <Icon icon={ChevronDown} size={12} className="text-text-3" />
-              </DropdownMenuTrigger>
-              <DropdownMenuContent align="start" className="min-w-44">
-                <DropdownMenuRadioGroup
-                  value={level}
-                  onValueChange={(v) => {
-                    setLevel(v as LevelId);
-                    setFromResume((f) => ({ ...f, level: false }));
-                  }}
-                >
-                  {LEVELS.map((l) => (
-                    <DropdownMenuRadioItem key={l.id} value={l.id}>
-                      {l.label}
-                    </DropdownMenuRadioItem>
-                  ))}
-                </DropdownMenuRadioGroup>
-              </DropdownMenuContent>
-            </DropdownMenu>
-            <span aria-hidden className="h-6 w-px shrink-0 bg-line-row" />
-            <span className="flex h-11 min-w-0 flex-1 items-center px-3 type-button text-text-1 sm:w-44 sm:flex-none" aria-label={`Where: ${WHERE}`}>
-              <span className="truncate">{WHERE}</span>
-            </span>
+            <PickMenu
+              name="Level"
+              options={LEVELS}
+              value={search.levels}
+              summary={levelsLabel(search.levels)}
+              fromResume={fromResume.levels}
+              className="sm:w-34 sm:flex-none"
+              onChange={(v: LevelId[]) => {
+                set("levels", v);
+                setFromResume((f) => ({ ...f, levels: false }));
+              }}
+            />
+            <span aria-hidden className="h-6 w-px shrink-0 bg-line-row max-sm:hidden" />
+            <PickMenu name="Workplace" options={WORKPLACES} value={search.workplaces} summary={workplaceLabel(search.workplaces)} className="sm:w-38 sm:flex-none" onChange={(v: Workplace[]) => set("workplaces", v)} />
+            <span aria-hidden className="h-6 w-px shrink-0 bg-line-row max-sm:hidden" />
+            <PickMenu name="Region" options={REGIONS} value={search.regions} summary={regionLabel(search.regions)} className="sm:w-36 sm:flex-none" onChange={(v: Region[]) => set("regions", v)} />
           </div>
 
-          <Button type="submit" size="lg" disabled={!n} pending={starting} pendingLabel="Starting" className="shrink-0 max-sm:w-full">
+          <Button type="submit" size="lg" disabled={!ready} pending={starting} pendingLabel="Starting" className="shrink-0 max-sm:w-full">
             {label}
           </Button>
         </form>
 
-        <label data-delay="2" className="home-rise mt-3 flex items-center gap-2 self-center type-body-sm text-text-2">
-          <Checkbox checked={fresh} onCheckedChange={(v) => setFresh(v === true)} />
-          Check earlier jobs again
-        </label>
+        <div data-delay="2" className="home-rise mt-3 flex h-8 items-center justify-center">
+          {/* Hidden: the Upload resume button opens it. */}
+          {/* eslint-disable-next-line quartz/no-native-control */}
+          <input ref={file} type="file" accept=".pdf,.txt,.md,application/pdf,text/plain,text/markdown" hidden onChange={(e) => readResume(e.target.files?.[0])} />
+          {resumeName && !reading ? (
+            <span className="flex min-w-0 items-center gap-1 type-body-sm text-text-2">
+              <span className="truncate">{resumeName}</span>
+              <Button
+                variant="ghost"
+                size="icon-xs"
+                aria-label="Remove resume"
+                onClick={() => {
+                  setResumeName(undefined);
+                  setFromResume({});
+                }}
+              >
+                <Icon icon={Close} size={12} />
+              </Button>
+            </span>
+          ) : (
+            <Button type="button" variant="ghost" size="sm" pending={reading} pendingLabel="Reading" onClick={() => file.current?.click()}>
+              <Icon icon={Upload} size={12} />
+              Upload resume
+            </Button>
+          )}
+        </div>
 
         {error && (
           <Alert status="fail" size="sm" className="mt-4">
@@ -262,15 +274,6 @@ export function Home({ state, onState, onStarted, onBack }: { state: State; onSt
   );
 }
 
-function Tiles() {
-  return (
-    <div className="drift">
-      <div className="tile t1" />
-      <div className="tile t2" />
-      <div className="tile t3" />
-    </div>
-  );
-}
 
 /** Find jobs (and Back to results) again in the top bar, while the search bar is off screen. Renders nothing here. */
 function BarButton({ show, setBar, label, disabled, pending, onClick, onBack }: { show: boolean; setBar: (n: ReactNode) => void; label: string; disabled: boolean; pending: boolean; onClick: () => void; onBack?: () => void }) {
@@ -309,7 +312,9 @@ function RecentRow({ search: r, onPick }: { search: RecentSearch; onPick: () => 
         </ItemTitle>
         <ItemDescription>
           <span className="flex flex-wrap gap-x-4">
-            <span>{levelLabel(r.level)}</span>
+            <span>{levelsLabel(r.levels)}</span>
+            <span>{workplaceLabel(r.workplaces)}</span>
+            <span>{regionLabel(r.regions)}</span>
             <span className="tabular-nums">
               {r.boards.length} board{r.boards.length === 1 ? "" : "s"}
             </span>

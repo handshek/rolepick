@@ -15,7 +15,8 @@ import { readBoard } from "./board.ts";
 import { loadSaved, saveSaved, type BoardRef } from "./boards.ts";
 import { urlKey } from "./verify.ts";
 import { makeRunDir, writeOutputs } from "./report.ts";
-import { withLevel, type LevelId } from "./levels.ts";
+import { withLevels, type LevelId } from "./levels.ts";
+import { cleanWhere, DEFAULT_WHERE, type Where } from "./search.ts";
 
 /** Your own boards, ticks and last results. Paths are relative to the repo (callers chdir there). */
 export const SAVED = "data/boards.json";
@@ -51,9 +52,11 @@ export class Session {
 
   /**
    * Screens the boards. Every event goes to runs/<time>/trace.jsonl and to `listen`. `roles`
-   * replaces the profile's roles for this run only, and `level` its levels.
+   * replaces the profile's roles for this run only, and `levels` its levels ([] = any level;
+   * missing keeps the profile's, as the terminal does). `where` is the Workplace × Region search;
+   * missing is remote from India.
    */
-  async run(refs: BoardRef[], listen: Emit, opts: { signal?: AbortSignal; roles?: string[]; level?: LevelId; fresh?: boolean } = {}): Promise<{ report: RunReport; dir: string }> {
+  async run(refs: BoardRef[], listen: Emit, opts: { signal?: AbortSignal; roles?: string[]; levels?: LevelId[]; where?: Where; fresh?: boolean } = {}): Promise<{ report: RunReport; dir: string }> {
     const o = this.o;
     const dir = makeRunDir();
     mkdirSync("data", { recursive: true });
@@ -62,7 +65,9 @@ export class Session {
       if (e.kind !== "web_start") appendFileSync(join(dir, "trace.jsonl"), JSON.stringify({ t: Date.now() - t0, ...e }) + "\n");
       listen(e);
     };
-    const profile: Profile = withLevel(opts.roles?.length ? { ...o.profile, roles: opts.roles } : o.profile, opts.level);
+    const where = opts.where ? cleanWhere(opts.where) : (o.profile.where ?? DEFAULT_WHERE);
+    const base: Profile = { ...o.profile, ...(opts.roles?.length ? { roles: opts.roles } : {}), where };
+    const profile = opts.levels ? withLevels(base, opts.levels) : base;
     const seen = new Seen("data/seen.json", 14, { ignorePast: opts.fresh ?? o.fresh, dryRun: o.cacheOnly });
     if (seen.warning) this.sink({ kind: "warning", message: seen.warning });
     const report = await screenBoards(
@@ -78,7 +83,7 @@ export class Session {
       saveSaved(SAVED, saved);
     }
     report.roles = profile.roles;
-    if (opts.level && opts.level !== "profile") report.level = opts.level;
+    if (opts.levels) report.levels = opts.levels;
     writeOutputs(dir, report);
     return { report, dir };
   }

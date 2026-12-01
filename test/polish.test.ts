@@ -20,7 +20,7 @@ const base: RunReport = {
 
 describe("the summary", () => {
   test("the summary is a table: quotes stay in the report, so a label like 'Hires remotely in' never shows (live: Wellfound)", () => {
-    const c = (quote: string, kind: "tag" | "explicit") => ({ check: "remote_abroad" as const, status: "meets" as const, quote, kind, url: "u", note: "", grounding: "grounded" as const, modelStatus: "meets" as const });
+    const c = (quote: string, kind: "tag" | "explicit") => ({ check: "location" as const, status: "meets" as const, quote, kind, url: "u", note: "", grounding: "grounded" as const, modelStatus: "meets" as const });
     const r = { job: { title: "FE", company: "C", url: "https://c.example.com/1", from: "page" as const }, fit: "strong" as const, bucket: "apply" as const, reasons: [], claims: [c("Hires remotely in", "tag"), c("Hires remotely in Everywhere", "tag")], summary: "", pages: [], stats: { toolCalls: 0, modelCalls: 0, credits: 0, ms: 0, finished: true, challenged: false } };
     const out = terminal({ ...base, jobsOnBoard: 1, results: [r] });
     expect(out).toMatch(/│ 1 │ APPLY\s*│ C\s*│ FE\s*│ Apply ↗\s*│/);
@@ -44,7 +44,7 @@ describe("the summary", () => {
   });
 
   test("a job is one row, however many quotes back it (live: Indeed)", () => {
-    const claim = { check: "remote_abroad" as const, status: "meets" as const, quote: "Work from anywhere in the world.", url: "u", note: "", grounding: "grounded" as const, modelStatus: "meets" as const };
+    const claim = { check: "location" as const, status: "meets" as const, quote: "Work from anywhere in the world.", url: "u", note: "", grounding: "grounded" as const, modelStatus: "meets" as const };
     const r = { job: { title: "FE", company: "C", url: "https://c.example.com/1", from: "page" as const }, fit: "strong" as const, bucket: "apply" as const, reasons: [], claims: [claim, { ...claim, url: "u2" }], summary: "", pages: [], stats: { toolCalls: 0, modelCalls: 0, credits: 0, ms: 0, finished: true, challenged: false } };
     const out = terminal({ ...base, jobsOnBoard: 1, results: [r] });
     expect(out.split("APPLY").length - 1).toBe(1);

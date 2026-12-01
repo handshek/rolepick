@@ -43,7 +43,7 @@ export function CheckIcon({ status, size = 16, className }: { status: Check["sta
   return <Icon icon={c.icon} size={size} label={c.word} className={cn(c.className, className)} />;
 }
 
-/** "Open to India" with its icon: one check in a row of four. */
+/** One check with its icon ("Open to India"): one of a row of four. */
 export function CheckChip({ check, className }: { check: Check; className?: string }) {
   return (
     <span className={cn("inline-flex min-w-0 items-center gap-1 type-body-sm", check.status === "unclear" ? "text-text-3" : "text-text-2", className)}>

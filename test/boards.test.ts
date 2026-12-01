@@ -5,7 +5,9 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Picker, type TryResult } from "../src/picker.ts";
-import { allBoards, estimateCredits, lastLabel, loadSaved, nameFor, pickedBoards, saveSaved } from "../src/boards.ts";
+import { allBoards, cleanOwnRoles, estimateCredits, lastLabel, loadSaved, nameFor, pickedBoards, saveSaved } from "../src/boards.ts";
+import type { LevelId } from "../src/levels.ts";
+import type { Region, Workplace } from "../src/search.ts";
 import { screenBoards, type RunReport } from "../src/run.ts";
 import { terminal } from "../src/report.ts";
 import { Seen } from "../src/seen.ts";
@@ -156,14 +158,34 @@ describe("what's saved", () => {
   });
   test("own boards, the selection and last results survive a save; a broken file starts fresh", async () => {
     const file = join(mkdtempSync(join(tmpdir(), "js-boards-")), "boards.json");
-    expect(loadSaved(file)).toEqual({ own: [], selection: [], last: {} });
-    saveSaved(file, { own: [{ name: "x", url: "https://x.example.com/", addedAt: "", jobsWhenAdded: 3 }], selection: ["https://x.example.com/"], last: {} });
+    const empty = { own: [], selection: [], last: {}, search: { roles: [], levels: [], workplaces: [], regions: [] }, ownRoles: [] };
+    expect(loadSaved(file)).toEqual(empty);
+    const search = { roles: ["AI engineer"], levels: ["mid", "senior"] as LevelId[], workplaces: ["remote"] as Workplace[], regions: ["europe"] as Region[] };
+    saveSaved(file, { ...empty, own: [{ name: "x", url: "https://x.example.com/", addedAt: "", jobsWhenAdded: 3 }], selection: ["https://x.example.com/"], search, ownRoles: ["Design engineer"] });
     expect(loadSaved(file).own).toHaveLength(1);
+    expect(loadSaved(file).search).toEqual(search);
+    expect(loadSaved(file).ownRoles).toEqual(["Design engineer"]);
     await Bun.write(file, "{ broken");
-    expect(loadSaved(file)).toEqual({ own: [], selection: [], last: {} });
+    expect(loadSaved(file)).toEqual(empty);
+  });
+  test("a file from before the search was saved: its one level carries over, unknown values drop", async () => {
+    const file = join(mkdtempSync(join(tmpdir(), "js-boards-")), "boards.json");
+    await Bun.write(file, JSON.stringify({ own: [], selection: [], last: {}, level: "senior" }));
+    expect(loadSaved(file).search).toEqual({ roles: [], levels: ["senior"], workplaces: [], regions: [] });
+    await Bun.write(file, JSON.stringify({ own: [], selection: [], last: {}, level: "profile" }));
+    expect(loadSaved(file).search.levels).toEqual([]);
+    await Bun.write(file, JSON.stringify({ search: { roles: [" a ", "A", 3], levels: ["vp", "staff"], workplaces: ["moon", "onsite", "remote"], regions: ["mars", "india"] }, ownRoles: "x" }));
+    expect(loadSaved(file).search).toEqual({ roles: ["a"], levels: ["staff"], workplaces: ["remote", "onsite"], regions: ["india"] });
+    expect(loadSaved(file).ownRoles).toEqual([]);
+  });
+  test("own roles are cleaned: trimmed, no repeats in any case, at most 50 of at most 60 characters", () => {
+    expect(cleanOwnRoles(["  Design   engineer ", "design engineer", "", 7, "DESIGN ENGINEER", "AI engineer"])).toEqual(["Design engineer", "AI engineer"]);
+    expect(cleanOwnRoles(["x".repeat(80)])).toEqual(["x".repeat(60)]);
+    expect(cleanOwnRoles(Array.from({ length: 70 }, (_, i) => `role ${i}`))).toHaveLength(50);
+    expect(cleanOwnRoles("not a list")).toEqual([]);
   });
   test("a board both picked and added shows once", () => {
-    expect(allBoards([A], { own: [{ name: "dup", url: "https://a.example.com/jobs/", addedAt: "", jobsWhenAdded: 1 }], selection: [], last: {} })).toHaveLength(1);
+    expect(allBoards([A], { own: [{ name: "dup", url: "https://a.example.com/jobs/", addedAt: "", jobsWhenAdded: 1 }] })).toHaveLength(1);
   });
   test("names, labels and the estimate", () => {
     expect(nameFor("https://www.berlinstartupjobs.com/engineering/")).toBe("berlinstartupjobs.com/engineering");
@@ -243,7 +265,7 @@ describe("the results: what to do, first (live: 'an extremely overwhelming amoun
     ],
   };
   const stats = { toolCalls: 0, modelCalls: 0, credits: 0, ms: 0, finished: true, challenged: false };
-  const claim = (quote: string) => ({ check: "remote_abroad" as const, status: "meets" as const, quote, kind: "explicit" as const, url: "u", note: "", grounding: "grounded" as const, modelStatus: "meets" as const });
+  const claim = (quote: string) => ({ check: "location" as const, status: "meets" as const, quote, kind: "explicit" as const, url: "u", note: "", grounding: "grounded" as const, modelStatus: "meets" as const });
   const result = (bucket: "apply" | "maybe" | "skip", title: string, extra: object = {}) => ({
     job: { title, company: "Acme", url: `https://a.example.com/${title}`, from: "page" as const, boards: ["Board A", "Board B"], pay: "$100K" },
     fit: "strong" as const, bucket, reasons: [bucket === "skip" ? 'not remote from India: "US only"' : "ok"], claims: [], summary: "", pages: [], stats, ...extra,
@@ -282,10 +304,24 @@ describe("the results: what to do, first (live: 'an extremely overwhelming amoun
   test("next steps are a few words", () => {
     const { nextStep } = require("../src/report.ts") as typeof import("../src/report.ts");
     const maybe = (toCheck: string) => nextStep({ bucket: "maybe", toCheck, reasons: [] });
-    expect(maybe("Another site says \"New York\", but the company's own pages don't. Ask whether they hire in India.")).toBe("Ask if they hire in India");
+    expect(maybe("Another site says \"New York\", but the company's own pages don't. Ask if they hire in India.")).toBe("Ask if they hire in India");
     expect(maybe("Two sources disagree on whether it's still open. Open the link to check.")).toBe("Check it's still open");
-    expect(maybe("The posting never says where you can work from. Ask whether they hire in India. Also check it's still open.")).toBe("Ask about India + if open");
+    expect(maybe("The posting never says whether you can work from India. Ask if they hire in India. Also check it's still open.")).toBe("Ask about India + if open");
     expect(maybe("It looked like a Skip, but this quote doesn't clearly rule you out: \"x\". Read it and decide.")).toBe("Read its location, decide");
+  });
+
+  test("next steps name the search: the place, the arrangement, or neither", () => {
+    const { nextStep } = require("../src/summary.ts") as typeof import("../src/summary.ts");
+    expect(nextStep({ bucket: "skip", reasons: ['not remote from the US: "Remote, EMEA only"'] }, false, { workplaces: ["remote"], regions: ["us"] })).toBe("Not remote from the US");
+    expect(nextStep({ bucket: "skip", reasons: ['office not in India: "On-site in London"'] }, false, { workplaces: ["hybrid", "onsite"], regions: ["india"] })).toBe("Office not in India");
+    expect(nextStep({ bucket: "skip", reasons: ['not hybrid in the US: "Fully remote"'] }, false, { workplaces: ["hybrid"], regions: ["us"] })).toBe("Not hybrid in the US");
+    expect(nextStep({ bucket: "skip", reasons: ['closed: "Filled"'] }, false, { workplaces: ["remote"], regions: ["us"] })).toBe("Closed");
+    const unsure = ["location not confirmed: remote from Europe"];
+    expect(nextStep({ bucket: "maybe", reasons: unsure }, false, { workplaces: ["remote"], regions: ["europe"] })).toBe("Ask if they hire in Europe");
+    expect(nextStep({ bucket: "maybe", reasons: [...unsure, "still-open not confirmed"] }, false, { workplaces: ["remote"], regions: ["europe"] })).toBe("Ask about Europe + if open");
+    expect(nextStep({ bucket: "maybe", reasons: ["location not confirmed: hybrid in the US"] }, false, { workplaces: ["hybrid"], regions: ["us"] })).toBe("Ask if the office is in the US");
+    // Nothing ticked: no place to ask about.
+    expect(nextStep({ bucket: "maybe", reasons: ["still-open not confirmed"] }, false, { workplaces: [], regions: [] })).toBe("Check it's still open");
   });
 
   test("a narrow terminal drops the Pay column, and no line overflows", () => {
