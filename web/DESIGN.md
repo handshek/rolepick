@@ -52,13 +52,14 @@ there, then gets out of the way. The page does the work; it doesn't describe the
 ## Background (the one exception to "flat")
 
 The home page carries one pattern, chosen on Nucleo's generator (https://nucleoapp.com/svg-patterns/):
-`grid-dashed-3`, `x-grid-pixel` and `snow-grid-4` stacked on one 48px tile. The three are one mask over one sheet of
-`--ink`, at 6% in light and 3.5% in dark (light ink on dark reads stronger), on the page's own canvas: Pine's
-`--surface-canvas`, never overridden, and no other fill. A soft light (a radial gradient of `--ink`, 7% in light, 4.5%
-in dark) moves under the same mask, so the tiles it passes brighten in place. It sits inside a soft S-curve: high at
-both sides, dipping under the search bar, gone below the boards' heading. It sits behind everything and never inside a
-frame. This is the project's chosen exception to Quartz's no-gradient rule. The rules are `.home-bg` in
-`web/app/app.css`; the design is the Doop frame "Home · Combo, animated".
+`grid-dashed-3`, `x-grid-pixel` and `snow-grid-4` stacked on one 48px tile, one mask over one sheet of `--ink`, at 8%
+in light and 6% in dark, on the page's own canvas: Pine's `--surface-canvas`, never overridden, and no other fill. It
+fills two soft, curvy brackets, a "<" just left of the 880px column and a ">" just right of it, so the middle stays
+clean. Their tips sit at mid-height of the hero and their arms curve back to the column's corners; drawn as one blurred
+stroke each, never a sharp chevron. A soft light (a radial gradient of `--ink`, 35% in light, 25% in dark) moves under
+the same mask, so the pattern itself brightens where it passes. Below 1100px there's no room beside the column and the
+brackets go. It sits behind everything and never inside a frame. This is the project's chosen exception to Quartz's
+no-gradient rule. The rules are `.home-bg` in `web/app/app.css`; the design is the Doop frame "BG study A · Brackets".
 
 ## Motion (Emil Kowalski's rules)
 
@@ -68,10 +69,8 @@ frame. This is the project's chosen exception to Quartz's no-gradient rule. The 
   and transparent, 180ms. Exit faster than enter.
 - Nothing animates on keyboard actions. Hover effects only under `(hover: hover) and (pointer: fine)`.
 - Respect `prefers-reduced-motion`: keep fades, drop movement.
-- The home pattern moves, slowly, on the compositor only (transform, no paint per frame). The light crosses along the
-  S-curve in 24s and rests off screen for 6s: across at an even pace, down and up with an ease-in-out, each on its own
-  transform, so its path has no corners. The light is a gradient and the lines never move with it, so nothing
-  shimmers. On a 2x screen the tiles also drift one 48px tile diagonally every 60s. A 1px line moved by a fraction of
-  a pixel blurs for that frame; at 2x it keeps its strength, at 1x it pulses by about two thirds, so a 1x screen
-  holds the tiles still. Never put tiles inside the moving light. On load the pattern fades in and the headline,
+- The home pattern moves on the compositor only (transform, no paint per frame). A light runs down the left bracket
+  while another runs up the right, 14s a pass, on eased stops that follow each curve out to its tip and back. The
+  tiles themselves never move: a 1px line moved by a fraction of a pixel blurs for that frame and the grid shimmers.
+  Never put tiles inside the moving light. On load the pattern fades in and the headline,
   search and sections rise 8px, 30ms apart.

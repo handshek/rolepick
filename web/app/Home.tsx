@@ -117,12 +117,14 @@ export function Home({ state, onState, onStarted, onBack }: { state: State; onSt
   return (
     <div className="flex flex-col">
       <div className="home-bg" aria-hidden>
-        <div className="drift">
-          <div className="tile" />
-          <div className="light">
-            <div className="glow" />
+        {["left", "right"].map((side) => (
+          <div key={side} className={`bracket ${side}`}>
+            <div className="tiles">
+              <div className="tile" />
+              <div className="spot" />
+            </div>
           </div>
-        </div>
+        ))}
       </div>
 
       <BarButton show={barHidden} setBar={setBar} disabled={!ready} pending={starting} onClick={start} label={label} onBack={onBack} />
