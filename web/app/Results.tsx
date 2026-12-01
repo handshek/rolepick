@@ -1,4 +1,4 @@
-// Screen 3: what the run found. The jobs as cards grouped by result; Research on a card opens the checks,
+// Screen 3: what the run found. The jobs as cards grouped by result; Findings on a card opens the checks,
 // the quotes behind them and Apply.
 
 import { useMemo } from "react";
