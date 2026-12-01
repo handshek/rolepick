@@ -14,6 +14,7 @@ import { checkRun } from "./invariants.ts";
 import type { Seen, SeenEntry } from "./seen.ts";
 import type { BoardRef } from "./boards.ts";
 import { urlKey } from "./verify.ts";
+import type { LevelId } from "./levels.ts";
 
 export type RunOptions = { maxJobs: number; maxPages: number; maxToolsPerJob: number; maxStepsPerJob: number; concurrency: number };
 
@@ -58,6 +59,8 @@ export type RunReport = {
   stopped?: boolean;
   /** The roles this run looked for: the profile's, or the ones given for this run. */
   roles?: string[];
+  /** The Level picked on the home page, when it wasn't the profile's own. */
+  level?: LevelId;
 };
 
 type Deps = { web: Web; model: LanguageModel; modelId: string; profile: Profile; seen: Seen; trace: (e: Omit<TraceEvent, "t">) => void; usage?: Usage; signal?: AbortSignal };

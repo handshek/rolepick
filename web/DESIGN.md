@@ -25,7 +25,7 @@ there, then gets out of the way. The page does the work; it doesn't describe the
 - Controls are Quartz heights: 28px small, 32px default, 44px large. Nothing taller. A search bar is
   44px controls inside a 4px inset, 52px in all.
 - Type does the hierarchy: one display headline per page, then body. No extra weights.
-- Width: the content column is `--container`; a home page's search sits at most 880px wide.
+- Width: the run and the results use `--container`. The home page, top bar included, is one centred 880px column.
 
 ## Surfaces
 
@@ -44,19 +44,12 @@ there, then gets out of the way. The page does the work; it doesn't describe the
 
 ## Background (the one exception to "flat")
 
-The home page may carry one subtle pattern: Nucleo's 24px line grid
-(https://nucleoapp.com/svg-patterns/), drawn in ink at about 6% and masked with a gradient that is
-visible at the top and transparent by the middle of the first screen. It sits behind everything and
-never behind text inside a frame. This is the project's chosen exception to Quartz's no-gradient rule.
-
-```css
-.home-pattern {
-  position: absolute; inset: 0 0 auto; height: 560px; pointer-events: none;
-  background: var(--ink); opacity: .06;
-  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='48' height='48'%3E%3Cpath d='M23.5 0V48M47.5 0V48M48 23.5H0M48 47.5H0' stroke='black'/%3E%3C/svg%3E") 0 0/48px 48px, linear-gradient(black, transparent 85%);
-  -webkit-mask-composite: source-in; mask-composite: intersect;
-}
-```
+The home page carries one pattern, chosen on Nucleo's generator (https://nucleoapp.com/svg-patterns/):
+`grid-dashed-3`, `x-grid-pixel` and `snow-grid-4` stacked on one 48px tile. Each is its own layer of ink, at 9% in
+light and 5.5% in dark (light ink on dark reads stronger). It sits inside a soft S-curve: high at both sides, dipping
+under the search bar, gone below the boards' heading. It sits behind everything and never inside a frame. This is the
+project's chosen exception to Quartz's no-gradient rule. The rules are `.home-bg` in `web/app/app.css`; the design is
+the Doop frame "Home · Combo, animated".
 
 ## Motion (Emil Kowalski's rules)
 
@@ -66,3 +59,6 @@ never behind text inside a frame. This is the project's chosen exception to Quar
   and transparent, 180ms. Exit faster than enter.
 - Nothing animates on keyboard actions. Hover effects only under `(hover: hover) and (pointer: fine)`.
 - Respect `prefers-reduced-motion`: keep fades, drop movement.
+- The home pattern moves, slowly: it drifts one 48px tile diagonally every 36s, and a light (the same tile at 30%)
+  travels along the S-curve every 16s. The light's tiles move back as the light moves, so the brighter copy stays on
+  the grid. On load the pattern fades in and the headline, search and sections rise 8px, 30ms apart.
