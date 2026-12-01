@@ -56,7 +56,9 @@ The home page carries one pattern, chosen on Nucleo's generator (https://nucleoa
 in light and 6% in dark, on the page's own canvas: Pine's `--surface-canvas`, never overridden, and no other fill. It
 fills two broad, soft, curvy brackets, a "<" left of the 880px column and a ">" right of it, their soft edge always
 about 24px clear of it, so the middle stays clean. On a narrower screen they run off the edges instead of moving in. Their tips sit at mid-height of the hero and their arms curve back to the column's corners; drawn as one blurred
-stroke each, never a sharp chevron. A soft light (a radial gradient of `--ink`, 35% in light, 25% in dark) moves under
+stroke each, never a sharp chevron. Nothing may cut their soft edge: the blur's region covers the whole box
+(`filterUnits='userSpaceOnUse'`; the default is sized to the curve, not its stroke, and slices the inner side), and
+the box leaves the blurred stroke room on every side but the top. A soft light (a radial gradient of `--ink`, 35% in light, 25% in dark) moves under
 the same mask, so the pattern itself brightens where it passes. Below 1200px only a sliver would be left, and the
 brackets go. It sits behind everything and never inside a frame. This is the project's chosen exception to Quartz's
 no-gradient rule. The rules are `.home-bg` in `web/app/app.css`; the design is the Doop frame "BG study A2 · Brackets, further out".
