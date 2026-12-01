@@ -54,12 +54,12 @@ there, then gets out of the way. The page does the work; it doesn't describe the
 The home page carries one pattern, chosen on Nucleo's generator (https://nucleoapp.com/svg-patterns/):
 `grid-dashed-3`, `x-grid-pixel` and `snow-grid-4` stacked on one 48px tile, one mask over one sheet of `--ink`, at 8%
 in light and 6% in dark, on the page's own canvas: Pine's `--surface-canvas`, never overridden, and no other fill. It
-fills two broad, soft, curvy brackets, a "<" left of the 880px column and a ">" right of it, their inner arms about
-52px clear of it from 1440px wide (closer on narrower screens, so the tips stay on screen), so the middle stays clean. Their tips sit at mid-height of the hero and their arms curve back to the column's corners; drawn as one blurred
+fills two broad, soft, curvy brackets, a "<" left of the 880px column and a ">" right of it, their soft edge always
+about 24px clear of it, so the middle stays clean. On a narrower screen they run off the edges instead of moving in. Their tips sit at mid-height of the hero and their arms curve back to the column's corners; drawn as one blurred
 stroke each, never a sharp chevron. A soft light (a radial gradient of `--ink`, 35% in light, 25% in dark) moves under
-the same mask, so the pattern itself brightens where it passes. Below 1100px there's no room beside the column and the
+the same mask, so the pattern itself brightens where it passes. Below 1200px only a sliver would be left, and the
 brackets go. It sits behind everything and never inside a frame. This is the project's chosen exception to Quartz's
-no-gradient rule. The rules are `.home-bg` in `web/app/app.css`; the design is the Doop frame "BG study A · Brackets".
+no-gradient rule. The rules are `.home-bg` in `web/app/app.css`; the design is the Doop frame "BG study A2 · Brackets, further out".
 
 ## Motion (Emil Kowalski's rules)
 
