@@ -12,6 +12,9 @@ import { DataTable, TableEmpty, type ColumnDef } from "@/components/quartz/ui/ta
 import { Alert, AlertDescription, AlertTitle } from "@/components/quartz/ui/alert";
 import { PageHeader, PageHeaderActions, PageHeaderContent, PageHeaderDescription, PageHeaderRow, PageHeaderStat, PageHeaderStats, PageHeaderTitle } from "@/components/quartz/ui/page-header";
 import { boardParts, RESULT } from "./words.ts";
+import { BoardIcon, ResultIcon } from "./marks.tsx";
+import { useHost } from "./results/shared.tsx";
+import { Icon, CheckmarkFilled, CloseOutline } from "@/components/quartz/icon";
 
 const columns: ColumnDef<JobProgress, any>[] = [
   { accessorKey: "role", header: "Role", size: 220, cell: ({ getValue }) => <span className="truncate type-label">{getValue<string>()}</span> },
@@ -21,9 +24,21 @@ const columns: ColumnDef<JobProgress, any>[] = [
 ];
 
 function JobStatus({ job }: { job: JobProgress }) {
-  if (job.status === "done" && job.bucket) return <Status status={RESULT[job.bucket].status}>{RESULT[job.bucket].word}</Status>;
+  if (job.status === "done" && job.bucket)
+    return (
+      <span className="inline-flex items-center gap-1.5">
+        <ResultIcon bucket={job.bucket} />
+        <span className={job.bucket === "skip" ? "text-text-3" : "text-text-1"}>{RESULT[job.bucket].word}</span>
+      </span>
+    );
   if (job.status === "checking") return <Status status="running">Checking</Status>;
-  if (job.status === "failed") return <Status status="fail">Failed</Status>;
+  if (job.status === "failed")
+    return (
+      <span data-status="fail" className="inline-flex items-center gap-1.5 text-fail-text">
+        <Icon icon={CloseOutline} />
+        Failed
+      </span>
+    );
   return <Status status="queued">Waiting</Status>;
 }
 
@@ -109,30 +124,9 @@ export function Running({ run }: { run: RunView }) {
             </PanelHeader>
             <PanelBody>
               <ul aria-label="Boards">
-                {p.boards.map((b) => {
-                  const { site, section } = boardParts(b.name);
-                  return (
-                    <Item key={b.name} render={<li />}>
-                      <ItemContent>
-                        <ItemTitle>
-                          <span className="flex min-w-0 flex-wrap gap-x-2">
-                            <span>{site}</span>
-                            {section && <span className="text-text-3">{section}</span>}
-                          </span>
-                        </ItemTitle>
-                      </ItemContent>
-                      {b.status === "reading" ? (
-                        <Status status="running">Reading</Status>
-                      ) : b.status === "done" ? (
-                        <Status status="ok">{b.jobs} jobs</Status>
-                      ) : b.status === "failed" ? (
-                        <Status status="fail">Couldn't read</Status>
-                      ) : (
-                        <Status status="queued">Waiting</Status>
-                      )}
-                    </Item>
-                  );
-                })}
+                {p.boards.map((b) => (
+                  <BoardRow key={b.name} b={b} />
+                ))}
               </ul>
             </PanelBody>
           </Panel>
@@ -154,5 +148,38 @@ export function Running({ run }: { run: RunView }) {
         </div>
       </div>
     </>
+  );
+}
+
+function BoardRow({ b }: { b: RunView["progress"]["boards"][number] }) {
+  const { site, section } = boardParts(b.name);
+  const host = useHost(b.name);
+  return (
+    <Item render={<li />}>
+      <BoardIcon host={host} name={site} />
+      <ItemContent>
+        <ItemTitle>
+          <span className="flex min-w-0 flex-wrap gap-x-2">
+            <span>{site}</span>
+            {section && <span className="text-text-3">{section}</span>}
+          </span>
+        </ItemTitle>
+      </ItemContent>
+      {b.status === "reading" ? (
+        <Status status="running">Reading</Status>
+      ) : b.status === "done" ? (
+        <span className="inline-flex items-center gap-1.5 type-body-sm text-text-2">
+          <Icon icon={CheckmarkFilled} className="mark-ok" />
+          {b.jobs} jobs
+        </span>
+      ) : b.status === "failed" ? (
+        <span data-status="fail" className="inline-flex items-center gap-1.5 type-body-sm text-fail-text">
+          <Icon icon={CloseOutline} />
+          Couldn't read
+        </span>
+      ) : (
+        <Status status="queued">Waiting</Status>
+      )}
+    </Item>
   );
 }

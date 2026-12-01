@@ -3,9 +3,10 @@
 // same thing in the same words.
 
 import type { RunReport } from "./run.ts";
-import type { Bucket, JobResult } from "./types.ts";
+import type { Bucket, CheckId, JobResult, VerifiedClaim } from "./types.ts";
 import { cleanTitle, shortReason } from "./format.ts";
 import { cleanUrl } from "./verify.ts";
+import { isLabel } from "./verdict.ts";
 
 export type SummaryRow = {
   bucket: Bucket;
@@ -15,6 +16,8 @@ export type SummaryRow = {
   role: string;
   /** The sites that listed it ("moaijobs, Hacker News"). */
   board: string;
+  /** The boards' full names, as in the board list ("moaijobs · Remote AI"), to find their icons. */
+  boards: string[];
   pay: string;
   /** Where you apply: the company's own application page when the posting links to one. */
   url: string;
@@ -22,7 +25,14 @@ export type SummaryRow = {
   step: string;
   reasons: string[];
   toCheck?: string;
+  /** The four checks in plain words, in a fixed order, each with the quote it rests on. */
+  checks: Check[];
+  /** The checker's own two or three sentences on the job, catches included. */
+  about: string;
 };
+
+/** yes / no / unclear: what one check came to, as the verdict read it (verdict.ts), not the raw model label. */
+export type Check = { id: CheckId; status: "yes" | "no" | "unclear"; label: string; note: string; quote?: string };
 
 export type Summary = {
   apply: number;
@@ -80,12 +90,15 @@ export function summarize(r: RunReport, cacheOnly = false, recheck: { add: strin
       company: x.job.company.replace(/\s*\(YC [A-Z]\d+\)/i, "") || "?",
       role: x.job.company ? cleanTitle(x.job.title, x.job.company) : x.job.title,
       // The site: "moaijobs" from "moaijobs · Remote AI", "weworkremotely.com" from your own board's link name.
+      boards: x.job.boards ?? [],
       board: [...new Set((x.job.boards ?? []).map((b) => b.split(" · ")[0]!.split("/")[0]!))].join(", "),
-      pay: (x.job.pay ?? "").replace(/\s*[-–]\s*/g, "–").replace(/ per year| a year|\/year/i, "").replace(/\s*•.*$/, ""),
+      pay: (x.job.pay || payQuote(x) || "").replace(/^\p{Extended_Pictographic}\s*/u, "").replace(/\s*[-–]\s*/g, "–").replace(/ per year| a year|\/year/i, "").replace(/\s*•.*$/, ""),
       url: cleanUrl(x.job.applyUrl ?? x.job.url),
       step: nextStep(x, cacheOnly),
       reasons: x.reasons,
       toCheck: x.toCheck,
+      checks: checksOf(x),
+      about: clean(x.summary ?? ""),
     }),
   );
 
@@ -151,3 +164,58 @@ export const clock = (ms: number) => `${Math.floor(ms / 60000)}:${String(Math.fl
 
 /** "2026-11-27T…" → "Nov 27" */
 const day = (iso: string) => new Date(iso).toLocaleDateString("en-US", { month: "short", day: "numeric" });
+
+/** "[unverified quote: too_short]" and the like are notes for the trace, not for a person. */
+const clean = (s: string) => s.replace(/\s*\[unverified quote:[^\]]*\]/g, "").trim();
+
+/** The pay a check found on the posting when the board listed none. */
+const payQuote = (x: JobResult) => x.claims.find((c) => c.check === "pay" && c.status === "meets" && c.grounding === "grounded")?.quote;
+
+const LABELS: Record<CheckId, Record<Check["status"], string>> = {
+  remote_abroad: { yes: "Open to India", no: "Not open to India", unclear: "India not confirmed" },
+  live: { yes: "Still open", no: "Closed", unclear: "Open not confirmed" },
+  role_fit: { yes: "Fits your roles", no: "Role may not fit", unclear: "Role fit unclear" },
+  pay: { yes: "Pay listed", no: "Pay not listed", unclear: "Pay not listed" },
+};
+
+/**
+ * Each check as the verdict saw it. Apply means remote and open were both quoted; a Skip names the check that
+ * failed in its first reason; a Maybe's reasons say which check is unsure. A remote "yes" needs a sentence, not
+ * a board's tag, the same rule the verdict uses.
+ */
+export function checksOf(x: Pick<JobResult, "bucket" | "reasons" | "claims">): Check[] {
+  const of = (id: CheckId) => x.claims.filter((c) => c.check === id);
+  const first = (cs: VerifiedClaim[], ...tests: ((c: VerifiedClaim) => boolean)[]) => tests.map((t) => cs.find(t)).find(Boolean) ?? cs[0];
+  const said = (r: RegExp) => x.reasons.some((s) => r.test(s));
+  const sentence = (c: VerifiedClaim) => c.status === "meets" && c.kind !== "tag" && !isLabel(c.quote);
+  const out: Check[] = [];
+  const push = (id: CheckId, status: Check["status"], c?: VerifiedClaim, label = LABELS[id][status]) =>
+    out.push({ id, status, label, note: clean(c?.note ?? ""), quote: c?.quote || undefined });
+
+  const remote = of("remote_abroad");
+  if (x.bucket === "skip" && said(/^not remote/)) push("remote_abroad", "no", first(remote, (c) => c.status === "conflicts" && c.kind !== "tag", (c) => c.status === "conflicts"));
+  else if (x.bucket === "apply" || (remote.some(sentence) && !remote.some((c) => c.status === "conflicts") && !said(/^remote_abroad: (quote doesn't|sources disagree)/)))
+    push("remote_abroad", "yes", first(remote, sentence, (c) => c.status === "meets"));
+  else push("remote_abroad", "unclear", first(remote, (c) => c.status === "unknown" && c.kind !== "tag", (c) => c.status === "meets", (c) => c.status === "unknown"));
+
+  const live = of("live");
+  if (x.bucket === "skip" && said(/^closed/)) push("live", "no", first(live, (c) => c.status === "conflicts"));
+  else if (x.bucket === "apply" || (live.some((c) => c.status === "meets") && !said(/^live: |still-open not confirmed/))) push("live", "yes", first(live, (c) => c.status === "meets"));
+  else push("live", "unclear", first(live, (c) => c.status === "unknown", (c) => c.status === "meets"));
+
+  const fit = of("role_fit");
+  if (fit.some((c) => c.status === "conflicts") || said(/role looks like a mismatch/)) push("role_fit", "no", first(fit, (c) => c.status === "conflicts"));
+  else if (fit.some((c) => c.status === "meets")) push("role_fit", "yes", first(fit, (c) => c.status === "meets"));
+  else push("role_fit", "unclear", fit[0]);
+
+  const pay = of("pay").filter((c) => c.status === "meets" && c.grounding === "grounded");
+  if (pay.length) push("pay", "yes", pay[0], shortPay(pay[0]!.quote ?? "") || LABELS.pay.yes);
+  else push("pay", "unclear", of("pay")[0]);
+  return out;
+}
+
+/** "Salary range: $85,000–$100,000 per year" → "$85,000–$100,000". Long or odd quotes keep the plain label. */
+function shortPay(q: string): string {
+  const t = q.replace(/^[^$€£₹\d]*/, "").replace(/\s*(per year|a year|\/year|annually)\b.*$/i, "").replace(/\s*[-–—]\s*/g, "–").trim();
+  return t.length && t.length <= 32 && /\d/.test(t) ? t : "";
+}

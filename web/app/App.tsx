@@ -1,6 +1,6 @@
 // The page: pick boards, watch the run, read the results. One screen at a time.
 
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import type { RunView, State } from "../../src/api.ts";
 import { Alert, AlertDescription, AlertTitle } from "@/components/quartz/ui/alert";
 import { SegmentedControl, SegmentedControlItem } from "@/components/quartz/ui/segmented-control";
@@ -8,12 +8,24 @@ import { api, watchRun } from "@/lib/api.ts";
 import { Setup } from "./Setup.tsx";
 import { Running } from "./Running.tsx";
 import { Results } from "./Results.tsx";
+import { HostsContext } from "./results/shared.tsx";
+import { BarContext } from "./bar.ts";
 
 export function App() {
   const [state, setState] = useState<State>();
   const [run, setRun] = useState<RunView | null>(null);
   const [setup, setSetup] = useState(false);
   const [loadError, setLoadError] = useState<string>();
+  const [barAction, setBarAction] = useState<ReactNode>(null);
+  const [scrolled, setScrolled] = useState(false);
+  const hosts = useMemo(() => new Map((state?.boards ?? []).map((b) => [b.name, hostOf(b.url)])), [state?.boards]);
+
+  useEffect(() => {
+    const on = () => setScrolled(window.scrollY > 4);
+    on();
+    window.addEventListener("scroll", on, { passive: true });
+    return () => window.removeEventListener("scroll", on);
+  }, []);
 
   useEffect(() => {
     api.state().then(
@@ -57,13 +69,20 @@ export function App() {
     );
 
   return (
-    <>
-      <header className="mx-auto flex h-(--topbar) w-full max-w-(--container) items-center justify-between gap-2 px-(--gutter-sm) sm:px-(--gutter)">
-        <span className="type-label text-text-2">Job screener</span>
-        <ThemeSwitch />
-      </header>
-      <main className="mx-auto flex w-full max-w-(--container) flex-col gap-6 px-(--gutter-sm) pt-2 pb-10 sm:px-(--gutter)">{screen}</main>
-    </>
+    <BarContext.Provider value={setBarAction}>
+      <HostsContext.Provider value={hosts}>
+        <div className="app-bar" data-scrolled={scrolled ? "" : undefined}>
+          <header className="mx-auto flex h-(--topbar) w-full max-w-(--container) items-center justify-between gap-3 px-(--gutter-sm) sm:px-(--gutter)">
+            <span className="type-label text-text-2">Job screener</span>
+            <div className="flex items-center gap-3">
+              {barAction}
+              <ThemeSwitch />
+            </div>
+          </header>
+        </div>
+        <main className="mx-auto flex w-full max-w-(--container) flex-col gap-6 px-(--gutter-sm) pt-2 pb-10 sm:px-(--gutter)">{screen}</main>
+      </HostsContext.Provider>
+    </BarContext.Provider>
   );
 }
 
@@ -87,4 +106,12 @@ function ThemeSwitch() {
       <SegmentedControlItem value="dark">Dark</SegmentedControlItem>
     </SegmentedControl>
   );
+}
+
+function hostOf(url: string) {
+  try {
+    return new URL(url).hostname.replace(/^www\./, "");
+  } catch {
+    return "";
+  }
 }

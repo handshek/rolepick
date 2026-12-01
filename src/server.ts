@@ -13,6 +13,7 @@ import { SAVED, Session } from "./session.ts";
 import { newProgress, onEvent } from "./progress.ts";
 import { summarize } from "./summary.ts";
 import type { BoardRow, RunView, State, TryResult } from "./api.ts";
+import { boardIcon, iconHost, iconResponse, type Icon } from "./icons.ts";
 
 const PORT = 4317;
 
@@ -24,6 +25,7 @@ const PORT = 4317;
 const RAW_CSS = [
   ["quartz-tokens.css", "web/components/quartz/tokens.css"],
   ["pine.css", "web/app/pine.css"],
+  ["app.css", "web/app/app.css"],
 ] as const;
 
 /** Builds web/ into .web-dist: one HTML file, its script and its CSS (Tailwind), plus RAW_CSS. */
@@ -67,6 +69,7 @@ export class App {
   private nextId = 1;
   private listeners = new Set<(data: string) => void>();
   private timer?: ReturnType<typeof setTimeout>;
+  private icons = new Map<string, Promise<Icon | undefined>>();
 
   constructor(
     private o: Options,
@@ -92,6 +95,7 @@ export class App {
       const origin = req.headers.get("origin");
       if (origin !== `http://${host}`) return new Response("Forbidden", { status: 403 });
     }
+    if (url.pathname === "/api/icon" && req.method === "GET") return this.icon(url.searchParams.get("host") ?? "");
     if (url.pathname.startsWith("/api/")) {
       try {
         return await this.api(req, url.pathname);
@@ -100,6 +104,16 @@ export class App {
       }
     }
     return page(dist, url.pathname);
+  }
+
+  /** A board's favicon, for boards in the list only (the server fetches it, so the page can't point it anywhere else). */
+  private async icon(h: string): Promise<Response> {
+    const host = iconHost(h);
+    const known = new Set(allBoards(pickedBoards(REPO), loadSaved(SAVED)).map((b) => iconHost(URL.parse(b.url)?.hostname ?? "")));
+    if (!host || !known.has(host)) return new Response("Not found", { status: 404 });
+    if (!this.icons.has(host)) this.icons.set(host, boardIcon(host));
+    const icon = await this.icons.get(host)!;
+    return icon ? iconResponse(icon) : new Response("No icon", { status: 404, headers: { "cache-control": "max-age=3600" } });
   }
 
   state(): State {

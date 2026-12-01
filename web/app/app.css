@@ -1,0 +1,14 @@
+/* The app's own few rules on top of Quartz and Pine, served as written after them (see RAW_CSS in
+   src/server.ts). No Tailwind directives here. */
+
+/* The page behind the cards. Pine's canvas (99.1%) sits 0.6 points under its paper (99.7%), so a card barely
+   lifted off the page. A step darker gives every card a visible edge in both themes. */
+html[data-palette="pine"] body.quartz { --canvas-c: 96.4% 0.005 165; }
+html[data-palette="pine"][data-theme="dark"] body.quartz { --canvas-c: 12.5% 0.009 171.9; }
+
+/* Success marks (Apply, a passed check) take Pine's green line; the word beside them stays ink. */
+body.quartz .mark-ok { color: var(--hue-5-line); }
+
+/* The top bar: full width and sticky. Its hairline shows only once the page has scrolled under it. */
+body.quartz .app-bar { position: sticky; top: 0; z-index: 40; background: var(--surface-canvas); transition: box-shadow var(--dur-fast, 120ms) ease; }
+body.quartz .app-bar[data-scrolled] { box-shadow: inset 0 -1px 0 var(--border-hair); }

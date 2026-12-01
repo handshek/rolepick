@@ -5,7 +5,8 @@ import { describe, expect, test } from "bun:test";
 import type { RunReport } from "../src/run.ts";
 import type { JobResult } from "../src/types.ts";
 import { newProgress, onEvent } from "../src/progress.ts";
-import { summarize } from "../src/summary.ts";
+import { checksOf, summarize } from "../src/summary.ts";
+import { iconHost, iconLinks } from "../src/icons.ts";
 import { App } from "../src/server.ts";
 import type { Session } from "../src/session.ts";
 import { parseOptions } from "../src/options.ts";
@@ -101,8 +102,46 @@ describe("the local server", () => {
     expect(start.status).toBe(400);
     expect(((await start.json()) as { error: string }).error).toBe("Tick at least one board.");
   });
+  test("favicons: only for boards in the list, never an address the page picks", async () => {
+    expect((await req("/api/icon?host=127.0.0.1")).status).toBe(404);
+    expect((await req("/api/icon?host=evil.example")).status).toBe(404);
+    expect((await req("/api/icon?host=" + encodeURIComponent("localhost:22"))).status).toBe(404);
+  });
   test("a pasted link that isn't a web link is refused before anything is read", async () => {
     const res = await req("/api/boards/try", { method: "POST", headers: { origin: `http://localhost:${port}`, "content-type": "application/json" }, body: JSON.stringify({ url: "javascript:alert(1)" }) });
     expect(res.status).toBe(400);
+  });
+});
+
+describe("each check in plain words", () => {
+  const claim = (check: string, status: string, quote: string, extra: Record<string, unknown> = {}) => ({ check, status, quote, note: `note for ${quote}`, grounding: "grounded", modelStatus: status, kind: "explicit", ...extra }) as never;
+  test("an Apply: open to India and still open, with the quotes behind them; pay from the posting", () => {
+    const c = checksOf({ bucket: "apply", reasons: ["remote from India and live, both quoted"], claims: [claim("remote_abroad", "meets", "This is a fully remote position based in India."), claim("live", "meets", "Apply before Dec 18th, 2026"), claim("role_fit", "meets", "Mid-Level"), claim("pay", "meets", "Salary range: $85,000 - $100,000 per year")] });
+    expect(c.map((x) => [x.id, x.status, x.label])).toEqual([
+      ["remote_abroad", "yes", "Open to India"],
+      ["live", "yes", "Still open"],
+      ["role_fit", "yes", "Fits your roles"],
+      ["pay", "yes", "$85,000–$100,000"],
+    ]);
+    expect(c[0]!.quote).toBe("This is a fully remote position based in India.");
+  });
+  test("a board's tag alone isn't a yes; a Skip shows the sentence that ruled it out", () => {
+    const tagOnly = checksOf({ bucket: "maybe", reasons: ["only a board tag says remote-from-India; the posting doesn't"], claims: [claim("remote_abroad", "meets", "Anywhere in the World", { kind: "tag" })] });
+    expect(tagOnly[0]!.status).toBe("unclear");
+    expect(tagOnly[3]!.label).toBe("Pay not listed");
+    const skip = checksOf({ bucket: "skip", reasons: ['not remote from India: "Fully remote within the United States."'], claims: [claim("remote_abroad", "meets", "Anywhere in the World", { kind: "tag" }), claim("remote_abroad", "conflicts", "Fully remote within the United States.")] });
+    expect(skip[0]).toMatchObject({ status: "no", label: "Not open to India", quote: "Fully remote within the United States." });
+  });
+});
+
+describe("board favicons", () => {
+  test("a host name is a plain host name", () => {
+    expect(iconHost("www.Himalayas.app")).toBe("himalayas.app");
+    expect(iconHost("localhost")).toBeUndefined();
+    expect(iconHost("evil.example/../x")).toBeUndefined();
+  });
+  test("the page's icon links, small icons before the apple touch icon", () => {
+    const html = `<link rel="apple-touch-icon" href="/apple.png"><link rel='icon' type="image/png" sizes="32x32" href="/fav-32.png?v=1&amp;x=2"><link rel=stylesheet href=/a.css>`;
+    expect(iconLinks(html)).toEqual(["/fav-32.png?v=1&x=2", "/apple.png"]);
   });
 });

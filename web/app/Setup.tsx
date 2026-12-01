@@ -1,6 +1,6 @@
 // Screen 1: tick boards, add your own, set this run's roles, start.
 
-import { useState } from "react";
+import { useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import type { BoardRow, State, TryResult } from "../../src/api.ts";
 import { estimateCredits } from "../../src/estimate.ts";
 import { api } from "@/lib/api.ts";
@@ -14,6 +14,9 @@ import { Alert, AlertDescription, AlertTitle } from "@/components/quartz/ui/aler
 import { PageHeader, PageHeaderActions, PageHeaderContent, PageHeaderDescription, PageHeaderRow, PageHeaderStat, PageHeaderStats, PageHeaderTitle } from "@/components/quartz/ui/page-header";
 import { Icon, Close } from "@/components/quartz/icon";
 import { boardParts, lastText } from "./words.ts";
+import { BoardIcon } from "./marks.tsx";
+import { useHost } from "./results/shared.tsx";
+import { BarContext } from "./bar.ts";
 
 export function Setup({ state, onState, onStarted, onBack }: { state: State; onState: (s: State) => void; onStarted: (s: State) => void; onBack?: () => void }) {
   const [ticked, setTicked] = useState(() => new Set(state.boards.filter((b) => b.selected).map((b) => b.url)));
@@ -24,6 +27,16 @@ export function Setup({ state, onState, onStarted, onBack }: { state: State; onS
   const n = state.boards.filter((b) => ticked.has(b.url)).length;
   const all = n === state.boards.length;
   const { maxJobs, maxCredits, cacheOnly } = state.settings;
+  const setBar = useContext(BarContext);
+  const headerEnd = useRef<HTMLDivElement>(null);
+  const [headerGone, setHeaderGone] = useState(false);
+  useEffect(() => {
+    const el = headerEnd.current;
+    if (!el) return;
+    const io = new IntersectionObserver(([e]) => setHeaderGone(!e!.isIntersecting && e!.boundingClientRect.top < 0));
+    io.observe(el);
+    return () => io.disconnect();
+  }, []);
 
   const tick = (url: string, on: boolean) =>
     setTicked((t) => {
@@ -47,7 +60,7 @@ export function Setup({ state, onState, onStarted, onBack }: { state: State; onS
 
   return (
     <>
-      <PageHeader condense>
+      <PageHeader>
         <PageHeaderRow>
           <PageHeaderContent>
             <PageHeaderTitle>Find jobs to apply to</PageHeaderTitle>
@@ -64,12 +77,15 @@ export function Setup({ state, onState, onStarted, onBack }: { state: State; onS
             </Button>
           </PageHeaderActions>
         </PageHeaderRow>
+        <div ref={headerEnd} aria-hidden className="h-0" />
         <PageHeaderStats aria-label="This run">
           <PageHeaderStat label="Boards" value={n} />
           <PageHeaderStat label="Jobs checked" value={maxJobs} detail="at most" />
           <PageHeaderStat label="Credits" value={cacheOnly ? 0 : `~${estimateCredits(n, maxJobs, maxCredits)}`} detail={cacheOnly ? "cache only" : `of ${maxCredits}`} />
         </PageHeaderStats>
       </PageHeader>
+
+      <BarButton show={headerGone} setBar={setBar} disabled={!n} pending={starting} onClick={start} label={n ? `Screen ${n} board${n === 1 ? "" : "s"}` : "Tick a board"} />
 
       {error && (
         <Alert status="fail">
@@ -144,13 +160,30 @@ export function Setup({ state, onState, onStarted, onBack }: { state: State; onS
   );
 }
 
+/** The start button again in the top bar, while the header's own is scrolled away. Renders nothing here. */
+function BarButton({ show, setBar, label, disabled, pending, onClick }: { show: boolean; setBar: (n: ReactNode) => void; label: string; disabled: boolean; pending: boolean; onClick: () => void }) {
+  useEffect(() => {
+    setBar(
+      show ? (
+        <Button size="sm" disabled={disabled} pending={pending} pendingLabel="Starting" onClick={onClick}>
+          {label}
+        </Button>
+      ) : null,
+    );
+  }, [show, label, disabled, pending]);
+  useEffect(() => () => setBar(null), []);
+  return null;
+}
+
 function BoardItem({ board: b, ticked, onTick, onRemove }: { board: BoardRow; ticked: boolean; onTick: (on: boolean) => void; onRemove: () => void }) {
   const { site, section } = boardParts(b.name);
   const last = lastText(b.last);
+  const host = useHost(b.name);
   return (
     <Item render={<li />}>
       <label className="flex min-w-0 flex-1 cursor-pointer items-start gap-3">
         <Checkbox checked={ticked} onCheckedChange={(v) => onTick(v === true)} className="mt-0.5" />
+        <BoardIcon host={host} name={site} size={20} className="mt-px" />
         <ItemContent>
           <ItemTitle>
             <span className="flex min-w-0 flex-wrap gap-x-2">
