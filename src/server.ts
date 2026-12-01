@@ -7,14 +7,14 @@ import { existsSync, readFileSync, rmSync, statSync, writeFileSync } from "node:
 import tailwind from "bun-plugin-tailwind";
 import type { Options } from "./options.ts";
 import { REPO } from "./options.ts";
-import { allBoards, loadSaved, nameFor, pickedBoards, saveSaved, type BoardRef } from "./boards.ts";
+import { allBoards, cleanOwnRoles, loadSaved, nameFor, pickedBoards, saveSaved, type BoardRef } from "./boards.ts";
 import { urlKey } from "./verify.ts";
 import { SAVED, Session } from "./session.ts";
 import { newProgress, onEvent } from "./progress.ts";
 import { summarize } from "./summary.ts";
 import type { BoardRow, RunView, State, TryResult } from "./api.ts";
 import { boardIcon, iconHost, iconResponse, type Icon } from "./icons.ts";
-import { isLevel } from "./levels.ts";
+import { cleanSearch } from "./search.ts";
 import { recentSearches } from "./recent.ts";
 import { readResume, resumeFile } from "./resume.ts";
 
@@ -124,7 +124,7 @@ export class App {
     const ticked = new Set(saved.selection.map(urlKey));
     const boards: BoardRow[] = allBoards(pickedBoards(REPO), saved).map((b) => ({ name: b.name, url: b.url, note: b.note, own: b.own, selected: ticked.has(urlKey(b.url)), last: saved.last[urlKey(b.url)] }));
     const { maxJobs, maxCredits, model, cacheOnly } = this.o;
-    return { boards, roles: this.o.roles ?? this.o.profile.roles, level: saved.level ?? "profile", recent: recentSearches(join(REPO, "runs")), settings: { maxJobs, maxCredits, model, cacheOnly }, run: this.view() };
+    return { boards, roles: this.o.roles ?? this.o.profile.roles, search: saved.search, ownRoles: saved.ownRoles, recent: recentSearches(join(REPO, "runs")), settings: { maxJobs, maxCredits, model, cacheOnly }, run: this.view() };
   }
 
   private async api(req: Request, path: string): Promise<Response> {
@@ -166,6 +166,14 @@ export class App {
       case "POST /api/run":
         return this.start(body);
 
+      case "POST /api/own-roles": {
+        // Replaces the whole list: trimmed, no repeats in any case, at most 50 of at most 60 characters.
+        const saved = loadSaved(SAVED);
+        saved.ownRoles = cleanOwnRoles(body.roles);
+        saveSaved(SAVED, saved);
+        return json(this.state());
+      }
+
       case "POST /api/resume": {
         const file = resumeFile(body);
         if (typeof file === "string") return json({ error: file }, 400);
@@ -198,10 +206,11 @@ export class App {
     const want = new Set((Array.isArray(body.urls) ? body.urls : []).map((u) => urlKey(String(u))));
     const refs: BoardRef[] = all.filter((b) => want.has(urlKey(b.url))).map(({ name, url, note }) => ({ name, url, note }));
     if (!refs.length) return json({ error: "Tick at least one board." }, 400);
-    const roles = (Array.isArray(body.roles) ? body.roles : []).map((r) => String(r).trim()).filter(Boolean).slice(0, 10);
-    const level = isLevel(body.level) ? body.level : "profile";
+    // Unknown levels, workplaces and regions are dropped; an empty list means "any".
+    const search = cleanSearch(body);
+    if (!search.roles.length) return json({ error: "Pick at least one role." }, 400);
     saved.selection = refs.map((r) => r.url);
-    saved.level = level;
+    saved.search = search;
     saveSaved(SAVED, saved);
 
     const session = new Session(this.o);
@@ -210,7 +219,7 @@ export class App {
       status: "running",
       startedAt: new Date().toISOString(),
       boards: refs.map((r) => r.name),
-      roles: roles.length ? roles : this.o.roles,
+      roles: search.roles,
       progress: newProgress(),
       credits: 0,
       creditCap: session.budget.max,
@@ -222,9 +231,10 @@ export class App {
       .run(refs, (e) => {
         onEvent(run.progress, e as { kind: string });
         this.push();
-      }, { signal: run.abort.signal, roles: run.roles, level, fresh: body.fresh === true || this.o.fresh })
+      // The page always skips jobs checked in the last 14 days.
+      }, { signal: run.abort.signal, roles: search.roles, levels: search.levels, where: search, fresh: false })
       .then(({ report, dir }) => {
-        run.summary = summarize(report, this.o.cacheOnly, { add: "Tick “Check earlier jobs again” to check them again.", does: "“Check earlier jobs again” checks them again" });
+        run.summary = summarize(report, this.o.cacheOnly, null);
         run.reportFile = join(REPO, dir, "report.md");
         run.reportPath = run.reportFile;
       })

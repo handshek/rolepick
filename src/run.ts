@@ -15,6 +15,7 @@ import type { Seen, SeenEntry } from "./seen.ts";
 import type { BoardRef } from "./boards.ts";
 import { urlKey } from "./verify.ts";
 import type { LevelId } from "./levels.ts";
+import { DEFAULT_WHERE, type Region, type Workplace } from "./search.ts";
 
 export type RunOptions = { maxJobs: number; maxPages: number; maxToolsPerJob: number; maxStepsPerJob: number; concurrency: number };
 
@@ -59,7 +60,12 @@ export type RunReport = {
   stopped?: boolean;
   /** The roles this run looked for: the profile's, or the ones given for this run. */
   roles?: string[];
-  /** The Level picked on the home page, when it wasn't the profile's own. */
+  /** The levels picked on the home page ([] = any level). Missing: the profile's own (the terminal). */
+  levels?: LevelId[];
+  /** Where the run looked (search.ts). Runs saved before these existed were remote from India. */
+  workplaces?: Workplace[];
+  regions?: Region[];
+  /** Runs saved before several levels could be picked: one level, or none for the profile's. */
   level?: LevelId;
 };
 
@@ -94,7 +100,10 @@ export async function screenBoards(refs: BoardRef[], deps: Deps, o: RunOptions):
     usage: { calls: 0, input: 0, output: 0 },
     ms: 0,
     violations: [],
+    workplaces: [...(profile.where ?? DEFAULT_WHERE).workplaces],
+    regions: [...(profile.where ?? DEFAULT_WHERE).regions],
   };
+  const where = profile.where ?? DEFAULT_WHERE;
   const boardUrls = new Set<string>();
   const listedOn = new Map<string, string[]>(); // job → the boards that listed it
   // Jobs land here as they finish, so a stop (Ctrl+C) can still report them.
@@ -149,14 +158,14 @@ export async function screenBoards(refs: BoardRef[], deps: Deps, o: RunOptions):
       trace({ job: c.job.url, kind: "job_start" });
       try {
         const out = await deepCheck(c, { web, model, usage, profile, maxTools: o.maxToolsPerJob, maxSteps: o.maxStepsPerJob, trace });
-        const r = await judge(c, out, model, usage, trace);
+        const r = await judge(c, out, model, usage, trace, where);
         if (deps.signal?.aborted) return; // finished after the stop: the report is already written
         trace({ job: c.job.url, kind: "job_done", bucket: r.bucket, reasons: r.reasons, stats: r.stats });
         finished.push({ ...r, pages: out.pages });
       } catch (e) {
         if (deps.signal?.aborted) return;
         trace({ job: c.job.url, kind: "job_error", error: (e as Error).message });
-        finished.push({ ...toResult(c, { claims: [], summary: `Check failed: ${(e as Error).message}`, pages: [], snippets: [], stats: { toolCalls: 0, modelCalls: 0, credits: 0, ms: 0, finished: false, challenged: false } }), pages: [] });
+        finished.push({ ...toResult(c, { claims: [], summary: `Check failed: ${(e as Error).message}`, pages: [], snippets: [], stats: { toolCalls: 0, modelCalls: 0, credits: 0, ms: 0, finished: false, challenged: false } }, undefined, where), pages: [] });
       }
     });
   };
@@ -195,7 +204,7 @@ export async function screenBoards(refs: BoardRef[], deps: Deps, o: RunOptions):
   report.creditsSpent = web.budget.spent;
   report.usage = { calls: usage.calls, input: usage.input, output: usage.output, dollars: usage.dollars };
   report.ms = Date.now() - t0;
-  report.violations = checkRun({ results: report.results, creditsSpent: report.creditsSpent, creditCap: report.creditCap, boardUrls });
+  report.violations = checkRun({ results: report.results, creditsSpent: report.creditsSpent, creditCap: report.creditCap, boardUrls, where });
   return report;
 }
 

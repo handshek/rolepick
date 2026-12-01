@@ -7,6 +7,7 @@ import type { Bucket, CheckId, JobResult, VerifiedClaim } from "./types.ts";
 import { cleanTitle, shortReason } from "./format.ts";
 import { cleanUrl } from "./verify.ts";
 import { isLabel } from "./verdict.ts";
+import { DEFAULT_WHERE, phrases, type Where } from "./search.ts";
 
 export type SummaryRow = {
   bucket: Bucket;
@@ -21,7 +22,7 @@ export type SummaryRow = {
   pay: string;
   /** Where you apply: the company's own application page when the posting links to one. */
   url: string;
-  /** What to do, in a few words ("Apply", "Ask if they hire in India", "Not remote from India"). */
+  /** What to do, in a few words ("Apply", "Ask if they hire in Europe", "Not remote from the US"). */
   step: string;
   reasons: string[];
   toCheck?: string;
@@ -56,8 +57,9 @@ export type Summary = {
 
 const plural = (n: number, one: string, more = `${one}s`) => `${n} ${n === 1 ? one : more}`;
 
-/** `recheck` names how to check earlier jobs again: the flag in the terminal, the tick box on the page. */
-export function summarize(r: RunReport, cacheOnly = false, recheck: { add: string; does: string } = { add: "Add --fresh to check them again.", does: "--fresh checks them again" }): Summary {
+/** `recheck` names how to check earlier jobs again: the flag in the terminal; null on the page, which can't. */
+export function summarize(r: RunReport, cacheOnly = false, recheck: { add: string; does: string } | null = { add: "Add --fresh to check them again.", does: "--fresh checks them again" }): Summary {
+  const where = whereOf(r);
   const boards = r.boards ?? [];
   const many = boards.length > 1;
   const applies = r.results.filter((x) => x.bucket === "apply");
@@ -77,7 +79,7 @@ export function summarize(r: RunReport, cacheOnly = false, recheck: { add: strin
   else if (r.stopped) lead = { tone: "warn", text: `Stopped early. Kept the ${plural(r.results.length, "job")} that finished.` };
   else if (!r.results.length) {
     if (r.jobsOnBoard === 0 && !many) lead = { tone: "plain", text: "No jobs were found on this page. It may need a sign-in, build its list in the browser, or not be a job list. Paste a page that lists jobs, like a category or a search." };
-    else if (!considered && r.seenBefore.length) lead = { tone: "plain", text: `Nothing new: all ${r.jobsOnBoard} jobs ${here} were checked in an earlier run. ${recheck.add}` };
+    else if (!considered && r.seenBefore.length) lead = { tone: "plain", text: `Nothing new: all ${r.jobsOnBoard} jobs ${here} were checked in an earlier run.${recheck ? ` ${recheck.add}` : ""}` };
     else lead = { tone: "plain", text: `Nothing to apply to. None of the ${considered} new jobs fit your roles. ${firstSentence(r.skippedNote)}`.trimEnd() };
   }
 
@@ -94,10 +96,10 @@ export function summarize(r: RunReport, cacheOnly = false, recheck: { add: strin
       board: [...new Set((x.job.boards ?? []).map((b) => b.split(" · ")[0]!.split("/")[0]!))].join(", "),
       pay: (x.job.pay || payQuote(x) || "").replace(/^\p{Extended_Pictographic}\s*/u, "").replace(/\s*[-–]\s*/g, "–").replace(/ per year| a year|\/year/i, "").replace(/\s*•.*$/, ""),
       url: cleanUrl(x.job.applyUrl ?? x.job.url),
-      step: nextStep(x, cacheOnly),
+      step: nextStep(x, cacheOnly, where),
       reasons: x.reasons,
       toCheck: x.toCheck,
-      checks: checksOf(x),
+      checks: checksOf(x, where),
       about: clean(x.summary ?? ""),
     }),
   );
@@ -114,7 +116,7 @@ export function summarize(r: RunReport, cacheOnly = false, recheck: { add: strin
   if (earlier.length) {
     const ea = earlier.filter((s) => s.bucket === "apply").length;
     const parts = [ea && `${ea} to apply to`, earlier.length - ea && `${earlier.length - ea} to ask about`].filter(Boolean);
-    notes.push({ text: `From earlier runs: ${parts.join(", ")} (${[...new Set(earlier.map((s) => day(s.at)))].join(", ")}). They're in the report; ${recheck.does}.` });
+    notes.push({ text: `From earlier runs: ${parts.join(", ")} (${[...new Set(earlier.map((s) => day(s.at)))].join(", ")}). They're in the report${recheck ? `; ${recheck.does}` : ""}.` });
   }
   if (r.violations.length) notes.push({ text: `Rule checks failed: ${r.violations.join("; ")}`, bad: true });
 
@@ -137,24 +139,34 @@ export function summarize(r: RunReport, cacheOnly = false, recheck: { add: strin
   };
 }
 
-/** What to do about a job, in a few words. */
-export function nextStep(x: Pick<JobResult, "bucket" | "toCheck" | "reasons">, cacheOnly = false): string {
+/** The run's search place. Runs saved before it was recorded were remote from India. */
+export const whereOf = (r: Pick<RunReport, "workplaces" | "regions">): Where => (r.workplaces || r.regions ? { workplaces: r.workplaces ?? [], regions: r.regions ?? [] } : DEFAULT_WHERE);
+
+/** Reasons the verdict writes when the location check is unsure (verdict.ts REASON, the second look, disagreements). */
+const LOCATION_UNSURE = /^(location( not confirmed|: quote doesn't|: sources disagree)|only a board tag says|only another site's label)/;
+const OPEN_UNSURE = /^(still-open not confirmed|live: (quote doesn't|sources disagree))/;
+
+/** What to do about a job, in a few words, naming the search ("Not remote from the US", "Ask if they hire in Europe"). */
+export function nextStep(x: Pick<JobResult, "bucket" | "toCheck" | "reasons">, cacheOnly = false, where: Where = DEFAULT_WHERE): string {
+  const p = phrases(where);
   if (x.bucket === "apply") return "Apply";
   if (x.bucket === "skip") {
     // The quote behind it is in report.md; cut to fit here it read as noise.
     const r = x.reasons[0] ?? "";
-    if (/^not remote/.test(r)) return "Not remote from India";
     if (/link is dead/.test(r)) return "Dead link";
     if (/^closed/.test(r)) return "Closed";
+    // Any other Skip was on location (verdict.ts), said in the words of the search.
+    if (!p.off) return p.skip;
     return shortReason(r).replace(/ · ".*$/, "");
   }
   const t = `${x.toCheck ?? ""} ${x.reasons.join(" ")}`.toLowerCase();
   if (/couldn't be opened/.test(t)) return cacheOnly ? "Not in cache; run live" : "Open the link, check it";
   if (/doesn't clearly rule you out/.test(t)) return "Read its location, decide";
-  const ask = /hire in india|work from india|where you can work|location tag|board's tag|another site/.test(t);
-  const open = /still open|sources disagree on open/.test(t);
-  if (ask && open) return "Ask about India + if open";
-  if (ask) return "Ask if they hire in India";
+  // From the reasons; a Maybe's toCheck sentence ends in the same ask (verdict.ts), so it's read too.
+  const ask = !p.off && (x.reasons.some((r) => LOCATION_UNSURE.test(r)) || t.includes(p.ask.toLowerCase()));
+  const open = x.reasons.some((r) => OPEN_UNSURE.test(r)) || /also check it's still open|not that the job is still open|sources disagree on whether it's still open/.test(t);
+  if (ask && open) return `${p.askAbout} + if open`;
+  if (ask) return p.ask;
   if (open) return "Check it's still open";
   return "Read the posting";
 }
@@ -171,8 +183,7 @@ const clean = (s: string) => s.replace(/\s*\[unverified quote:[^\]]*\]/g, "").tr
 /** The pay a check found on the posting when the board listed none. */
 const payQuote = (x: JobResult) => x.claims.find((c) => c.check === "pay" && c.status === "meets" && c.grounding === "grounded")?.quote;
 
-const LABELS: Record<CheckId, Record<Check["status"], string>> = {
-  remote_abroad: { yes: "Open to India", no: "Not open to India", unclear: "India not confirmed" },
+const LABELS: Record<Exclude<CheckId, "location">, Record<Check["status"], string>> = {
   live: { yes: "Still open", no: "Closed", unclear: "Open not confirmed" },
   role_fit: { yes: "Fits your roles", no: "Role may not fit", unclear: "Role fit unclear" },
   pay: { yes: "Pay listed", no: "Pay not listed", unclear: "Pay not listed" },
@@ -183,20 +194,26 @@ const LABELS: Record<CheckId, Record<Check["status"], string>> = {
  * failed in its first reason; a Maybe's reasons say which check is unsure. A remote "yes" needs a sentence, not
  * a board's tag, the same rule the verdict uses.
  */
-export function checksOf(x: Pick<JobResult, "bucket" | "reasons" | "claims">): Check[] {
+export function checksOf(x: Pick<JobResult, "bucket" | "reasons" | "claims">, where: Where = DEFAULT_WHERE): Check[] {
+  const p = phrases(where);
   const of = (id: CheckId) => x.claims.filter((c) => c.check === id);
   const first = (cs: VerifiedClaim[], ...tests: ((c: VerifiedClaim) => boolean)[]) => tests.map((t) => cs.find(t)).find(Boolean) ?? cs[0];
   const said = (r: RegExp) => x.reasons.some((s) => r.test(s));
   const sentence = (c: VerifiedClaim) => c.status === "meets" && c.kind !== "tag" && !isLabel(c.quote);
   const out: Check[] = [];
-  const push = (id: CheckId, status: Check["status"], c?: VerifiedClaim, label = LABELS[id][status]) =>
-    out.push({ id, status, label, note: clean(c?.note ?? ""), quote: c?.quote || undefined });
+  const label = (id: CheckId, status: Check["status"]) => (id === "location" ? { yes: p.yes, no: p.no, unclear: p.unclear }[status] : LABELS[id][status]);
+  const push = (id: CheckId, status: Check["status"], c?: VerifiedClaim, text = label(id, status)) =>
+    out.push({ id, status, label: text, note: clean(c?.note ?? ""), quote: c?.quote || undefined });
 
-  const remote = of("remote_abroad");
-  if (x.bucket === "skip" && said(/^not remote/)) push("remote_abroad", "no", first(remote, (c) => c.status === "conflicts" && c.kind !== "tag", (c) => c.status === "conflicts"));
-  else if (x.bucket === "apply" || (remote.some(sentence) && !remote.some((c) => c.status === "conflicts") && !said(/^remote_abroad: (quote doesn't|sources disagree)/)))
-    push("remote_abroad", "yes", first(remote, sentence, (c) => c.status === "meets"));
-  else push("remote_abroad", "unclear", first(remote, (c) => c.status === "unknown" && c.kind !== "tag", (c) => c.status === "meets", (c) => c.status === "unknown"));
+  // The location check, in the words of the search ("Open to India", "Hybrid in the US"). A Skip that
+  // isn't "closed" was skipped on location (verdict.ts). With nothing ticked, any place is a yes.
+  const remote = of("location");
+  const locationSkip = x.bucket === "skip" && !said(/^closed/) && x.reasons.length > 0;
+  if (p.off) push("location", "yes", first(remote, (c) => c.status === "meets"));
+  else if (locationSkip) push("location", "no", first(remote, (c) => c.status === "conflicts" && c.kind !== "tag", (c) => c.status === "conflicts"));
+  else if (x.bucket === "apply" || (remote.some(sentence) && !remote.some((c) => c.status === "conflicts") && !said(/^location: (quote doesn't|sources disagree)/)))
+    push("location", "yes", first(remote, sentence, (c) => c.status === "meets"));
+  else push("location", "unclear", first(remote, (c) => c.status === "unknown" && c.kind !== "tag", (c) => c.status === "meets", (c) => c.status === "unknown"));
 
   const live = of("live");
   if (x.bucket === "skip" && said(/^closed/)) push("live", "no", first(live, (c) => c.status === "conflicts"));

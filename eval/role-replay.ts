@@ -10,6 +10,7 @@ import { readBoard } from "../src/board.ts";
 import { pickJobs } from "../src/filter.ts";
 import { parseOptions, REPO } from "../src/options.ts";
 import type { Job } from "../src/types.ts";
+import { whereOf } from "../src/summary.ts";
 
 const [dir, ...roles] = Bun.argv.slice(2);
 if (!dir || !roles.length) throw new Error("usage: bun eval/role-replay.ts runs/<time> <role> [role...]");
@@ -17,7 +18,8 @@ process.chdir(REPO);
 const run = JSON.parse(readFileSync(join(dir, "run.json"), "utf8"));
 const parsed = parseOptions([]);
 if (!parsed.ok) throw new Error("profile");
-const profile = parsed.opts.profile;
+// The run's own place (runs saved before it was recorded were remote from India).
+const profile = { ...parsed.opts.profile, where: whereOf(run) };
 const model = makeModel();
 const usage = new Usage("claude-haiku-5-5");
 const web = new ContextWeb(new Budget(0), { cacheOnly: true });

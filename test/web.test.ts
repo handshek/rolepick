@@ -58,20 +58,26 @@ describe("the summary the page shows", () => {
       ...base,
       jobsOnBoard: 5,
       boards: [{ name: "moaijobs · Remote AI", url: "x", jobs: 3, strategy: [] }, { name: "Hacker News · Jobs", url: "y", jobs: 2, strategy: [] }],
-      results: [job("skip", "Designer", {}, ["not remote: \"Hybrid\""]), job("maybe", "Product Engineer", { boards: ["Hacker News · Jobs"] }), job("apply", "Frontend Engineer", { applyUrl: "https://jobs.ashbyhq.com/acme/1", pay: "$100K - $120K per year", boards: ["moaijobs · Remote AI", "Hacker News · Jobs"] })],
+      results: [job("skip", "Designer", {}, ["not remote from India: \"Hybrid\""]), job("maybe", "Product Engineer", { boards: ["Hacker News · Jobs"] }), job("apply", "Frontend Engineer", { applyUrl: "https://jobs.ashbyhq.com/acme/1", pay: "$100K - $120K per year", boards: ["moaijobs · Remote AI", "Hacker News · Jobs"] })],
     });
     expect(s.rows.map((r) => [r.n, r.bucket, r.company, r.role])).toEqual([["1", "apply", "Acme", "Frontend Engineer"], ["2", "maybe", "Acme", "Product Engineer"], ["", "skip", "Acme", "Designer"]]);
     expect(s.rows[0]).toMatchObject({ url: "https://jobs.ashbyhq.com/acme/1", pay: "$100K–$120K", board: "moaijobs, Hacker News", step: "Apply" });
     expect(s.rows[2]!.step).toBe("Not remote from India");
     expect([s.apply, s.maybe, s.skip, s.many, s.checked]).toEqual([1, 1, 1, true, 3]);
   });
-  test("the page names its own way to check earlier jobs again, not the terminal flag", () => {
+  test("the page can't check earlier jobs again, so it doesn't offer to; the terminal names its flag", () => {
     const seen = { at: "2026-11-27T10:00:00Z", bucket: "apply" as const, title: "T", company: "C", url: "u", reasons: [] };
-    const page = summarize({ ...base, jobsOnBoard: 1, seenBefore: [seen] }, false, { add: "Tick it.", does: "ticking it checks them again" });
-    expect(page.lead?.text).toEndWith("Tick it.");
-    expect(page.notes.map((n) => n.text).join(" ")).toContain("ticking it checks them again");
+    const page = summarize({ ...base, jobsOnBoard: 1, seenBefore: [seen] }, false, null);
+    expect(page.lead?.text).toBe("Nothing new: all 1 jobs here were checked in an earlier run.");
+    expect(page.notes.map((n) => n.text).join(" ")).toEndWith("They're in the report.");
     expect(JSON.stringify(page)).not.toContain("--fresh");
     expect(summarize({ ...base, jobsOnBoard: 1, seenBefore: [seen] }).lead?.text).toContain("--fresh");
+  });
+  test("rows speak in the run's search: a Skip and a Maybe for remote from the US", () => {
+    const s = summarize({ ...base, workplaces: ["remote"], regions: ["us"], results: [job("skip", "A", {}, ['not remote from the US: "EMEA only"']), job("maybe", "B", {}, ["location not confirmed: remote from the US"])] });
+    expect(s.rows.map((r) => r.step)).toEqual(["Ask if they hire in the US", "Not remote from the US"]);
+    // A run saved before the search existed was remote from India.
+    expect(summarize({ ...base, results: [job("maybe", "B", {}, ["remote-from-India not confirmed", "location not confirmed: remote from India"])] }).rows[0]!.step).toBe("Ask if they hire in India");
   });
 });
 
@@ -102,6 +108,21 @@ describe("the local server", () => {
     expect(start.status).toBe(400);
     expect(((await start.json()) as { error: string }).error).toBe("Tick at least one board.");
   });
+  test("the state carries the last search and your own roles; a run needs a role", async () => {
+    const s = (await (await req("/api/state")).json()) as { search: Record<string, unknown[]>; ownRoles: unknown[]; level?: unknown };
+    for (const k of ["roles", "levels", "workplaces", "regions"]) expect(Array.isArray(s.search[k])).toBe(true);
+    expect(Array.isArray(s.ownRoles)).toBe(true);
+    expect(s.level).toBeUndefined();
+    // A board from the list but no role: refused before anything is saved or started.
+    const board = (await (await req("/api/state")).json() as { boards: { url: string }[] }).boards[0]!.url;
+    const start = await req("/api/run", { method: "POST", headers: { origin: `http://localhost:${port}`, "content-type": "application/json" }, body: JSON.stringify({ urls: [board], roles: ["  "], levels: ["mid"], workplaces: ["remote"], regions: ["us"] }) });
+    expect(start.status).toBe(400);
+    expect(((await start.json()) as { error: string }).error).toBe("Pick at least one role.");
+  });
+  test("own roles are saved only from this page", async () => {
+    const res = await req("/api/own-roles", { method: "POST", headers: { origin: "http://evil.example", "content-type": "application/json" }, body: JSON.stringify({ roles: ["x"] }) });
+    expect(res.status).toBe(403);
+  });
   test("favicons: only for boards in the list, never an address the page picks", async () => {
     expect((await req("/api/icon?host=127.0.0.1")).status).toBe(404);
     expect((await req("/api/icon?host=evil.example")).status).toBe(404);
@@ -116,9 +137,9 @@ describe("the local server", () => {
 describe("each check in plain words", () => {
   const claim = (check: string, status: string, quote: string, extra: Record<string, unknown> = {}) => ({ check, status, quote, note: `note for ${quote}`, grounding: "grounded", modelStatus: status, kind: "explicit", ...extra }) as never;
   test("an Apply: open to India and still open, with the quotes behind them; pay from the posting", () => {
-    const c = checksOf({ bucket: "apply", reasons: ["remote from India and live, both quoted"], claims: [claim("remote_abroad", "meets", "This is a fully remote position based in India."), claim("live", "meets", "Apply before Dec 18th, 2026"), claim("role_fit", "meets", "Mid-Level"), claim("pay", "meets", "Salary range: $85,000 - $100,000 per year")] });
+    const c = checksOf({ bucket: "apply", reasons: ["open to India and still open, both quoted"], claims: [claim("location", "meets", "This is a fully remote position based in India."), claim("live", "meets", "Apply before Dec 18th, 2026"), claim("role_fit", "meets", "Mid-Level"), claim("pay", "meets", "Salary range: $85,000 - $100,000 per year")] });
     expect(c.map((x) => [x.id, x.status, x.label])).toEqual([
-      ["remote_abroad", "yes", "Open to India"],
+      ["location", "yes", "Open to India"],
       ["live", "yes", "Still open"],
       ["role_fit", "yes", "Fits your roles"],
       ["pay", "yes", "$85,000–$100,000"],
@@ -126,11 +147,24 @@ describe("each check in plain words", () => {
     expect(c[0]!.quote).toBe("This is a fully remote position based in India.");
   });
   test("a board's tag alone isn't a yes; a Skip shows the sentence that ruled it out", () => {
-    const tagOnly = checksOf({ bucket: "maybe", reasons: ["only a board tag says remote-from-India; the posting doesn't"], claims: [claim("remote_abroad", "meets", "Anywhere in the World", { kind: "tag" })] });
+    const tagOnly = checksOf({ bucket: "maybe", reasons: ["only a board tag says open to India; the posting doesn't"], claims: [claim("location", "meets", "Anywhere in the World", { kind: "tag" })] });
     expect(tagOnly[0]!.status).toBe("unclear");
     expect(tagOnly[3]!.label).toBe("Pay not listed");
-    const skip = checksOf({ bucket: "skip", reasons: ['not remote from India: "Fully remote within the United States."'], claims: [claim("remote_abroad", "meets", "Anywhere in the World", { kind: "tag" }), claim("remote_abroad", "conflicts", "Fully remote within the United States.")] });
+    const skip = checksOf({ bucket: "skip", reasons: ['not remote from India: "Fully remote within the United States."'], claims: [claim("location", "meets", "Anywhere in the World", { kind: "tag" }), claim("location", "conflicts", "Fully remote within the United States.")] });
     expect(skip[0]).toMatchObject({ status: "no", label: "Not open to India", quote: "Fully remote within the United States." });
+  });
+  test("the location check's label names the search", () => {
+    const apply = { bucket: "apply" as const, reasons: [], claims: [claim("location", "meets", "On-site in our San Francisco, CA office."), claim("live", "meets", "Apply Now")] };
+    expect(checksOf(apply, { workplaces: ["onsite"], regions: ["us"] })[0]!.label).toBe("On-site in the US");
+    expect(checksOf(apply, { workplaces: ["hybrid", "onsite"], regions: ["us"] })[0]!.label).toBe("Hybrid or on-site in the US");
+    expect(checksOf(apply, { workplaces: ["remote"], regions: ["us", "europe"] })[0]!.label).toBe("Open to the US or Europe");
+    expect(checksOf(apply, { workplaces: ["remote"], regions: ["anywhere"] })[0]!.label).toBe("Open worldwide");
+    const skip = { bucket: "skip" as const, reasons: ['office not in India: "London office"'], claims: [claim("location", "conflicts", "London office")] };
+    expect(checksOf(skip, { workplaces: ["hybrid", "onsite"], regions: ["india"] })[0]).toMatchObject({ status: "no", label: "Office not in India" });
+    const unsure = { bucket: "maybe" as const, reasons: ["location not confirmed: remote from Latin America"], claims: [] };
+    expect(checksOf(unsure, { workplaces: ["remote"], regions: ["latam"] })[0]).toMatchObject({ status: "unclear", label: "Latin America not confirmed" });
+    // Nothing ticked: any place is fine.
+    expect(checksOf(unsure, { workplaces: [], regions: [] })[0]).toMatchObject({ status: "yes", label: "Any place" });
   });
 });
 

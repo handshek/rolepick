@@ -1,6 +1,6 @@
 // Quote checking. This is the line between "the model said so" and "the page says so".
 //
-// The model writes claims like { check: "remote_abroad", status: "conflicts", quote: "US citizens only", url }.
+// The model writes claims like { check: "location", status: "conflicts", quote: "US citizens only", url }.
 // verifyClaims() looks for that quote, verbatim, in the pages the agent actually read. If it's not
 // there, the claim's status is downgraded to "unknown": the app never trusts a quote it can't find.
 //

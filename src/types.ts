@@ -1,12 +1,17 @@
 // Shared shapes. Read this file first: every other file passes these around.
 
+import type { Where } from "./search.ts";
+
 export type Profile = {
   about: string;
   roles: string[];
   levels: string[];
   notLevels: string[];
-  location: string;
+  /** Free text about where they can work. Not read by the checks: `where` is (search.ts). */
+  location?: string;
   pay: string;
+  /** Where they want to work: Workplace × Region. Missing = remote from India (DEFAULT_WHERE). */
+  where?: Where;
 };
 
 /** One job as it appears on a board. `listing` is verbatim board text for this job; `listingUrl` is the board page it came from. */
@@ -29,8 +34,8 @@ export type Job = {
 
 export type Candidate = { job: Job; fit: "strong" | "ok"; why: string };
 
-/** The four things the deep check answers. */
-export const CHECKS = ["remote_abroad", "live", "role_fit", "pay"] as const;
+/** The four things the deep check answers. `location`: the job fits where the person wants to work (their search). */
+export const CHECKS = ["location", "live", "role_fit", "pay"] as const;
 export type CheckId = (typeof CHECKS)[number];
 
 export type Claim = {

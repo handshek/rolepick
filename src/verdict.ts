@@ -1,10 +1,13 @@
 // Step 4: the verdict. Plain code, not the model: the model only supplies claims, and only
 // claims with a quote found on a real page count (see verify.ts).
 //
-//   skip  = a verified conflict on remote_abroad or live
-//   apply = remote_abroad AND live both verified "meets" (remote by an explicit sentence, not just a tag),
+//   skip  = a verified conflict on location or live
+//   apply = location AND live both verified "meets" (location by an explicit sentence, not just a tag),
 //           and role_fit isn't a verified conflict
 //   maybe = everything else: unknowns, tag-only evidence, or explicit sources that disagree
+//
+// "location" means the person's search (search.ts): remote from India, hybrid in the US, and so on.
+// With nothing ticked there is no location condition, and only live decides.
 //
 // Disagreements: an explicit sentence beats a generic tag. Boards like We Work Remotely put
 // "Anywhere in the World" on every listing, so the tag can't outvote "must live in the US".
@@ -12,15 +15,17 @@
 // Two tags that disagree: the company's own page (its ATS chip, e.g. "Location Type: Hybrid")
 // beats the board's badge. Only when both come from the same kind of source is it a real "maybe".
 //
-// A bare "Remote" badge says nothing about who may take the job, so a remote tag only counts as
-// "meets" when it names a worldwide scope or India ("Anywhere in the World", "Remote - APAC").
+// A bare "Remote" badge says nothing about who may take the job, so a location tag only counts as
+// "meets" when it names a place the search accepts ("Anywhere in the World" or "Remote - APAC" for
+// remote from India, "San Francisco, CA" for on-site in the US).
 //
 // Inside each bucket: strong role fit first, then higher pay.
 
 import { BOARD_LISTING, type Bucket, type Candidate, type Job, type JobResult, type VerifiedClaim } from "./types.ts";
 import type { AgentOutput } from "./agent.ts";
-import { isCompanySource, saysAbroad } from "./location.ts";
+import { isCompanySource, placeFits } from "./location.ts";
 import { isApplyButton, urlKey } from "./verify.ts";
+import { DEFAULT_WHERE, lc, phrases, type Where } from "./search.ts";
 
 const get = (cs: VerifiedClaim[], check: VerifiedClaim["check"]) => cs.filter((c) => c.check === check);
 
@@ -44,25 +49,35 @@ export function isLabel(quote = ""): boolean {
  * `job` says where the quotes came from: `listingUrl` is the board page (its text is the board's
  * badges, whatever the model calls them), `url` the posting itself.
  */
-/** A remote "meets" quote the verdict ignores: a label with no worldwide/India scope ("Hires remotely in", "Remote"). */
-export const isEmptyRemoteLabel = (c: Pick<VerifiedClaim, "check" | "status" | "kind" | "quote">) =>
-  c.check === "remote_abroad" && c.status === "meets" && (c.kind === "tag" || isLabel(c.quote)) && !saysAbroad(c.quote);
+/** A location "meets" quote the verdict ignores: a label that names no place the search accepts ("Hires remotely in", "Remote"). */
+export const isEmptyRemoteLabel = (c: Pick<VerifiedClaim, "check" | "status" | "kind" | "quote">, where: Where = DEFAULT_WHERE) =>
+  c.check === "location" && c.status === "meets" && (c.kind === "tag" || isLabel(c.quote)) && !placeFits(c.quote, where);
 
-export function decide(claims: VerifiedClaim[], job: Partial<Pick<Job, "company" | "url" | "listingUrl">> = {}): Decision {
+/** Reasons the verdict writes, which the summary and toCheck read back. Kept in one place. */
+export const REASON = {
+  apply: (w: Where) => `${lc(phrases(w).yes)} and still open, both quoted`,
+  tagOnly: (w: Where) => `only a board tag says ${lc(phrases(w).yes)}; the posting doesn't`,
+  unconfirmed: (w: Where) => `location not confirmed: ${lc(phrases(w).fit)}`,
+  skip: (w: Where, quote?: string) => `${lc(phrases(w).skip)}: "${quote}"`,
+};
+
+export function decide(claims: VerifiedClaim[], job: Partial<Pick<Job, "company" | "url" | "listingUrl">> = {}, where: Where = DEFAULT_WHERE): Decision {
   const reasons: string[] = [];
+  // Nothing ticked under Workplace or Region: no location condition, so its claims decide nothing.
+  if (phrases(where).off) claims = claims.filter((c) => c.check !== "location");
   const company = job.company ?? "";
   const same = (a?: string, b?: string) => !!a && !!b && urlKey(a) === urlKey(b);
   const onBoard = (c: VerifiedClaim) => same(c.url, job.listingUrl) && !same(c.url, job.url);
   // Another site's label ("Founding Team Member | United States" on an aggregator) is a guess, not
   // the company's rule: it can't hide a job. The company's pages, the posting and the board still count.
   const elsewhere = (c: VerifiedClaim) => !!c.url && !isCompanySource(c.url, company) && !same(c.url, job.url) && !same(c.url, job.listingUrl);
-  const guesses = get(claims, "remote_abroad").filter((c) => c.status === "conflicts" && (c.kind === "tag" || isLabel(c.quote)) && elsewhere(c));
+  const guesses = get(claims, "location").filter((c) => c.status === "conflicts" && (c.kind === "tag" || isLabel(c.quote)) && elsewhere(c));
   if (guesses.length) reasons.push(`only another site's label says no ("${guesses[0]!.quote}"); the company's own pages don't`);
-  // A remote "meets" tag without a worldwide/India scope ("Remote", "San Francisco · Remote") proves nothing.
-  const remote = get(claims, "remote_abroad")
+  // A location "meets" tag that names no place the search accepts ("Remote" for remote from India) proves nothing.
+  const remote = get(claims, "location")
     .filter((c) => !guesses.includes(c))
     .map((c) => (c.status === "meets" && c.kind !== "tag" && (isLabel(c.quote) || onBoard(c)) ? { ...c, kind: "tag" as const } : c))
-    .filter((c) => !(c.status === "meets" && c.kind === "tag" && !saysAbroad(c.quote)));
+    .filter((c) => !(c.status === "meets" && c.kind === "tag" && !placeFits(c.quote, where)));
   // An apply button proves the job is open only on the posting itself or the company's page;
   // on a board's list page it's some other job's button.
   const live = get(claims, "live").filter((c) => !(c.status === "meets" && isApplyButton(c.quote) && !same(c.url, job.url) && !isCompanySource(c.url, company)));
@@ -95,69 +110,75 @@ export function decide(claims: VerifiedClaim[], job: Partial<Pick<Job, "company"
     reasons.push(`${name}: sources disagree`);
     return [];
   };
-  const r2 = resolve("remote_abroad", remote);
+  const r2 = resolve("location", remote);
   const l2 = resolve("live", live);
   if (reasons.some((r) => r.endsWith("sources disagree"))) return { bucket: "maybe", reasons, basis: [] };
-  return decideResolved(r2, l2, fit, reasons);
+  return decideResolved(r2, l2, fit, reasons, where);
 }
 
-function decideResolved(remote: VerifiedClaim[], live: VerifiedClaim[], fit: VerifiedClaim[], reasons: string[]): Decision {
+function decideResolved(remote: VerifiedClaim[], live: VerifiedClaim[], fit: VerifiedClaim[], reasons: string[], where: Where): Decision {
   const has = (cs: VerifiedClaim[], s: VerifiedClaim["status"]) => cs.some((c) => c.status === s);
   const conflicts = (cs: VerifiedClaim[]) => cs.filter((c) => c.status === "conflicts");
-  if (has(remote, "conflicts")) return { bucket: "skip", reasons: [`not remote from India: "${conflicts(remote)[0]?.quote}"`, ...reasons], basis: conflicts(remote) };
+  const off = phrases(where).off;
+  if (has(remote, "conflicts")) return { bucket: "skip", reasons: [REASON.skip(where, conflicts(remote)[0]?.quote), ...reasons], basis: conflicts(remote) };
   if (has(live, "conflicts")) return { bucket: "skip", reasons: [`closed: "${conflicts(live)[0]?.quote}"`, ...reasons], basis: conflicts(live) };
 
-  const explicitRemote = remote.some((c) => c.status === "meets" && c.kind !== "tag");
-  if (explicitRemote && has(live, "meets")) {
-    if (has(fit, "conflicts")) return { bucket: "maybe", reasons: ["remote and live, but the role looks like a mismatch", ...reasons], basis: [] };
-    return { bucket: "apply", reasons: ["remote from India and live, both quoted", ...reasons], basis: [] };
+  // A place that fits, said in a sentence on a page (not just a tag). With no location condition, nothing to show.
+  const explicitPlace = off || remote.some((c) => c.status === "meets" && c.kind !== "tag");
+  if (explicitPlace && has(live, "meets")) {
+    if (has(fit, "conflicts")) return { bucket: "maybe", reasons: [`${off ? "still open" : `${lc(phrases(where).yes)} and still open`}, but the role looks like a mismatch`, ...reasons], basis: [] };
+    return { bucket: "apply", reasons: [off ? "still open, quoted" : REASON.apply(where), ...reasons], basis: [] };
   }
-  if (has(remote, "meets") && !explicitRemote) reasons.push("only a board tag says remote-from-India; the posting doesn't");
-  else if (!has(remote, "meets")) reasons.push("remote-from-India not confirmed");
+  if (!off && has(remote, "meets") && !explicitPlace) reasons.push(REASON.tagOnly(where));
+  else if (!off && !has(remote, "meets")) reasons.push(REASON.unconfirmed(where));
   if (!has(live, "meets")) reasons.push("still-open not confirmed");
   return { bucket: "maybe", reasons, basis: [] };
 }
 
-export function toResult(c: Candidate, out: AgentOutput, override?: { bucket: Bucket; reason: string }): JobResult {
-  const { bucket, reasons } = decide(out.claims, c.job);
+/** The reason an Apply gives, which a later demotion drops. */
+const isApplyReason = (r: string) => r.endsWith("and still open, both quoted") || r === "still open, quoted";
+
+export function toResult(c: Candidate, out: AgentOutput, override?: { bucket: Bucket; reason: string }, where: Where = DEFAULT_WHERE): JobResult {
+  const { bucket, reasons } = decide(out.claims, c.job, where);
   const payClaim = out.claims.find((x) => x.check === "pay" && x.status === "meets");
   return {
     job: c.job,
     fit: c.fit,
     bucket: override?.bucket ?? bucket,
-    reasons: override ? [`${override.reason} (was ${bucket} before this check)`, ...reasons.filter((r) => !r.startsWith("remote from India and live"))] : reasons,
+    reasons: override ? [`${override.reason} (was ${bucket} before this check)`, ...reasons.filter((r) => !isApplyReason(r))] : reasons,
     claims: out.claims,
     summary: out.summary,
     payUsd: parsePayUsd(payClaim?.quote ?? c.job.pay),
-    toCheck: (override?.bucket ?? bucket) === "maybe" ? toCheck(override ? [override.reason] : reasons, out.claims, out.pages.some((p) => p.title !== BOARD_LISTING)) : undefined,
+    toCheck: (override?.bucket ?? bucket) === "maybe" ? toCheck(override ? [override.reason] : reasons, out.claims, out.pages.some((p) => p.title !== BOARD_LISTING), where) : undefined,
     stats: out.stats,
   };
 }
 
-/** What a person should check next, from the reason the job is a Maybe. */
-function toCheck(reasons: string[], claims: VerifiedClaim[], readAPage: boolean): string {
+/** What a person should check next, from the reason the job is a Maybe. Every sentence names the search ("in India", "an office in the US"). */
+function toCheck(reasons: string[], claims: VerifiedClaim[], readAPage: boolean, where: Where): string {
+  const p = phrases(where);
   const has = (s: string) => reasons.some((r) => r.includes(s));
   const q = (check: string, status: string) => claims.find((c) => c.check === check && c.status === status)?.quote;
   const open = !has("still-open not confirmed");
-  if (has("only another site's label says no")) return `Another site says "${claims.find((c) => c.check === "remote_abroad" && c.status === "conflicts")?.quote}", but the company's own pages don't. Ask whether they hire in India.`;
-  if (has("the quote behind Skip doesn't hold up")) return `It looked like a Skip, but this quote doesn't clearly rule you out: "${q("remote_abroad", "conflicts") ?? q("live", "conflicts")}". Read it and decide.`;
-  if (has("remote_abroad: quote doesn't support it")) return `The quote for working from India didn't hold up on a second look ("${q("remote_abroad", "meets")}"). Ask whether they hire in India.`;
+  if (has("only another site's label says no")) return `Another site says "${claims.find((c) => c.check === "location" && c.status === "conflicts")?.quote}", but the company's own pages don't. ${p.ask}.`;
+  if (has("the quote behind Skip doesn't hold up")) return `It looked like a Skip, but this quote doesn't clearly rule you out: "${q("location", "conflicts") ?? q("live", "conflicts")}". Read it and decide.`;
+  if (has("location: quote doesn't support it")) return `The quote saying ${p.claim} didn't hold up on a second look ("${q("location", "meets")}"). ${p.ask}.`;
   if (has("live: quote doesn't support it")) return `The quote for still open didn't hold up on a second look ("${q("live", "meets")}"). Open the link to check it's still taking applications.`;
-  if (has("remote_abroad: sources disagree")) return `Two sources disagree on where you can work from ("${q("remote_abroad", "meets")}" vs "${q("remote_abroad", "conflicts")}"). Ask which is right.`;
+  if (has("location: sources disagree")) return `Two sources disagree on where you can work from ("${q("location", "meets")}" vs "${q("location", "conflicts")}"). Ask which is right.`;
   if (has("live: sources disagree")) return `Two sources disagree on whether it's still open ("${q("live", "meets")}" vs "${q("live", "conflicts")}"). Open the link to check.`;
-  if (has("role looks like a mismatch")) return "Remote and open are both quoted, but the role may not fit. Read the job description.";
+  if (has("role looks like a mismatch")) return p.off ? "It's quoted as taking applications, but the role may not fit. Read the job description." : `It's quoted that ${p.claim} and that it's taking applications, but the role may not fit. Read the job description.`;
   const also = open ? "" : " Also check it's still open.";
-  const badges = claims.filter((c) => c.check === "remote_abroad" && c.status === "meets");
-  if (has("only a board tag")) return `Only a location tag says you can work from India ("${(badges.find((c) => saysAbroad(c.quote)) ?? badges[0])?.quote}"); the posting's own text doesn't. Ask whether they hire in India.${also}`;
+  const badges = claims.filter((c) => c.check === "location" && c.status === "meets");
+  if (has("only a board tag says")) return `Only a location tag says ${p.claim} ("${(badges.find((c) => placeFits(c.quote, where)) ?? badges[0])?.quote}"); the posting's own text doesn't. ${p.ask}.${also}`;
   // Nothing opened (a dead link, a failed read, a replay without the page): don't claim the posting is silent.
-  if (!readAPage && has("remote-from-India not confirmed")) return "The posting couldn't be opened, so only the board's listing was seen. Open the link and check where they hire and that it's still open.";
-  if (has("remote-from-India not confirmed")) return `The posting never says where you can work from. Ask whether they hire in India.${also}`;
-  return "Remote from India is quoted, but it's not confirmed the job is still open. Open the link and look for an apply button or a deadline.";
+  if (!readAPage && has("location not confirmed")) return `The posting couldn't be opened, so only the board's listing was seen. Open the link and check that ${p.claim} and that it's still open.`;
+  if (has("location not confirmed")) return `The posting never says whether ${p.claim}. ${p.ask}.${also}`;
+  if (p.off) return readAPage ? "It's not confirmed the job is still open. Open the link and look for an apply button or a deadline." : "The posting couldn't be opened, so only the board's listing was seen. Open the link and check it's still open.";
+  return `It's quoted that ${p.claim}, but not that the job is still open. Open the link and look for an apply button or a deadline.`;
 }
 
-/** For a Maybe: how close it is to Apply. Remote from India quoted counts most, then still open. */
-const closeness = (r: JobResult) => (r.claims.some((c) => c.check === "remote_abroad" && c.status === "meets") ? 2 : 0) + (r.claims.some((c) => c.check === "live" && c.status === "meets") ? 1 : 0);
-
+/** For a Maybe: how close it is to Apply. A place that fits, quoted, counts most, then still open. */
+const closeness = (r: JobResult) => (r.claims.some((c) => c.check === "location" && c.status === "meets") ? 2 : 0) + (r.claims.some((c) => c.check === "live" && c.status === "meets") ? 1 : 0);
 const ORDER: Record<Bucket, number> = { apply: 0, maybe: 1, skip: 2 };
 
 export function rank(rs: JobResult[]): JobResult[] {

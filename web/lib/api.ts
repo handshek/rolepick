@@ -1,6 +1,6 @@
 // Calls to the local server (src/server.ts). Errors come back as one readable sentence.
 
-import type { LevelId, ResumeRead, RunView, State, TryResult } from "../../src/api.ts";
+import type { ResumeRead, RunView, Search, State, TryResult } from "../../src/api.ts";
 
 async function call<T>(method: string, path: string, body?: unknown): Promise<T> {
   const res = await fetch(path, { method, headers: body ? { "content-type": "application/json" } : undefined, body: body ? JSON.stringify(body) : undefined });
@@ -14,7 +14,10 @@ export const api = {
   tryBoard: (url: string) => call<TryResult>("POST", "/api/boards/try", { url }),
   addBoard: (url: string, jobs: number) => call<State>("POST", "/api/boards", { url, jobs }),
   removeBoard: (url: string) => call<State>("DELETE", "/api/boards", { url }),
-  start: (urls: string[], roles: string[], level: LevelId, fresh: boolean) => call<State>("POST", "/api/run", { urls, roles, level, fresh }),
+  /** Starts a run on these boards with this search; the server remembers the search for next time. */
+  start: (urls: string[], search: Search) => call<State>("POST", "/api/run", { urls, ...search }),
+  /** Replaces the roles you added yourself, kept for next time. */
+  ownRoles: (roles: string[]) => call<State>("POST", "/api/own-roles", { roles }),
   /** Reads a resume (PDF or text) and says which roles and level to search. The file isn't kept. */
   resume: async (file: File) => call<ResumeRead>("POST", "/api/resume", { name: file.name, type: file.type, data: await base64(file) }),
   stop: () => call<State>("POST", "/api/run/stop"),

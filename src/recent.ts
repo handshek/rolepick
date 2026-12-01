@@ -3,19 +3,22 @@
 
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { isLevel, type LevelId } from "./levels.ts";
+import { cleanLevels, isLevel, type LevelId } from "./levels.ts";
+import { cleanWhere, DEFAULT_WHERE, type Region, type Workplace } from "./search.ts";
 
 export type RecentSearch = {
   at: string;
   roles: string[];
-  level?: LevelId;
+  levels: LevelId[];
+  workplaces: Workplace[];
+  regions: Region[];
   boards: { name: string; url: string }[];
   apply: number;
   maybe: number;
   skip: number;
 };
 
-/** The newest `max` distinct searches (same roles, level and boards count once), newest first. Broken or stopped runs are left out. */
+/** The newest `max` distinct searches (same roles, levels, place and boards count once), newest first. Broken or stopped runs are left out. */
 export function recentSearches(root = "runs", max = 3): RecentSearch[] {
   if (!existsSync(root)) return [];
   const out: RecentSearch[] = [];
@@ -24,7 +27,7 @@ export function recentSearches(root = "runs", max = 3): RecentSearch[] {
     if (out.length >= max) break;
     const r = readRun(join(root, dir, "run.json"));
     if (!r) continue;
-    const key = JSON.stringify([r.roles.map((x) => x.toLowerCase()).sort(), r.level ?? "", r.boards.map((b) => b.url).sort()]);
+    const key = JSON.stringify([r.roles.map((x) => x.toLowerCase()).sort(), r.levels, r.workplaces, r.regions, r.boards.map((b) => b.url).sort()]);
     if (keys.has(key)) continue;
     keys.add(key);
     out.push(r);
@@ -32,6 +35,10 @@ export function recentSearches(root = "runs", max = 3): RecentSearch[] {
   return out;
 }
 
+/**
+ * One run's search. Runs saved before Workplace and Region existed were all remote from India, and
+ * carried one `level` (or none, for the profile's levels): they read as levels [level] or [].
+ */
 function readRun(file: string): RecentSearch | undefined {
   if (!existsSync(file)) return undefined;
   try {
@@ -41,7 +48,9 @@ function readRun(file: string): RecentSearch | undefined {
     if (!roles.length || !boards.length || d.stopped || typeof d.startedAt !== "string") return undefined;
     const results: { bucket?: string }[] = Array.isArray(d.results) ? d.results : [];
     const count = (b: string) => results.filter((x) => x?.bucket === b).length;
-    return { at: d.startedAt, roles, ...(isLevel(d.level) ? { level: d.level } : {}), boards, apply: count("apply"), maybe: count("maybe"), skip: count("skip") };
+    const levels = Array.isArray(d.levels) ? cleanLevels(d.levels) : isLevel(d.level) ? [d.level] : [];
+    const where = Array.isArray(d.workplaces) || Array.isArray(d.regions) ? cleanWhere(d) : structuredClone(DEFAULT_WHERE);
+    return { at: d.startedAt, roles, levels, ...where, boards, apply: count("apply"), maybe: count("maybe"), skip: count("skip") };
   } catch {
     return undefined;
   }
