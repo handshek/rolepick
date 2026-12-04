@@ -124,7 +124,7 @@ export async function screenBoards(refs: BoardRef[], deps: Deps, o: RunOptions):
         trace({ kind: "board_start", board: ref.name });
         try {
           if (i >= readable) throw new Error(`not read: the credit cap (${web.budget.max}) leaves room for ${readable} boards and the checks`);
-          const b = await readBoard(ref.url, { web, model, usage, profile, maxPages: pages, trace });
+          const b = await readBoard(ref.url, { web, model, usage, profile, maxPages: pages, shared: pages < o.maxPages, trace });
           b.jobs.forEach((j) => boardUrls.add(j.url));
           trace({ kind: "board", board: ref.name, jobs: b.jobs.length, strategy: b.strategy, statedTotal: b.statedTotal, shortfall: b.shortfall });
           return { ref, b, run: { name: ref.name, url: ref.url, jobs: b.jobs.length, strategy: b.strategy, shortfall: b.shortfall, movedTo: b.movedTo, unreadPages: b.unreadPages } as BoardRun };
