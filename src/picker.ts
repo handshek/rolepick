@@ -9,6 +9,7 @@
 import { createColors } from "picocolors";
 import type { BoardRef, LastResult, OwnBoard } from "./boards.ts";
 import { estimateCredits, lastLabel, nameFor } from "./boards.ts";
+import { runCap } from "./estimate.ts";
 import { cut } from "./format.ts";
 import { urlKey } from "./verify.ts";
 import { fit } from "./ui.ts";
@@ -24,6 +25,7 @@ export type PickerOptions = {
   last: Record<string, LastResult>;
   maxJobs: number;
   maxCredits: number;
+  capSet?: boolean;
   /** Reads a pasted link's first page once, to see that it lists jobs. */
   tryBoard: (url: string) => Promise<TryResult>;
   color?: boolean;
@@ -186,7 +188,8 @@ export class Picker {
 
   private estimate() {
     const n = this.ticked().length;
-    return `${n} board${n === 1 ? "" : "s"} · up to ${this.o.maxJobs} checks · about ${estimateCredits(n, this.o.maxJobs, this.o.maxCredits)} credits (cap ${this.o.maxCredits})`;
+    const cap = runCap(this.o.maxCredits, !!this.o.capSet, n, this.o.maxJobs);
+    return `${n} board${n === 1 ? "" : "s"} · up to ${this.o.maxJobs} checks · about ${estimateCredits(n, this.o.maxJobs, cap)} credits (cap ${cap})`;
   }
 
   /** The screen as lines, fitted by the caller. */

@@ -16,6 +16,7 @@ import { summarize } from "./summary.ts";
 import type { BoardRow, RunView, State, TryResult } from "./api.ts";
 import { boardIcon, iconHost, iconResponse, type Icon } from "./icons.ts";
 import { cleanSearch } from "./search.ts";
+import { runCap } from "./estimate.ts";
 import { recentSearches } from "./recent.ts";
 import { readResume, resumeFile } from "./resume.ts";
 
@@ -313,7 +314,7 @@ export class App {
     saved.search = search;
     saveSaved(SAVED, saved);
 
-    const session = new Session(this.o);
+    const session = new Session({ ...this.o, maxCredits: runCap(this.o.maxCredits, this.o.capSet, refs.length, this.o.maxJobs) });
     const run: Current = {
       id: this.nextId++,
       status: "running",

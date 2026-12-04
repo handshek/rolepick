@@ -12,6 +12,8 @@ export type Options = {
   board?: string;
   maxJobs: number;
   maxCredits: number;
+  /** --max-credits was given. Without it the cap grows with the number of boards (see runCap). */
+  capSet: boolean;
   pages: number;
   toolsPerJob: number;
   stepsPerJob: number;
@@ -137,6 +139,7 @@ export function parseOptions(argv: string[], cwd = process.cwd()): Parsed {
       board,
       maxJobs: n["max-jobs"]!,
       maxCredits: n["max-credits"]!,
+      capSet: argv.some((a) => /^--max-credits(=|$)/.test(a)),
       pages: n.pages!,
       toolsPerJob: n["tools-per-job"]!,
       stepsPerJob: n["steps-per-job"]!,

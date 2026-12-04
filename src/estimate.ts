@@ -16,3 +16,11 @@ export function pagesPerBoard(boards: number, maxPages: number, maxJobs: number,
   const share = Math.floor((cap - maxJobs * 3) / boards);
   return share >= 3 ? Math.min(maxPages, share - 2) : 0;
 }
+
+/**
+ * A run's credit cap. --max-credits is a hard cap. Without it the default (50) grows with the
+ * boards ticked, by one credit per board, so ticking many boards never starves the checks.
+ */
+export function runCap(cap: number, capSet: boolean, boards: number, maxJobs: number): number {
+  return capSet ? cap : Math.max(cap, boards + maxJobs * 3);
+}
