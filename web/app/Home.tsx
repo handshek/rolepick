@@ -3,14 +3,14 @@
 // "Role picker · open"; the rules are in web/DESIGN.md.
 
 import { useContext, useEffect, useRef, useState, type ReactNode } from "react";
-import type { BoardRow, LevelId, RecentSearch, Region, Search, State, TryResult, Workplace } from "../../src/api.ts";
+import type { BoardRow, LevelId, RecentSearch, Region, SavedJob, Search, State, TryResult, Workplace } from "../../src/api.ts";
 import { LEVELS, levelsLabel } from "../../src/levels.ts";
 import { REGIONS, WORKPLACES } from "../../src/search.ts";
 import { findRole } from "../../src/role-list.ts";
 import { api } from "@/lib/api.ts";
 import { Button } from "@/components/quartz/ui/button";
 import { Card } from "@/components/quartz/ui/card";
-import { Item, ItemContent, ItemDescription, ItemGroup, ItemMeta, ItemTitle } from "@/components/quartz/ui/item";
+import { Item, ItemActions, ItemContent, ItemDescription, ItemGroup, ItemMeta, ItemTitle } from "@/components/quartz/ui/item";
 import { Checkbox } from "@/components/quartz/ui/checkbox";
 import { Field, FieldError, FieldLabel } from "@/components/quartz/ui/field";
 import { Input } from "@/components/quartz/ui/input";
@@ -18,15 +18,15 @@ import { Alert, AlertDescription, AlertTitle } from "@/components/quartz/ui/aler
 import { Icon, Close, Upload } from "@/components/quartz/icon";
 import { cn } from "@/lib/quartz/utils";
 import { boardParts } from "./words.ts";
-import { BoardIcon } from "./marks.tsx";
-import { useHost } from "./results/shared.tsx";
+import { BoardIcon, ResultIcon } from "./marks.tsx";
+import { ApplyLink, JobSheet, RowButton, SaveButton, useHost, type Row } from "./results/shared.tsx";
 import { BarContext } from "./bar.ts";
 import { PickMenu, RolePicker, pickSummary } from "./search-bar.tsx";
 
 const workplaceLabel = (w: Workplace[]) => pickSummary(w, WORKPLACES, "Any workplace", "workplaces");
 const regionLabel = (r: Region[]) => pickSummary(r, REGIONS, "Any region", "regions");
 
-export function Home({ state, onState, onStarted, onBack }: { state: State; onState: (s: State) => void; onStarted: (s: State) => void; onBack?: () => void }) {
+export function Home({ state, onState, onStarted, onBack, onOpenRun }: { state: State; onState: (s: State) => void; onStarted: (s: State) => void; onBack?: () => void; onOpenRun: (dir: string) => Promise<void> }) {
   const [ticked, setTicked] = useState(() => new Set(state.boards.filter((b) => b.selected).map((b) => b.url)));
   const [search, setSearch] = useState<Search>(state.search);
   const [own, setOwn] = useState(state.ownRoles);
@@ -36,6 +36,8 @@ export function Home({ state, onState, onStarted, onBack }: { state: State; onSt
   const [reading, setReading] = useState(false);
   const [adding, setAdding] = useState(false);
   const [error, setError] = useState<{ title: string; text: string }>();
+  const [openJob, setOpenJob] = useState<SavedJob>();
+  const openRun = (dir: string) => onOpenRun(dir).catch((e: Error) => setError({ title: "Couldn't open those results", text: e.message }));
   const file = useRef<HTMLInputElement>(null);
   const n = state.boards.filter((b) => ticked.has(b.url)).length;
   const all = n === state.boards.length;
@@ -210,6 +212,21 @@ export function Home({ state, onState, onStarted, onBack }: { state: State; onSt
           </Alert>
         )}
 
+        {state.saved.length > 0 && (
+          <section aria-labelledby="saved-title" data-delay="3" className="home-rise mt-12 flex flex-col gap-2.5">
+            <h2 id="saved-title" className="flex h-8 items-baseline gap-2 pt-1.5 type-label">
+              Saved
+              <span className="type-body-sm text-text-3 tabular-nums">{state.saved.length}</span>
+            </h2>
+            <ItemGroup>
+              {state.saved.map((j) => (
+                <SavedRow key={j.key} job={j} onOpen={() => setOpenJob(j)} />
+              ))}
+            </ItemGroup>
+            <JobSheet row={openJob && savedRow(openJob)} run={openJob?.run} onClose={() => setOpenJob(undefined)} />
+          </section>
+        )}
+
         {state.recent.length > 0 && (
           <section aria-labelledby="recent-title" data-delay="3" className="home-rise mt-12 flex flex-col gap-2.5">
             <h2 id="recent-title" className="flex h-8 items-center type-label">
@@ -217,7 +234,7 @@ export function Home({ state, onState, onStarted, onBack }: { state: State; onSt
             </h2>
             <ItemGroup>
               {state.recent.map((r) => (
-                <RecentRow key={r.at} search={r} onPick={() => again(r)} />
+                <RecentRow key={r.at} search={r} onPick={() => again(r)} onResults={() => openRun(r.dir)} />
               ))}
             </ItemGroup>
           </section>
@@ -302,15 +319,13 @@ function BarButton({ show, setBar, disabled, pending, onClick, onBack }: { show:
   return null;
 }
 
-function RecentRow({ search: r, onPick }: { search: RecentSearch; onPick: () => void }) {
+function RecentRow({ search: r, onPick, onResults }: { search: RecentSearch; onPick: () => void; onResults: () => void }) {
   const result = [r.apply && `${r.apply} to apply`, r.maybe && `${r.maybe} to ask`].filter(Boolean).join(", ") || "Nothing to apply to";
   return (
-    // Item's own pattern for a clickable row: rendered as a button, it takes the hover wash and the row focus ring.
-    // eslint-disable-next-line quartz/no-native-control
-    <Item render={<button type="button" onClick={onPick} />}>
+    <Item>
       <ItemContent>
         <ItemTitle>
-          <span>{r.roles.join(", ")}</span>
+          <RowButton onClick={onPick}>{r.roles.join(", ")}</RowButton>
         </ItemTitle>
         <ItemDescription>
           <span className="flex flex-wrap gap-x-4">
@@ -324,7 +339,42 @@ function RecentRow({ search: r, onPick }: { search: RecentSearch; onPick: () => 
           </span>
         </ItemDescription>
       </ItemContent>
-      <ItemMeta className="tabular-nums">{new Date(r.at).toLocaleDateString("en-US", { month: "short", day: "numeric" })}</ItemMeta>
+      <ItemMeta className="tabular-nums">{shortDay(r.at)}</ItemMeta>
+      <ItemActions>
+        <Button variant="ghost" size="sm" onClick={onResults}>
+          Results
+        </Button>
+      </ItemActions>
+    </Item>
+  );
+}
+
+const shortDay = (at: string) => new Date(at).toLocaleDateString("en-US", { month: "short", day: "numeric" });
+const savedRow = (j: SavedJob): Row => ({ ...j.row, id: j.key });
+
+/** A saved job: the row opens its findings; Save drops it, Apply opens the posting. */
+function SavedRow({ job: j, onOpen }: { job: SavedJob; onOpen: () => void }) {
+  const row = savedRow(j);
+  return (
+    <Item>
+      <ResultIcon bucket={row.bucket} className="self-start mt-0.5" />
+      <ItemContent>
+        <ItemTitle>
+          <RowButton onClick={onOpen}>{row.role}</RowButton>
+        </ItemTitle>
+        <ItemDescription>
+          <span className="flex flex-wrap gap-x-4">
+            <span>{row.company}</span>
+            <span>{row.step}</span>
+            {row.pay && <span className="tabular-nums">{row.pay}</span>}
+          </span>
+        </ItemDescription>
+      </ItemContent>
+      <ItemMeta className="tabular-nums">{shortDay(j.runAt)}</ItemMeta>
+      <ItemActions>
+        <SaveButton row={row} run={j.run} />
+        <ApplyLink row={row} size="sm" />
+      </ItemActions>
     </Item>
   );
 }

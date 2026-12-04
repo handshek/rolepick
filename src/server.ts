@@ -2,7 +2,7 @@
 // (built from web/ at start) and a small JSON API. It listens on 127.0.0.1 only and refuses
 // requests from other sites, since a run spends credits.
 
-import { join, normalize } from "node:path";
+import { basename, dirname, join, normalize } from "node:path";
 import { existsSync, readFileSync, renameSync, rmSync, statSync, watch, writeFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 import tailwind from "bun-plugin-tailwind";
@@ -19,6 +19,7 @@ import { cleanSearch } from "./search.ts";
 import { runCap } from "./estimate.ts";
 import { recentSearches } from "./recent.ts";
 import { readResume, resumeFile } from "./resume.ts";
+import { loadSavedJobs, pastRun, SAVED_JOBS, saveJob, unsaveJob } from "./saved-jobs.ts";
 
 const PORT = 4317;
 
@@ -225,12 +226,16 @@ export class App {
     const ticked = new Set(saved.selection.map(urlKey));
     const boards: BoardRow[] = allBoards(pickedBoards(REPO), saved).map((b) => ({ name: b.name, url: b.url, note: b.note, own: b.own, selected: ticked.has(urlKey(b.url)), last: saved.last[urlKey(b.url)] }));
     const { maxJobs, maxCredits, model, cacheOnly } = this.o;
-    return { boards, roles: this.o.roles ?? this.o.profile.roles, search: saved.search, ownRoles: saved.ownRoles, recent: recentSearches(join(REPO, "runs")), settings: { maxJobs, maxCredits, model, cacheOnly }, run: this.view() };
+    return { boards, roles: this.o.roles ?? this.o.profile.roles, search: saved.search, ownRoles: saved.ownRoles, recent: recentSearches(join(REPO, "runs")), saved: loadSavedJobs(join(REPO, SAVED_JOBS)), settings: { maxJobs, maxCredits, model, cacheOnly }, run: this.view() };
   }
 
   private async api(req: Request, path: string): Promise<Response> {
     const body = req.method === "GET" ? {} : ((await req.json().catch(() => ({}))) as Record<string, unknown>);
     const route = `${req.method} ${path}`;
+    if (req.method === "GET" && path.startsWith("/api/runs/")) {
+      const view = pastRun(join(REPO, "runs"), decodeURIComponent(path.slice("/api/runs/".length)));
+      return view ? json(view) : json({ error: "That run's results aren't on disk." }, 404);
+    }
     switch (route) {
       case "GET /api/state":
         return json(this.state());
@@ -283,6 +288,16 @@ export class App {
         });
         return json(read);
       }
+
+      case "POST /api/saved": {
+        const jobs = saveJob(join(REPO, SAVED_JOBS), join(REPO, "runs"), String(body.run ?? ""), String(body.url ?? ""));
+        if (typeof jobs === "string") return json({ error: jobs }, 400);
+        return json(this.state());
+      }
+
+      case "DELETE /api/saved":
+        unsaveJob(join(REPO, SAVED_JOBS), String(body.url ?? ""));
+        return json(this.state());
 
       case "POST /api/run/stop":
         this.stop();
@@ -338,6 +353,7 @@ export class App {
         run.summary = summarize(report, this.o.cacheOnly, null);
         run.reportFile = join(REPO, dir, "report.md");
         run.reportPath = run.reportFile;
+        run.dir = basename(dir);
       })
       .catch((e: Error) => {
         run.error = e.message.split("\n")[0];
@@ -367,7 +383,9 @@ export class App {
   restoreRun(file: string) {
     try {
       const v = JSON.parse(readFileSync(file, "utf8")) as RunView;
-      this.run = { ...v, abort: new AbortController(), session: this.session, reportFile: v.reportPath, kept: { credits: v.credits, dollars: v.dollars } };
+      // Runs kept before RunView had `dir` still name their folder in the report's path.
+      const dir = v.dir ?? (v.reportPath ? basename(dirname(v.reportPath)) : undefined);
+      this.run = { ...v, dir, abort: new AbortController(), session: this.session, reportFile: v.reportPath, kept: { credits: v.credits, dollars: v.dollars } };
       this.nextId = (Number(v.id) || 0) + 1;
     } catch {}
     rmSync(file, { force: true });

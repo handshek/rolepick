@@ -6,9 +6,10 @@ import type { Summary } from "./summary.ts";
 import type { LastResult } from "./boards.ts";
 import type { LevelId } from "./levels.ts";
 import type { RecentSearch } from "./recent.ts";
+import type { SavedJob } from "./saved-jobs.ts";
 import type { Region, Search, Workplace } from "./search.ts";
 
-export type { LevelId, RecentSearch, Region, Search, Workplace };
+export type { LevelId, RecentSearch, Region, SavedJob, Search, Workplace };
 export type { ResumeRead } from "./resume.ts";
 
 export type BoardRow = {
@@ -40,6 +41,10 @@ export type RunView = {
   reportPath?: string;
   /** A failure outside the pipeline (a key, a crash). */
   error?: string;
+  /** Its folder under runs/, once it has one. */
+  dir?: string;
+  /** An earlier run opened from the home page, not the one this server ran. */
+  past?: boolean;
 };
 
 export type State = {
@@ -52,6 +57,8 @@ export type State = {
   ownRoles: string[];
   /** The last few searches, newest first. Empty on a first visit. */
   recent: RecentSearch[];
+  /** Jobs you saved, newest first (data/saved-jobs.json). */
+  saved: SavedJob[];
   settings: { maxJobs: number; maxCredits: number; model: string; cacheOnly: boolean };
   run?: RunView;
 };

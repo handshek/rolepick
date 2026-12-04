@@ -8,6 +8,8 @@ import { cleanWhere, DEFAULT_WHERE, type Region, type Workplace } from "./search
 
 export type RecentSearch = {
   at: string;
+  /** The run's folder under runs/, to open its results. */
+  dir: string;
   roles: string[];
   levels: LevelId[];
   workplaces: Workplace[];
@@ -25,7 +27,7 @@ export function recentSearches(root = "runs", max = 3): RecentSearch[] {
   const keys = new Set<string>();
   for (const dir of readdirSync(root).sort().reverse()) {
     if (out.length >= max) break;
-    const r = readRun(join(root, dir, "run.json"));
+    const r = readRun(join(root, dir, "run.json"), dir);
     if (!r) continue;
     const key = JSON.stringify([r.roles.map((x) => x.toLowerCase()).sort(), r.levels, r.workplaces, r.regions, r.boards.map((b) => b.url).sort()]);
     if (keys.has(key)) continue;
@@ -39,7 +41,7 @@ export function recentSearches(root = "runs", max = 3): RecentSearch[] {
  * One run's search. Runs saved before Workplace and Region existed were all remote from India, and
  * carried one `level` (or none, for the profile's levels): they read as levels [level] or [].
  */
-function readRun(file: string): RecentSearch | undefined {
+function readRun(file: string, dir: string): RecentSearch | undefined {
   if (!existsSync(file)) return undefined;
   try {
     const d = JSON.parse(readFileSync(file, "utf8"));
@@ -50,7 +52,7 @@ function readRun(file: string): RecentSearch | undefined {
     const count = (b: string) => results.filter((x) => x?.bucket === b).length;
     const levels = Array.isArray(d.levels) ? cleanLevels(d.levels) : isLevel(d.level) ? [d.level] : [];
     const where = Array.isArray(d.workplaces) || Array.isArray(d.regions) ? cleanWhere(d) : structuredClone(DEFAULT_WHERE);
-    return { at: d.startedAt, roles, levels, ...where, boards, apply: count("apply"), maybe: count("maybe"), skip: count("skip") };
+    return { at: d.startedAt, dir, roles, levels, ...where, boards, apply: count("apply"), maybe: count("maybe"), skip: count("skip") };
   } catch {
     return undefined;
   }

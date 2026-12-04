@@ -30,7 +30,8 @@ export function Results({ run, onNew }: { run: RunView; onNew: () => void }) {
             <PageHeaderTitle>{title}</PageHeaderTitle>
             {s && (
               <PageHeaderDescription>
-                {run.roles?.length ? `Looked for ${run.roles.join(", ")}.` : "Looked for the roles in your profile."}
+                {run.roles?.length ? `Looked for ${run.roles.join(", ")}` : "Looked for the roles in your profile"}
+                {run.past ? ` on ${new Date(run.startedAt).toLocaleDateString("en-US", { month: "short", day: "numeric" })}.` : "."}
               </PageHeaderDescription>
             )}
           </PageHeaderContent>
@@ -67,7 +68,7 @@ export function Results({ run, onNew }: { run: RunView; onNew: () => void }) {
         </Alert>
       )}
 
-      {rows.length > 0 && <CardsLayout rows={rows} />}
+      {rows.length > 0 && <CardsLayout rows={rows} run={run.dir} />}
 
       {s && s.notes.length > 0 && (
         <Panel aria-label="Notes">

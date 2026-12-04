@@ -1,16 +1,15 @@
 // The jobs as cards, grouped by result under a heading per result. A card holds what you
 // need to decide at a glance: board, pay, role, company, three checks and the one line that matters. Findings
-// opens a drawer with every check, the quote behind it, the checker's summary and Apply.
+// opens a drawer with every check, the quote behind it, the checker's summary, Save and Apply.
 
 import { useState } from "react";
 import { Card, CardFooter } from "@/components/quartz/ui/card";
 import { Button } from "@/components/quartz/ui/button";
-import { Sheet, SheetBody, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetTitle } from "@/components/quartz/ui/sheet";
 import { Icon, Search } from "@/components/quartz/icon";
 import { CheckChip } from "../marks.tsx";
-import { ApplyLink, Boards, GroupTitle, JobDetail, groupsOf, whyLine, type Row } from "./shared.tsx";
+import { ApplyLink, Boards, GroupTitle, JobSheet, SaveButton, groupsOf, whyLine, type Row } from "./shared.tsx";
 
-export function CardsLayout({ rows }: { rows: Row[] }) {
+export function CardsLayout({ rows, run }: { rows: Row[]; run?: string }) {
   const [showSkipped, setShowSkipped] = useState(!rows.some((r) => r.bucket !== "skip"));
   const [openId, setOpenId] = useState<string>();
   const open = rows.find((r) => r.id === openId);
@@ -28,44 +27,19 @@ export function CardsLayout({ rows }: { rows: Row[] }) {
           ) : (
             <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
               {g.rows.map((r) => (
-                <JobCard key={r.id} row={r} onFindings={() => setOpenId(r.id)} />
+                <JobCard key={r.id} row={r} run={run} onFindings={() => setOpenId(r.id)} />
               ))}
             </div>
           )}
         </section>
       ))}
 
-      <Sheet open={!!open} onOpenChange={(o) => !o && setOpenId(undefined)}>
-        <SheetContent side="end" className="data-[side=right]:sm:w-160!">
-          {open && (
-            <>
-              <SheetHeader>
-                <SheetTitle>{open.role}</SheetTitle>
-                <SheetDescription>
-                  <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
-                    <span>{open.company}</span>
-                    <Boards row={open} />
-                    {open.pay && <span className="tabular-nums">{open.pay}</span>}
-                  </span>
-                </SheetDescription>
-              </SheetHeader>
-              <SheetBody>
-                <JobDetail row={open} showApply={false} />
-              </SheetBody>
-              {open.bucket !== "skip" && (
-                <SheetFooter>
-                  <ApplyLink row={open} primary size="default" />
-                </SheetFooter>
-              )}
-            </>
-          )}
-        </SheetContent>
-      </Sheet>
+      <JobSheet row={open} run={run} onClose={() => setOpenId(undefined)} />
     </div>
   );
 }
 
-function JobCard({ row: r, onFindings }: { row: Row; onFindings: () => void }) {
+function JobCard({ row: r, run, onFindings }: { row: Row; run?: string; onFindings: () => void }) {
   return (
     <Card aria-label={`${r.role} at ${r.company}`} className="min-w-0">
       <div className="flex flex-1 flex-col gap-2.5 px-4 pt-3.5 pb-3">
@@ -91,7 +65,10 @@ function JobCard({ row: r, onFindings }: { row: Row; onFindings: () => void }) {
           <Icon icon={Search} size={12} />
           Findings
         </Button>
-        <ApplyLink row={r} size="sm" />
+        <span className="flex items-center gap-1">
+          <SaveButton row={r} run={run} />
+          <ApplyLink row={r} size="sm" />
+        </span>
       </CardFooter>
     </Card>
   );
