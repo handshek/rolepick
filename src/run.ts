@@ -15,6 +15,7 @@ import type { Seen, SeenEntry } from "./seen.ts";
 import type { BoardRef } from "./boards.ts";
 import { urlKey } from "./verify.ts";
 import type { LevelId } from "./levels.ts";
+import { pagesPerBoard } from "./estimate.ts";
 import { DEFAULT_WHERE, type Region, type Workplace } from "./search.ts";
 
 export type RunOptions = { maxJobs: number; maxPages: number; maxToolsPerJob: number; maxStepsPerJob: number; concurrency: number };
@@ -115,11 +116,12 @@ export async function screenBoards(refs: BoardRef[], deps: Deps, o: RunOptions):
   const work = async () => {
     // 1. Read the boards (workflow), all at once.
     trace({ kind: "stage", stage: "board", boards: refs.map((r) => r.name) });
+    const pages = pagesPerBoard(refs.length, o.maxPages, o.maxJobs, web.budget.max);
     const read = await Promise.all(
       refs.map(async (ref) => {
         trace({ kind: "board_start", board: ref.name });
         try {
-          const b = await readBoard(ref.url, { web, model, usage, profile, maxPages: o.maxPages, trace });
+          const b = await readBoard(ref.url, { web, model, usage, profile, maxPages: pages, trace });
           b.jobs.forEach((j) => boardUrls.add(j.url));
           trace({ kind: "board", board: ref.name, jobs: b.jobs.length, strategy: b.strategy, statedTotal: b.statedTotal, shortfall: b.shortfall });
           return { ref, b, run: { name: ref.name, url: ref.url, jobs: b.jobs.length, strategy: b.strategy, shortfall: b.shortfall, movedTo: b.movedTo, unreadPages: b.unreadPages } as BoardRun };
