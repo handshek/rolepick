@@ -57,7 +57,7 @@ export function Running({ run }: { run: RunView }) {
             <PageHeaderTitle>
               Screening {run.boards.length} board{run.boards.length === 1 ? "" : "s"}
             </PageHeaderTitle>
-            <PageHeaderDescription>{run.roles?.length ? `Looking for ${run.roles.join(", ")}.` : "Looking for the roles in your profile."} The results show here when the checks finish.</PageHeaderDescription>
+            <PageHeaderDescription>{run.roles?.length ? `Looking for ${run.roles.join(", ")}.` : "Looking for the roles in your profile."}</PageHeaderDescription>
           </PageHeaderContent>
           <PageHeaderActions>
             <Button
@@ -75,7 +75,7 @@ export function Running({ run }: { run: RunView }) {
         </PageHeaderRow>
         <PageHeaderStats aria-label="Progress">
           <PageHeaderStat label="Jobs found" value={p.found ?? p.boards.reduce((n, b) => n + (b.jobs ?? 0), 0)} detail={p.found === undefined ? `${read} of ${p.boards.length} boards read` : undefined} />
-          <PageHeaderStat label="Picked to check" value={p.shortlist?.picked ?? 0} detail={p.shortlist?.picked === undefined ? "after the boards" : undefined} />
+          <PageHeaderStat label="Picked to check" value={p.shortlist?.picked ?? 0} />
           <PageHeaderStat label="Checked" value={checked} detail={p.jobs.length ? `of ${p.jobs.length}` : undefined} />
           <PageHeaderStat label="Credits" value={run.credits} detail={`of ${run.creditCap}`} />
         </PageHeaderStats>
@@ -110,7 +110,7 @@ export function Running({ run }: { run: RunView }) {
           getRowId={(j) => j.url}
           enableRowSelection={false}
           enableColumnResizing={false}
-          empty={<TableEmpty title={p.step === "boards" ? "Reading the boards" : "Picking the jobs to check"}>The jobs that fit your roles show here, then each one is checked.</TableEmpty>}
+          empty={<TableEmpty title={p.step === "boards" ? "Reading the boards" : "Picking the jobs to check"} />}
           className="min-w-0"
         />
 
