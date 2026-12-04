@@ -1,0 +1,123 @@
+// What outlives a run: the jobs you saved (/saved, kept in this browser) and every past run (/runs, read from runs/ on
+// disk). The top bar's menus (Nav.tsx) show the newest of each and link here.
+
+import { useMemo } from "react";
+import type { RunEntry } from "../../src/api.ts";
+import { levelsLabel } from "../../src/levels.ts";
+import { REGIONS, WORKPLACES } from "../../src/search.ts";
+import { Button } from "@/components/quartz/ui/button";
+import { Empty, EmptyContent, EmptyHeader, EmptyTitle } from "@/components/quartz/ui/empty-state";
+import { Item, ItemActions, ItemContent, ItemDescription, ItemGroup, ItemLink, ItemMeta, ItemTitle } from "@/components/quartz/ui/item";
+import { PageHeader, PageHeaderContent, PageHeaderRow, PageHeaderTitle } from "@/components/quartz/ui/page-header";
+import { linkTo, navigate, runPath } from "@/lib/route.ts";
+import { useSavedJobs } from "@/lib/saved.ts";
+import { pickSummary } from "./search-bar.tsx";
+import { CardsLayout } from "./results/CardsLayout.tsx";
+import type { Row } from "./results/shared.tsx";
+
+/** "Dec 4, 15:51" */
+export const when = (at: string) => new Date(at).toLocaleString("en-US", { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
+
+/** A run's roles, or what a terminal run without any searched. */
+export const runRoles = (r: RunEntry) => (r.roles.length ? r.roles.join(", ") : "Your profile's roles");
+
+/** What it found, in a few words. */
+export const runResult = (r: RunEntry) => [r.apply && `${r.apply} to apply`, r.maybe && `${r.maybe} to ask`].filter(Boolean).join(", ") || "Nothing to apply to";
+
+export function SavedPage() {
+  const saved = useSavedJobs();
+  const rows: Row[] = useMemo(() => saved.map((j) => ({ ...j.job, id: j.url })), [saved]);
+  const from = useMemo(() => new Map(saved.map((j) => [j.url, j.from])), [saved]);
+  return (
+    <>
+      <PageHeader>
+        <PageHeaderRow>
+          <PageHeaderContent>
+            <PageHeaderTitle>Saved jobs</PageHeaderTitle>
+          </PageHeaderContent>
+        </PageHeaderRow>
+      </PageHeader>
+      {rows.length ? (
+        <CardsLayout rows={rows} fromOf={(r) => from.get(r.url)} />
+      ) : (
+        <Empty>
+          <EmptyHeader>
+            <EmptyTitle>No saved jobs</EmptyTitle>
+          </EmptyHeader>
+          <EmptyContent>
+            <Button variant="secondary" nativeButton={false} render={<a {...linkTo("/")} />}>
+              Find jobs
+            </Button>
+          </EmptyContent>
+        </Empty>
+      )}
+    </>
+  );
+}
+
+/** `onAgain` fills the home page's search with a run's roles, level, place and boards. */
+export function RunsPage({ runs, onAgain }: { runs?: RunEntry[]; onAgain: (r: RunEntry) => void }) {
+  return (
+    <>
+      <PageHeader>
+        <PageHeaderRow>
+          <PageHeaderContent>
+            <PageHeaderTitle>Past runs</PageHeaderTitle>
+          </PageHeaderContent>
+        </PageHeaderRow>
+      </PageHeader>
+      {!runs ? (
+        <p className="type-body text-text-3">Loading the runs.</p>
+      ) : runs.length ? (
+        <ItemGroup aria-label="Past runs">
+          {runs.map((r) => (
+            <RunRow key={r.dir} run={r} onAgain={() => onAgain(r)} />
+          ))}
+        </ItemGroup>
+      ) : (
+        <Empty>
+          <EmptyHeader>
+            <EmptyTitle>No runs yet</EmptyTitle>
+          </EmptyHeader>
+          <EmptyContent>
+            <Button variant="secondary" onClick={() => navigate("/")}>
+              Find jobs
+            </Button>
+          </EmptyContent>
+        </Empty>
+      )}
+    </>
+  );
+}
+
+function RunRow({ run: r, onAgain }: { run: RunEntry; onAgain: () => void }) {
+  return (
+    <Item>
+      <ItemContent>
+        <ItemTitle>
+          <ItemLink {...linkTo(runPath(r.dir))}>{runRoles(r)}</ItemLink>
+        </ItemTitle>
+        <ItemDescription>
+          <span className="flex flex-wrap gap-x-4">
+            <span>{levelsLabel(r.levels)}</span>
+            <span>{pickSummary(r.workplaces, WORKPLACES, "Any workplace", "workplaces")}</span>
+            <span>{pickSummary(r.regions, REGIONS, "Any region", "regions")}</span>
+            <span className="tabular-nums">
+              {r.boards.length} board{r.boards.length === 1 ? "" : "s"}
+            </span>
+            <span>{r.stopped ? `Stopped early, ${runResult(r).toLowerCase()}` : runResult(r)}</span>
+          </span>
+        </ItemDescription>
+      </ItemContent>
+      <ItemMeta className="tabular-nums">{when(r.at)}</ItemMeta>
+      {/* A terminal run that used the profile's roles has no search to fill in. */}
+      {r.roles.length > 0 && r.boards.length > 0 && (
+        <ItemActions>
+          <Button variant="ghost" size="sm" onClick={onAgain}>
+            Search again
+          </Button>
+        </ItemActions>
+      )}
+    </Item>
+  );
+}

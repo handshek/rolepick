@@ -1,12 +1,8 @@
-// The home page's search: levels, workplace by region, recent searches read back from runs/, and the resume upload's checks.
+// The home page's search: levels, workplace by region, and the resume upload's checks.
 // No model calls here: readResume's request is tried live by hand; these cover what the app does around it.
 
 import { describe, expect, test } from "bun:test";
-import { mkdtempSync, mkdirSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import { LEVELS, isLevel, levelsLabel, withLevels } from "../src/levels.ts";
-import { recentSearches } from "../src/recent.ts";
 import { cleanRead, resumeFile } from "../src/resume.ts";
 import { cleanSearch, defaultSearch, isRegion, isWorkplace, phrases, REGIONS, ruleOf, WORKPLACES, type Where } from "../src/search.ts";
 import { locationScore, placeFits } from "../src/location.ts";
@@ -154,56 +150,6 @@ describe("search: workplace by region", () => {
     expect(say(["remote", "hybrid"], ["europe"])).toEqual(["Open to Europe", "Not remote or hybrid in Europe", "Europe not confirmed", "Not remote or hybrid in Europe", "Ask if they hire in Europe"]);
     expect(say(["remote"], [])).toEqual(["Remote", "Not remote", "Remote not confirmed", "Not remote", "Ask if it's remote"]);
     expect(phrases(w([], [])).off).toBe(true);
-  });
-});
-
-describe("recent searches", () => {
-  const run = (root: string, dir: string, d: Record<string, unknown>) => {
-    mkdirSync(join(root, dir), { recursive: true });
-    writeFileSync(join(root, dir, "run.json"), typeof d === "string" ? d : JSON.stringify(d));
-  };
-  const boards = [{ name: "A · x", url: "https://a.example.com/x" }];
-
-  test("newest first, one per distinct search, broken and stopped runs left out", () => {
-    const root = mkdtempSync(join(tmpdir(), "recent-"));
-    run(root, "2026-12-01T01", { startedAt: "2026-12-01T01:00:00Z", roles: ["AI engineer"], boards, results: [{ bucket: "apply" }, { bucket: "maybe" }, { bucket: "skip" }] });
-    run(root, "2026-12-01T02", { startedAt: "2026-12-01T02:00:00Z", roles: ["ai engineer"], boards, results: [] });
-    run(root, "2026-12-01T03", { startedAt: "2026-12-01T03:00:00Z", roles: ["Designer"], levels: ["senior"], workplaces: ["remote"], regions: ["europe"], boards, results: [], stopped: true });
-    run(root, "2026-12-01T04", { startedAt: "2026-12-01T04:00:00Z", roles: ["Designer"], levels: ["senior"], workplaces: ["remote"], regions: ["europe"], boards, results: [{ bucket: "apply" }] });
-    run(root, "2026-12-01T05", { startedAt: "2026-12-01T05:00:00Z", boards, results: [] });
-    mkdirSync(join(root, "2026-12-01T06"));
-    writeFileSync(join(root, "2026-12-01T06", "run.json"), "{ not json");
-
-    const r = recentSearches(root);
-    expect(r.map((x) => x.roles[0])).toEqual(["Designer", "ai engineer"]);
-    expect(r[0]).toMatchObject({ levels: ["senior"], workplaces: ["remote"], regions: ["europe"], apply: 1, maybe: 0 });
-    expect(r[1]!.levels).toEqual([]);
-  });
-
-  test("the same roles and boards with another place or level are another search", () => {
-    const root = mkdtempSync(join(tmpdir(), "recent-"));
-    const at = (h: number) => `2026-12-01T0${h}:00:00Z`;
-    run(root, "2026-12-01T01", { startedAt: at(1), roles: ["AI engineer"], levels: ["mid"], workplaces: ["remote"], regions: ["us"], boards, results: [] });
-    run(root, "2026-12-01T02", { startedAt: at(2), roles: ["AI engineer"], levels: ["mid"], workplaces: ["remote"], regions: ["europe"], boards, results: [] });
-    run(root, "2026-12-01T03", { startedAt: at(3), roles: ["AI engineer"], levels: ["mid", "senior"], workplaces: ["remote"], regions: ["europe"], boards, results: [] });
-    run(root, "2026-12-01T04", { startedAt: at(4), roles: ["AI engineer"], levels: ["mid", "senior"], workplaces: ["remote"], regions: ["europe"], boards, results: [] });
-    expect(recentSearches(root, 5).map((x) => x.at)).toEqual([at(4), at(2), at(1)]);
-  });
-
-  test("runs saved before Workplace and Region: one level becomes levels, the place is remote from India", () => {
-    const root = mkdtempSync(join(tmpdir(), "recent-"));
-    run(root, "2026-11-30T01", { startedAt: "2026-11-30T01:00:00Z", roles: ["Designer"], level: "senior", boards, results: [] });
-    run(root, "2026-11-30T02", { startedAt: "2026-11-30T02:00:00Z", roles: ["AI engineer"], boards, results: [] });
-    run(root, "2026-11-30T03", { startedAt: "2026-11-30T03:00:00Z", roles: ["PM"], level: "profile", boards, results: [] });
-    const [pm, ai, designer] = recentSearches(root);
-    expect(designer).toMatchObject({ levels: ["senior"], workplaces: ["remote"], regions: ["india"] });
-    expect(ai).toMatchObject({ levels: [], workplaces: ["remote"], regions: ["india"] });
-    expect(pm).toMatchObject({ levels: [], workplaces: ["remote"], regions: ["india"] });
-    expect("level" in designer!).toBe(false);
-  });
-
-  test("a first visit has none", () => {
-    expect(recentSearches(join(tmpdir(), "no-such-runs-dir"))).toEqual([]);
   });
 });
 

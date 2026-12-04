@@ -1,41 +1,36 @@
-// The page: pick boards, watch the run, read the results. One screen at a time.
+// The page: pick boards, watch the run, read the results; saved jobs and past runs on their own routes (route.ts).
+// One screen at a time.
 
 import { useEffect, useMemo, useState, type ReactNode } from "react";
-import type { RunView, State } from "../../src/api.ts";
+import type { RunEntry, RunView, State } from "../../src/api.ts";
 import { Alert, AlertDescription, AlertTitle } from "@/components/quartz/ui/alert";
 import { SegmentedControl, SegmentedControlItem } from "@/components/quartz/ui/segmented-control";
 import { api, watchRun } from "@/lib/api.ts";
+import { linkTo, navigate, useRoute } from "@/lib/route.ts";
+import { importOld, needsImport, type SavedJob } from "@/lib/saved.ts";
 import { Home } from "./Home.tsx";
 import { Running } from "./Running.tsx";
 import { Results } from "./Results.tsx";
-import { HostsContext, SavingContext, type Row, type Saving } from "./results/shared.tsx";
+import { HostsContext, JobSheet } from "./results/shared.tsx";
+import { NavMenus } from "./Nav.tsx";
+import { RunsPage, SavedPage } from "./History.tsx";
 import { BarContext } from "./bar.ts";
 
 export function App() {
+  const path = useRoute();
   const [state, setState] = useState<State>();
   const [run, setRun] = useState<RunView | null>(null);
-  // An earlier run's results, opened from Recent searches or a saved job. It covers the home page until closed.
-  const [past, setPast] = useState<RunView | null>(null);
   const [setup, setSetup] = useState(false);
   const [loadError, setLoadError] = useState<string>();
   const [barAction, setBarAction] = useState<ReactNode>(null);
   const [scrolled, setScrolled] = useState(false);
-  const saving: Saving = useMemo(
-    () => ({
-      saved: new Set((state?.saved ?? []).map((j) => j.row.url)),
-      toggle: async (row: Row, dir?: string) => {
-        const on = state?.saved.some((j) => j.row.url === row.url);
-        try {
-          setState(on ? await api.unsave(row.url) : await api.save(dir ?? "", row.url));
-        } catch {}
-      },
-    }),
-    [state?.saved],
-  );
-  const openRun = async (dir: string) => {
-    setPast(await api.pastRun(dir));
-    window.scrollTo(0, 0);
-  };
+  // Every past run (the clock menu, /runs), fetched on load, when a run finishes and when the menu opens.
+  const [runs, setRuns] = useState<RunEntry[]>();
+  const loadRuns = () => api.runs().then(setRuns, () => {});
+  // A past run's search to fill the home page with (Search again).
+  const [again, setAgain] = useState<RunEntry>();
+  // A saved job opened from the briefcase menu.
+  const [openJob, setOpenJob] = useState<SavedJob>();
   const hosts = useMemo(() => new Map((state?.boards ?? []).map((b) => [b.name, hostOf(b.url)])), [state?.boards]);
 
   useEffect(() => {
@@ -53,16 +48,38 @@ export function App() {
       },
       (e: Error) => setLoadError(e.message),
     );
+    // Saves the server kept before they moved to localStorage come over once per browser.
+    if (needsImport()) api.savedBefore().then(importOld, () => {});
     return watchRun(setRun);
   }, []);
 
-  // A finished run changes each board's last result.
+  // A finished run changes each board's last result, and adds a run to the list.
   const done = run?.status === "done";
   useEffect(() => {
     if (done) api.state().then(setState, () => {});
+    loadRuns();
   }, [done, run?.id]);
 
+  // /runs/<time>: that run's results, read back from disk.
+  const pastDir = /^\/runs\/([^/]+)$/.exec(path)?.[1];
+  const [past, setPast] = useState<{ dir: string; view?: RunView; error?: string }>();
+  useEffect(() => {
+    if (!pastDir) return;
+    const dir = decodeURIComponent(pastDir);
+    setPast({ dir });
+    api.pastRun(dir).then(
+      (view) => setPast({ dir, view }),
+      (e: Error) => setPast({ dir, error: e.message }),
+    );
+  }, [pastDir]);
+
+  const toHome = () => {
+    setSetup(true);
+    navigate("/");
+  };
+
   let screen: ReactNode;
+  let home = false;
   if (loadError)
     screen = (
       <Alert status="fail">
@@ -71,43 +88,69 @@ export function App() {
       </Alert>
     );
   else if (!state) screen = <p className="type-body text-text-3">Loading the boards.</p>;
-  else if (past) screen = <Results run={past} onNew={() => setPast(null)} />;
+  else if (path === "/saved") screen = <SavedPage />;
+  else if (path === "/runs")
+    screen = (
+      <RunsPage
+        runs={runs}
+        onAgain={(r) => {
+          setAgain(r);
+          toHome();
+        }}
+      />
+    );
+  else if (pastDir)
+    screen = past?.error ? (
+      <Alert status="fail">
+        <AlertTitle>Couldn't open that run</AlertTitle>
+        <AlertDescription>{past.error}</AlertDescription>
+      </Alert>
+    ) : past?.view ? (
+      <Results run={past.view} onNew={toHome} />
+    ) : (
+      <p className="type-body text-text-3">Loading the run.</p>
+    );
   else if (run && !setup) screen = run.status === "running" ? <Running run={run} /> : <Results run={run} onNew={() => setSetup(true)} />;
-  else
+  else {
+    home = true;
     screen = (
       <Home
+        key={again?.dir ?? "last"}
         state={state}
+        again={again}
         onState={setState}
         onBack={run?.status === "done" ? () => setSetup(false) : undefined}
-        onOpenRun={openRun}
         onStarted={(s) => {
           setState(s);
           setRun(s.run ?? null);
           setSetup(false);
+          setAgain(undefined);
         }}
       />
     );
+  }
 
-  // The home page sits in a narrower, centred column; the run and the results use the full container.
-  const home = !!state && !loadError && !past && !(run && !setup);
+  // The home page sits in a narrower, centred column; the run, the results and the lists use the full container.
   const width = home ? "box-content max-w-220" : "w-full max-w-(--container)";
 
   return (
     <BarContext.Provider value={setBarAction}>
       <HostsContext.Provider value={hosts}>
-      <SavingContext.Provider value={saving}>
         <div className="app-bar" data-scrolled={scrolled ? "" : undefined}>
           <header className={`mx-auto flex h-(--topbar) ${width} items-center justify-between gap-3 px-(--gutter-sm) sm:px-(--gutter)`}>
             {/* On a phone the bar's actions need the room. */}
-            <span className={`type-label text-text-2 ${barAction ? "max-sm:hidden" : ""}`}>Job screener</span>
+            <a {...linkTo("/")} className={`type-label text-text-2 ${barAction ? "max-sm:hidden" : ""}`}>
+              Job screener
+            </a>
             <div className="ml-auto flex items-center gap-3">
               {barAction}
+              <NavMenus runs={runs} onRuns={loadRuns} onJob={setOpenJob} />
               <ThemeSwitch />
             </div>
           </header>
         </div>
         <main className="mx-auto flex w-full max-w-(--container) flex-col gap-6 px-(--gutter-sm) pt-2 pb-10 sm:px-(--gutter)">{screen}</main>
-      </SavingContext.Provider>
+        <JobSheet row={openJob && { ...openJob.job, id: openJob.url }} from={openJob?.from} onClose={() => setOpenJob(undefined)} />
       </HostsContext.Provider>
     </BarContext.Provider>
   );

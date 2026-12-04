@@ -1,6 +1,6 @@
 // What every results layout shares: the row type, the groups, the Apply link and one job's full detail.
 
-import { createContext, useContext, useState, type ComponentProps } from "react";
+import { createContext, useContext } from "react";
 import type { SummaryRow } from "../../../src/summary.ts";
 import type { Bucket } from "../../../src/types.ts";
 import { cn } from "@/lib/quartz/utils";
@@ -9,6 +9,7 @@ import { Sheet, SheetBody, SheetContent, SheetDescription, SheetFooter, SheetHea
 import { Bookmark, Icon } from "@/components/quartz/icon";
 import { BoardIcon, CheckIcon, ResultIcon } from "../marks.tsx";
 import { boardParts } from "../words.ts";
+import { isSaved, saveJob, unsaveJob, useSavedJobs, type SavedFrom } from "@/lib/saved.ts";
 
 export type Row = SummaryRow & { id: string };
 
@@ -16,26 +17,15 @@ export type Row = SummaryRow & { id: string };
 export const HostsContext = createContext<Map<string, string>>(new Map());
 export const useHost = (boardName: string) => useContext(HostsContext).get(boardName);
 
-/** The saved jobs' links, and how to save or drop one. `run` is the folder the row's run wrote (RunView.dir). */
-export type Saving = { saved: Set<string>; toggle: (row: Row, run?: string) => Promise<void> };
-export const SavingContext = createContext<Saving>({ saved: new Set(), toggle: async () => {} });
-
-/** Save or drop the job. One label in both states; the filled mark and aria-pressed say which. */
-export function SaveButton({ row, run, size = "icon-sm" }: { row: Row; run?: string; size?: "icon-sm" | "sm" | "default" }) {
-  const { saved, toggle } = useContext(SavingContext);
-  const [pending, setPending] = useState(false);
-  const on = saved.has(row.url);
+/** Save or drop the job. One label in both states; the filled mark and aria-pressed say which. `from` is the run it's in. */
+export function SaveButton({ row, from, size = "icon-sm" }: { row: Row; from?: SavedFrom; size?: "icon-sm" | "sm" | "default" }) {
+  const on = isSaved(useSavedJobs(), row.url);
   const mark = <SaveMark on={on} size={size === "icon-sm" ? 16 : 12} />;
   const props = {
     variant: size === "icon-sm" ? "ghost" : "secondary",
     size,
     "aria-pressed": on,
-    // Saving needs the run's folder; a row already saved can always be dropped.
-    disabled: pending || (!on && !run),
-    onClick: async () => {
-      setPending(true);
-      await toggle(row, run).finally(() => setPending(false));
-    },
+    onClick: () => (on ? unsaveJob(row.url) : saveJob(row, from)),
   } as const;
   if (size === "icon-sm")
     return (
@@ -57,21 +47,8 @@ function SaveMark({ on, size }: { on: boolean; size: 12 | 16 }) {
   return <Icon icon={Bookmark} size={size} fill="none" stroke="currentColor" strokeWidth={44} strokeLinejoin="round" className="text-text-2" />;
 }
 
-/** A row's whole-row hit area, as ItemLink draws it, for a row that does something instead of going somewhere. Quartz's own focus ring stays on. */
-export function RowButton({ className, ...props }: ComponentProps<"button">) {
-  return (
-    // eslint-disable-next-line quartz/no-native-control
-    <button
-      type="button"
-      data-slot="item-link"
-      className={cn("min-w-0 truncate text-start after:absolute after:inset-0 after:rounded-soft after:content-['']", className)}
-      {...props}
-    />
-  );
-}
-
 /** One job's findings in a drawer: every check, the quote behind it, the checker's summary, Save and Apply. */
-export function JobSheet({ row: open, run, onClose }: { row?: Row; run?: string; onClose: () => void }) {
+export function JobSheet({ row: open, from, onClose }: { row?: Row; from?: SavedFrom; onClose: () => void }) {
   return (
     <Sheet open={!!open} onOpenChange={(o) => !o && onClose()}>
       <SheetContent side="end" className="data-[side=right]:sm:w-160!">
@@ -91,7 +68,7 @@ export function JobSheet({ row: open, run, onClose }: { row?: Row; run?: string;
               <JobDetail row={open} showApply={false} />
             </SheetBody>
             <SheetFooter>
-              <SaveButton row={open} run={run} size="default" />
+              <SaveButton row={open} from={from} size="default" />
               <ApplyLink row={open} primary size="default" />
             </SheetFooter>
           </>
