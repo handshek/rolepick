@@ -13,6 +13,9 @@ import { plainBoards } from "./words.ts";
 import type { Row } from "./results/shared.tsx";
 import { CardsLayout } from "./results/CardsLayout.tsx";
 
+/** The notes are the terminal's too; this one points to the report, which the page doesn't link. */
+const pageNote = (text: string) => text.replace(/ They're in the report\.$/, "");
+
 export function Results({ run, onNew }: { run: RunView; onNew: () => void }) {
   const s = run.summary;
   const rows: Row[] = useMemo(() => (s?.rows ?? []).map((r, i) => ({ ...r, id: String(i) })), [s]);
@@ -79,7 +82,7 @@ export function Results({ run, onNew }: { run: RunView; onNew: () => void }) {
                 return (
                   <li key={i} data-status={failed ? "fail" : undefined} className={cn("flex gap-2.5 px-3 py-2.5 rule-row type-body-sm text-text-2", failed && "text-fail-text")}>
                     {failed && <Icon icon={WarningAlt} className="mt-0.5" />}
-                    <span>{plainBoards(n.text, run.boards)}</span>
+                    <span>{plainBoards(pageNote(n.text), run.boards)}</span>
                   </li>
                 );
               })}
