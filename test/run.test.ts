@@ -298,3 +298,14 @@ describe("shortlist", () => {
     expect(picks.map((p) => p.job.company)).toEqual(["A"]);
   });
 });
+
+import { pagesPerBoard } from "../src/estimate.ts";
+test("many boards share the pages, so reading them leaves credits for the checks", () => {
+  // cap 50, 10 checks: 20 credits for the boards
+  expect(pagesPerBoard(1, 5, 10, 50)).toBe(5);
+  expect(pagesPerBoard(2, 5, 10, 50)).toBe(5);
+  expect(pagesPerBoard(5, 5, 10, 50)).toBe(2);
+  expect(pagesPerBoard(7, 5, 10, 50)).toBe(0);
+  expect(pagesPerBoard(30, 5, 10, 50)).toBe(0);
+  expect(pagesPerBoard(3, 5, 10, 20)).toBe(0);
+});

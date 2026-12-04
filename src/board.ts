@@ -174,7 +174,7 @@ export async function readBoard(boardUrl: string, d: BoardDeps): Promise<BoardRe
   }
 
   // e) more pages than we'll read: one map call lists the rest of the board's job links
-  if (short() && pagesLeft() && d.web.budget.left > 0) {
+  if (short() && pagesLeft() && d.maxPages > 0 && d.web.budget.left > 0) {
     const seg = commonSegment(jobs.filter((j) => j.from === "page").map((j) => j.url));
     if (seg) {
       try {
