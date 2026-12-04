@@ -77,8 +77,9 @@ export function App() {
       <HostsContext.Provider value={hosts}>
         <div className="app-bar" data-scrolled={scrolled ? "" : undefined}>
           <header className={`mx-auto flex h-(--topbar) ${width} items-center justify-between gap-3 px-(--gutter-sm) sm:px-(--gutter)`}>
-            <span className="type-label text-text-2">Job screener</span>
-            <div className="flex items-center gap-3">
+            {/* On a phone the bar's actions need the room. */}
+            <span className={`type-label text-text-2 ${barAction ? "max-sm:hidden" : ""}`}>Job screener</span>
+            <div className="ml-auto flex items-center gap-3">
               {barAction}
               <ThemeSwitch />
             </div>
