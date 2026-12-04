@@ -5,11 +5,11 @@ import { useMemo } from "react";
 import type { RunView } from "../../src/api.ts";
 import { cn } from "@/lib/quartz/utils";
 import { Button } from "@/components/quartz/ui/button";
-import { Panel, PanelBody, PanelHeader, PanelMeta, PanelTitle } from "@/components/quartz/ui/panel";
+import { Panel, PanelBody, PanelHeader, PanelTitle } from "@/components/quartz/ui/panel";
 import { Alert, AlertDescription, AlertTitle } from "@/components/quartz/ui/alert";
 import { PageHeader, PageHeaderActions, PageHeaderContent, PageHeaderDescription, PageHeaderRow, PageHeaderStat, PageHeaderStats, PageHeaderTitle } from "@/components/quartz/ui/page-header";
 import { Icon, WarningAlt } from "@/components/quartz/icon";
-import { clock, plainBoards } from "./words.ts";
+import { plainBoards } from "./words.ts";
 import type { Row } from "./results/shared.tsx";
 import { CardsLayout } from "./results/CardsLayout.tsx";
 
@@ -27,7 +27,7 @@ export function Results({ run, onNew }: { run: RunView; onNew: () => void }) {
             <PageHeaderTitle>{title}</PageHeaderTitle>
             {s && (
               <PageHeaderDescription>
-                {run.roles?.length ? `Looked for ${run.roles.join(", ")}.` : "Looked for the roles in your profile."} Read {s.jobs} jobs on {s.boards} board{s.boards === 1 ? "" : "s"} and checked {s.checked}.
+                {run.roles?.length ? `Looked for ${run.roles.join(", ")}.` : "Looked for the roles in your profile."}
               </PageHeaderDescription>
             )}
           </PageHeaderContent>
@@ -41,7 +41,6 @@ export function Results({ run, onNew }: { run: RunView; onNew: () => void }) {
             <PageHeaderStat label="To ask about first" value={s.maybe} />
             <PageHeaderStat label="Skipped" value={s.skip} />
             <PageHeaderStat label="Credits" value={s.credits} detail={s.dollars !== undefined ? `$${s.dollars.toFixed(2)} model` : undefined} />
-            <PageHeaderStat label="Took" value={clock(s.ms)} />
           </PageHeaderStats>
         )}
       </PageHeader>
@@ -71,7 +70,6 @@ export function Results({ run, onNew }: { run: RunView; onNew: () => void }) {
         <Panel aria-label="Notes">
           <PanelHeader>
             <PanelTitle>Notes</PanelTitle>
-            <PanelMeta>{s.notes.length}</PanelMeta>
           </PanelHeader>
           <PanelBody>
             <ul aria-label="Notes">
