@@ -36,8 +36,6 @@ export const RESULT: Record<Bucket, { status: "ok" | "waiting" | "idle"; word: s
   skip: { status: "idle", word: "Skipped", rank: 0 },
 };
 
-export const clock = (ms: number) => `${Math.floor(ms / 60000)}:${String(Math.floor((ms / 1000) % 60)).padStart(2, "0")}`;
-
 /** Capitalised and ended with a period. */
 export const sentence = (s: string) => {
   const t = s.charAt(0).toUpperCase() + s.slice(1);
