@@ -131,20 +131,20 @@ export function Running({ run }: { run: RunView }) {
             </PanelBody>
           </Panel>
 
-          <Panel aria-label="Shortlist">
-            <PanelHeader>
-              <PanelTitle>Shortlist</PanelTitle>
-            </PanelHeader>
-            <PanelBody>
-              <p className="px-3 py-2.5 type-body-sm text-text-2">
-                {!p.shortlist
-                  ? "Starts when the boards are read."
-                  : p.shortlist.picked === undefined
+          {p.shortlist && (
+            <Panel aria-label="Shortlist">
+              <PanelHeader>
+                <PanelTitle>Shortlist</PanelTitle>
+              </PanelHeader>
+              <PanelBody>
+                <p className="px-3 py-2.5 type-body-sm text-text-2">
+                  {p.shortlist.picked === undefined
                     ? `Reading ${p.shortlist.considered} job titles for your roles.`
                     : `Read ${p.shortlist.considered} titles and picked ${p.shortlist.picked}.${p.shortlist.seen ? ` ${p.shortlist.seen} were checked in an earlier run.` : ""}`}
-              </p>
-            </PanelBody>
-          </Panel>
+                </p>
+              </PanelBody>
+            </Panel>
+          )}
         </div>
       </div>
     </>
