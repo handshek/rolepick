@@ -84,7 +84,6 @@ export function Running({ run }: { run: RunView }) {
       {isStopping && (
         <Alert>
           <AlertTitle>Stopping</AlertTitle>
-          <AlertDescription>No new checks start. The jobs already checked are kept, and the results show when the running checks end.</AlertDescription>
         </Alert>
       )}
       {p.warnings.length > 0 && (
