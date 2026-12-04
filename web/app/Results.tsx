@@ -12,12 +12,14 @@ import { Icon, WarningAlt } from "@/components/quartz/icon";
 import { plainBoards } from "./words.ts";
 import type { Row } from "./results/shared.tsx";
 import { CardsLayout } from "./results/CardsLayout.tsx";
+import { fromRun } from "@/lib/saved.ts";
 
 /** The notes are the terminal's too; this one points to the report, which the page doesn't link. */
 const pageNote = (text: string) => text.replace(/ They're in the report\.$/, "");
 
 export function Results({ run, onNew }: { run: RunView; onNew: () => void }) {
   const s = run.summary;
+  const from = useMemo(() => fromRun(run), [run]);
   const rows: Row[] = useMemo(() => (s?.rows ?? []).map((r, i) => ({ ...r, id: String(i) })), [s]);
 
   const title = !s ? "Results" : s.apply ? `${s.apply} job${s.apply === 1 ? "" : "s"} to apply to` : s.maybe ? `${s.maybe} job${s.maybe === 1 ? "" : "s"} to ask about` : "Nothing to apply to this time";
@@ -68,7 +70,7 @@ export function Results({ run, onNew }: { run: RunView; onNew: () => void }) {
         </Alert>
       )}
 
-      {rows.length > 0 && <CardsLayout rows={rows} run={run.dir} />}
+      {rows.length > 0 && <CardsLayout rows={rows} fromOf={() => from} />}
 
       {s && s.notes.length > 0 && (
         <Panel aria-label="Notes">

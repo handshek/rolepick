@@ -5,7 +5,7 @@ data/seen*.json
 data/ledger.jsonl
 .env
 data/boards.json
-data/saved-jobs.json
+data/saved-jobs*.json
 data/.restart-run.json
 .web-dist/
 data/icons/

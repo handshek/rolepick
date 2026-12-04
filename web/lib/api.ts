@@ -1,6 +1,6 @@
 // Calls to the local server (src/server.ts). Errors come back as one readable sentence.
 
-import type { ResumeRead, RunView, Search, State, TryResult } from "../../src/api.ts";
+import type { ResumeRead, RunEntry, RunView, Search, State, SummaryRow, TryResult } from "../../src/api.ts";
 
 async function call<T>(method: string, path: string, body?: unknown): Promise<T> {
   const res = await fetch(path, { method, headers: body ? { "content-type": "application/json" } : undefined, body: body ? JSON.stringify(body) : undefined });
@@ -23,9 +23,10 @@ export const api = {
   stop: () => call<State>("POST", "/api/run/stop"),
   /** An earlier run's results, from runs/<dir>/run.json. */
   pastRun: (dir: string) => call<RunView>("GET", `/api/runs/${encodeURIComponent(dir)}`),
-  /** Keeps the job with this link from that run in the saved list, past new runs. */
-  save: (run: string, url: string) => call<State>("POST", "/api/saved", { run, url }),
-  unsave: (url: string) => call<State>("DELETE", "/api/saved", { url }),
+  /** Jobs saved on the server before saves moved to localStorage. */
+  savedBefore: () => call<{ savedAt?: string; run?: string; runAt?: string; row?: SummaryRow }[]>("GET", "/api/saved-before"),
+  /** Every run on disk, newest first. */
+  runs: () => call<RunEntry[]>("GET", "/api/runs"),
 };
 
 async function base64(file: File): Promise<string> {

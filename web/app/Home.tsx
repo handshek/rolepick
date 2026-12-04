@@ -1,16 +1,15 @@
-// Screen 1, the home page: one search bar (role, level, workplace, region, Find jobs), the resume upload under it, your
-// recent searches, and the boards as cards to tick. Built from the Doop designs "Home · Combo, animated" and
+// Screen 1, the home page: one search bar (role, level, workplace, region, Find jobs), the resume upload under it, and
+// the boards as cards to tick. Saved jobs and past runs are in the top bar's menus (Nav.tsx). Built from the Doop designs "Home · Combo, animated" and
 // "Role picker · open"; the rules are in web/DESIGN.md.
 
 import { useContext, useEffect, useRef, useState, type ReactNode } from "react";
-import type { BoardRow, LevelId, RecentSearch, Region, SavedJob, Search, State, TryResult, Workplace } from "../../src/api.ts";
+import type { BoardRow, LevelId, Region, RunEntry, Search, State, TryResult, Workplace } from "../../src/api.ts";
 import { LEVELS, levelsLabel } from "../../src/levels.ts";
 import { REGIONS, WORKPLACES } from "../../src/search.ts";
 import { findRole } from "../../src/role-list.ts";
 import { api } from "@/lib/api.ts";
 import { Button } from "@/components/quartz/ui/button";
 import { Card } from "@/components/quartz/ui/card";
-import { Item, ItemActions, ItemContent, ItemDescription, ItemGroup, ItemMeta, ItemTitle } from "@/components/quartz/ui/item";
 import { Checkbox } from "@/components/quartz/ui/checkbox";
 import { Field, FieldError, FieldLabel } from "@/components/quartz/ui/field";
 import { Input } from "@/components/quartz/ui/input";
@@ -18,17 +17,21 @@ import { Alert, AlertDescription, AlertTitle } from "@/components/quartz/ui/aler
 import { Icon, Close, Upload } from "@/components/quartz/icon";
 import { cn } from "@/lib/quartz/utils";
 import { boardParts } from "./words.ts";
-import { BoardIcon, ResultIcon } from "./marks.tsx";
-import { ApplyLink, JobSheet, RowButton, SaveButton, useHost, type Row } from "./results/shared.tsx";
+import { BoardIcon } from "./marks.tsx";
+import { useHost } from "./results/shared.tsx";
 import { BarContext } from "./bar.ts";
 import { PickMenu, RolePicker, pickSummary } from "./search-bar.tsx";
 
 const workplaceLabel = (w: Workplace[]) => pickSummary(w, WORKPLACES, "Any workplace", "workplaces");
 const regionLabel = (r: Region[]) => pickSummary(r, REGIONS, "Any region", "regions");
 
-export function Home({ state, onState, onStarted, onBack, onOpenRun }: { state: State; onState: (s: State) => void; onStarted: (s: State) => void; onBack?: () => void; onOpenRun: (dir: string) => Promise<void> }) {
-  const [ticked, setTicked] = useState(() => new Set(state.boards.filter((b) => b.selected).map((b) => b.url)));
-  const [search, setSearch] = useState<Search>(state.search);
+/** `again` is a past run's search and boards to fill in instead of the last ones (Search again on the Runs page). */
+export function Home({ state, onState, onStarted, onBack, again }: { state: State; onState: (s: State) => void; onStarted: (s: State) => void; onBack?: () => void; again?: RunEntry }) {
+  const [ticked, setTicked] = useState(() => {
+    const want = again && new Set(again.boards.map((b) => b.url));
+    return new Set(state.boards.filter((b) => (want ? want.has(b.url) : b.selected)).map((b) => b.url));
+  });
+  const [search, setSearch] = useState<Search>(() => (again ? { roles: again.roles, levels: again.levels, workplaces: again.workplaces, regions: again.regions } : state.search));
   const [own, setOwn] = useState(state.ownRoles);
   const [fromResume, setFromResume] = useState<{ roles?: boolean; levels?: boolean }>({});
   const [resumeName, setResumeName] = useState<string>();
@@ -36,8 +39,6 @@ export function Home({ state, onState, onStarted, onBack, onOpenRun }: { state: 
   const [reading, setReading] = useState(false);
   const [adding, setAdding] = useState(false);
   const [error, setError] = useState<{ title: string; text: string }>();
-  const [openJob, setOpenJob] = useState<SavedJob>();
-  const openRun = (dir: string) => onOpenRun(dir).catch((e: Error) => setError({ title: "Couldn't open those results", text: e.message }));
   const file = useRef<HTMLInputElement>(null);
   const n = state.boards.filter((b) => ticked.has(b.url)).length;
   const all = n === state.boards.length;
@@ -104,14 +105,6 @@ export function Home({ state, onState, onStarted, onBack, onOpenRun }: { state: 
     }
     setReading(false);
     if (file.current) file.current.value = "";
-  };
-
-  const again = (r: RecentSearch) => {
-    setSearch({ roles: r.roles, levels: r.levels, workplaces: r.workplaces, regions: r.regions });
-    setFromResume({});
-    const urls = new Set(r.boards.map((b) => b.url));
-    setTicked(new Set(state.boards.filter((b) => urls.has(b.url)).map((b) => b.url)));
-    bar.current?.querySelector("button")?.focus();
   };
 
   return (
@@ -212,35 +205,7 @@ export function Home({ state, onState, onStarted, onBack, onOpenRun }: { state: 
           </Alert>
         )}
 
-        {state.saved.length > 0 && (
-          <section aria-labelledby="saved-title" data-delay="3" className="home-rise mt-12 flex flex-col gap-2.5">
-            <h2 id="saved-title" className="flex h-8 items-baseline gap-2 pt-1.5 type-label">
-              Saved
-              <span className="type-body-sm text-text-3 tabular-nums">{state.saved.length}</span>
-            </h2>
-            <ItemGroup>
-              {state.saved.map((j) => (
-                <SavedRow key={j.key} job={j} onOpen={() => setOpenJob(j)} />
-              ))}
-            </ItemGroup>
-            <JobSheet row={openJob && savedRow(openJob)} run={openJob?.run} onClose={() => setOpenJob(undefined)} />
-          </section>
-        )}
-
-        {state.recent.length > 0 && (
-          <section aria-labelledby="recent-title" data-delay="3" className="home-rise mt-12 flex flex-col gap-2.5">
-            <h2 id="recent-title" className="flex h-8 items-center type-label">
-              Recent searches
-            </h2>
-            <ItemGroup>
-              {state.recent.map((r) => (
-                <RecentRow key={r.at} search={r} onPick={() => again(r)} onResults={() => openRun(r.dir)} />
-              ))}
-            </ItemGroup>
-          </section>
-        )}
-
-        <section aria-labelledby="boards-title" data-delay="4" className="home-rise mt-12 flex flex-col gap-2.5">
+        <section aria-labelledby="boards-title" data-delay="3" className="home-rise mt-12 flex flex-col gap-2.5">
           <div className="flex h-8 items-center justify-between gap-3">
             <h2 id="boards-title" className="flex items-baseline gap-2 type-label">
               Boards
@@ -302,8 +267,9 @@ function BarButton({ show, setBar, disabled, pending, onClick, onBack }: { show:
     if (!onBack && !show) return setBar(null);
     setBar(
       <>
+        {/* On a phone both don't fit beside the menus: Back steps aside while Find jobs is here (and the clock menu has the run). */}
         {onBack && (
-          <Button variant="ghost" size="sm" onClick={onBack}>
+          <Button variant="ghost" size="sm" onClick={onBack} className={show ? "max-sm:hidden" : undefined}>
             Back to results
           </Button>
         )}
@@ -317,66 +283,6 @@ function BarButton({ show, setBar, disabled, pending, onClick, onBack }: { show:
   }, [show, disabled, pending, onBack]);
   useEffect(() => () => setBar(null), []);
   return null;
-}
-
-function RecentRow({ search: r, onPick, onResults }: { search: RecentSearch; onPick: () => void; onResults: () => void }) {
-  const result = [r.apply && `${r.apply} to apply`, r.maybe && `${r.maybe} to ask`].filter(Boolean).join(", ") || "Nothing to apply to";
-  return (
-    <Item>
-      <ItemContent>
-        <ItemTitle>
-          <RowButton onClick={onPick}>{r.roles.join(", ")}</RowButton>
-        </ItemTitle>
-        <ItemDescription>
-          <span className="flex flex-wrap gap-x-4">
-            <span>{levelsLabel(r.levels)}</span>
-            <span>{workplaceLabel(r.workplaces)}</span>
-            <span>{regionLabel(r.regions)}</span>
-            <span className="tabular-nums">
-              {r.boards.length} board{r.boards.length === 1 ? "" : "s"}
-            </span>
-            <span>{result}</span>
-          </span>
-        </ItemDescription>
-      </ItemContent>
-      <ItemMeta className="tabular-nums">{shortDay(r.at)}</ItemMeta>
-      <ItemActions>
-        <Button variant="ghost" size="sm" onClick={onResults}>
-          Results
-        </Button>
-      </ItemActions>
-    </Item>
-  );
-}
-
-const shortDay = (at: string) => new Date(at).toLocaleDateString("en-US", { month: "short", day: "numeric" });
-const savedRow = (j: SavedJob): Row => ({ ...j.row, id: j.key });
-
-/** A saved job: the row opens its findings; Save drops it, Apply opens the posting. */
-function SavedRow({ job: j, onOpen }: { job: SavedJob; onOpen: () => void }) {
-  const row = savedRow(j);
-  return (
-    <Item>
-      <ResultIcon bucket={row.bucket} className="self-start mt-0.5" />
-      <ItemContent>
-        <ItemTitle>
-          <RowButton onClick={onOpen}>{row.role}</RowButton>
-        </ItemTitle>
-        <ItemDescription>
-          <span className="flex flex-wrap gap-x-4">
-            <span>{row.company}</span>
-            <span>{row.step}</span>
-            {row.pay && <span className="tabular-nums">{row.pay}</span>}
-          </span>
-        </ItemDescription>
-      </ItemContent>
-      <ItemMeta className="tabular-nums">{shortDay(j.runAt)}</ItemMeta>
-      <ItemActions>
-        <SaveButton row={row} run={j.run} />
-        <ApplyLink row={row} size="sm" />
-      </ItemActions>
-    </Item>
-  );
 }
 
 function BoardCard({ board: b, ticked, onTick, onRemove }: { board: BoardRow; ticked: boolean; onTick: (on: boolean) => void; onRemove: () => void }) {

@@ -17,9 +17,8 @@ import type { BoardRow, RunView, State, TryResult } from "./api.ts";
 import { boardIcon, iconHost, iconResponse, type Icon } from "./icons.ts";
 import { cleanSearch } from "./search.ts";
 import { runCap } from "./estimate.ts";
-import { recentSearches } from "./recent.ts";
 import { readResume, resumeFile } from "./resume.ts";
-import { loadSavedJobs, pastRun, SAVED_JOBS, saveJob, unsaveJob } from "./saved-jobs.ts";
+import { listRuns, pastRun } from "./past-runs.ts";
 
 const PORT = 4317;
 
@@ -37,13 +36,13 @@ const RAW_CSS = [
 /**
  * Builds web/ into `out`: one HTML file, its script and its CSS (Tailwind), plus RAW_CSS. It builds
  * next to `out` and swaps the folder in at the end, so a page loading during a rebuild never sees a
- * half-written one. The HTML carries a build id (a hash of what the page loads): an open page
+ * half-written one. Its links are from the root, so a page opened at /runs/<time> loads them too. The HTML carries a build id (a hash of what the page loads): an open page
  * compares it with the server's and reloads when they differ.
  */
 export async function buildPage(out = join(REPO, ".web-dist")): Promise<string> {
   const next = `${out}-next`;
   rmSync(next, { recursive: true, force: true });
-  const r = await Bun.build({ entrypoints: [join(REPO, "web/index.html")], outdir: next, plugins: [tailwind], minify: true, target: "browser", define: { "process.env.NODE_ENV": JSON.stringify("production") } });
+  const r = await Bun.build({ entrypoints: [join(REPO, "web/index.html")], outdir: next, publicPath: "/", plugins: [tailwind], minify: true, target: "browser", define: { "process.env.NODE_ENV": JSON.stringify("production") } });
   if (!r.success) throw new Error(`the page didn't build:\n${r.logs.map(String).join("\n")}`);
   const hash = createHash("sha1");
   for (const [name, src] of RAW_CSS) {
@@ -54,7 +53,7 @@ export async function buildPage(out = join(REPO, ".web-dist")): Promise<string> 
   const html = join(next, "index.html");
   const built = readFileSync(html, "utf8");
   hash.update(built); // names the hashed script and CSS files, so it changes when they do
-  const links = RAW_CSS.map(([name]) => `<link rel="stylesheet" href="./${name}">`).join("");
+  const links = RAW_CSS.map(([name]) => `<link rel="stylesheet" href="/${name}">`).join("");
   writeFileSync(html, built.replace("</head>", `<meta name="build" content="${hash.digest("hex").slice(0, 12)}">${links}</head>`));
   const old = `${out}-old`;
   rmSync(old, { recursive: true, force: true });
@@ -226,7 +225,7 @@ export class App {
     const ticked = new Set(saved.selection.map(urlKey));
     const boards: BoardRow[] = allBoards(pickedBoards(REPO), saved).map((b) => ({ name: b.name, url: b.url, note: b.note, own: b.own, selected: ticked.has(urlKey(b.url)), last: saved.last[urlKey(b.url)] }));
     const { maxJobs, maxCredits, model, cacheOnly } = this.o;
-    return { boards, roles: this.o.roles ?? this.o.profile.roles, search: saved.search, ownRoles: saved.ownRoles, recent: recentSearches(join(REPO, "runs")), saved: loadSavedJobs(join(REPO, SAVED_JOBS)), settings: { maxJobs, maxCredits, model, cacheOnly }, run: this.view() };
+    return { boards, roles: this.o.roles ?? this.o.profile.roles, search: saved.search, ownRoles: saved.ownRoles, settings: { maxJobs, maxCredits, model, cacheOnly }, run: this.view() };
   }
 
   private async api(req: Request, path: string): Promise<Response> {
@@ -289,15 +288,19 @@ export class App {
         return json(read);
       }
 
-      case "POST /api/saved": {
-        const jobs = saveJob(join(REPO, SAVED_JOBS), join(REPO, "runs"), String(body.run ?? ""), String(body.url ?? ""));
-        if (typeof jobs === "string") return json({ error: jobs }, 400);
-        return json(this.state());
+      // Jobs saved on the server before saves moved to the page's localStorage. Each browser imports them once
+      // (it keeps a flag); the file is left as it is.
+      case "GET /api/saved-before": {
+        const f = join(REPO, "data/saved-jobs.json");
+        try {
+          return json(existsSync(f) ? JSON.parse(readFileSync(f, "utf8")) : []);
+        } catch {
+          return json([]);
+        }
       }
 
-      case "DELETE /api/saved":
-        unsaveJob(join(REPO, SAVED_JOBS), String(body.url ?? ""));
-        return json(this.state());
+      case "GET /api/runs":
+        return json(listRuns(join(REPO, "runs")));
 
       case "POST /api/run/stop":
         this.stop();
@@ -336,6 +339,10 @@ export class App {
       startedAt: new Date().toISOString(),
       boards: refs.map((r) => r.name),
       roles: search.roles,
+      levels: search.levels,
+      workplaces: search.workplaces,
+      regions: search.regions,
+      model: this.o.model,
       progress: newProgress(),
       credits: 0,
       creditCap: session.budget.max,

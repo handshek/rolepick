@@ -5,11 +5,11 @@ import type { Progress } from "./progress.ts";
 import type { Summary } from "./summary.ts";
 import type { LastResult } from "./boards.ts";
 import type { LevelId } from "./levels.ts";
-import type { RecentSearch } from "./recent.ts";
-import type { SavedJob } from "./saved-jobs.ts";
+import type { RunEntry } from "./past-runs.ts";
 import type { Region, Search, Workplace } from "./search.ts";
 
-export type { LevelId, RecentSearch, Region, SavedJob, Search, Workplace };
+export type { LevelId, Region, RunEntry, Search, Workplace };
+export type { SummaryRow } from "./summary.ts";
 export type { ResumeRead } from "./resume.ts";
 
 export type BoardRow = {
@@ -30,6 +30,11 @@ export type RunView = {
   startedAt: string;
   boards: string[];
   roles?: string[];
+  /** The rest of the search it ran (missing on runs from before they were kept). */
+  levels?: LevelId[];
+  workplaces?: Workplace[];
+  regions?: Region[];
+  model?: string;
   stopping?: boolean;
   progress: Progress;
   credits: number;
@@ -55,10 +60,6 @@ export type State = {
   search: { roles: string[]; levels: LevelId[]; workplaces: Workplace[]; regions: Region[] };
   /** Roles the person added themselves, kept for next time (data/boards.json). */
   ownRoles: string[];
-  /** The last few searches, newest first. Empty on a first visit. */
-  recent: RecentSearch[];
-  /** Jobs you saved, newest first (data/saved-jobs.json). */
-  saved: SavedJob[];
   settings: { maxJobs: number; maxCredits: number; model: string; cacheOnly: boolean };
   run?: RunView;
 };

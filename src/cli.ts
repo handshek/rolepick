@@ -3,6 +3,7 @@
 // job-screener web: the same, in a page on this computer.
 // (or `bun run screen …` inside the repo). Runs from any folder; files stay in the repo.
 
+import { watch } from "node:fs";
 import { join } from "node:path";
 import { allBoards, loadSaved, pickedBoards, saveSaved, type BoardRef } from "./boards.ts";
 import { pickBoards } from "./picker.ts";
@@ -104,11 +105,16 @@ async function terminalRun() {
 /**
  * `job-screener web` runs the server as a child process. When server code changes, the child exits
  * with RESTART once no run is going (see watchSource in server.ts) and this starts a fresh one on the
- * same port. Ctrl+C reaches both; the child decides what it means (stop the run, or quit).
+ * same port. Ctrl+C reaches both; the child decides what it means (stop the run, or quit). A restart into
+ * code that doesn't start waits for the next change instead of ending the server.
  */
 async function supervise(RESTART: number) {
   let port: number | undefined;
-  process.on("SIGINT", () => {});
+  // While a child runs, Ctrl+C is the child's to handle; while waiting for a fix, it quits.
+  let waiting = false;
+  process.on("SIGINT", () => {
+    if (waiting) process.exit(130);
+  });
   for (;;) {
     const child = Bun.spawn([process.execPath, import.meta.path, ...args], {
       stdio: ["inherit", "inherit", "inherit"],
@@ -118,6 +124,28 @@ async function supervise(RESTART: number) {
       },
     });
     const code = await child.exited;
-    if (code !== RESTART) process.exit(code ?? 1);
+    if (code === RESTART) continue;
+    // A server that ran and then quit (Ctrl+C) ends here; so does one that never started.
+    if (!port || code === 0 || code === 130 || child.signalCode) process.exit(code ?? 1);
+    // A restart into code that doesn't start (an edit half done): wait for the next change and try again.
+    console.error("\nThe new server code didn't start. Waiting for the next change in src/ (Ctrl+C quits).");
+    waiting = true;
+    await nextChange(join(REPO, "src"));
+    waiting = false;
   }
+}
+
+/** Resolves on the next .ts change in `dir`, a little after the last write of a burst. */
+function nextChange(dir: string): Promise<void> {
+  return new Promise((done) => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const w = watch(dir, { recursive: true }, (_e, f) => {
+      if (!String(f ?? "").endsWith(".ts")) return;
+      clearTimeout(timer);
+      timer = setTimeout(() => {
+        w.close();
+        done();
+      }, 300);
+    });
+  });
 }

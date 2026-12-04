@@ -7,9 +7,11 @@ import { Card, CardFooter } from "@/components/quartz/ui/card";
 import { Button } from "@/components/quartz/ui/button";
 import { Icon, Search } from "@/components/quartz/icon";
 import { CheckChip } from "../marks.tsx";
+import type { SavedFrom } from "@/lib/saved.ts";
 import { ApplyLink, Boards, GroupTitle, JobSheet, SaveButton, groupsOf, whyLine, type Row } from "./shared.tsx";
 
-export function CardsLayout({ rows, run }: { rows: Row[]; run?: string }) {
+/** `fromOf` names the run each job came from, kept with it when saved. */
+export function CardsLayout({ rows, fromOf }: { rows: Row[]; fromOf: (r: Row) => SavedFrom | undefined }) {
   const [showSkipped, setShowSkipped] = useState(!rows.some((r) => r.bucket !== "skip"));
   const [openId, setOpenId] = useState<string>();
   const open = rows.find((r) => r.id === openId);
@@ -27,19 +29,19 @@ export function CardsLayout({ rows, run }: { rows: Row[]; run?: string }) {
           ) : (
             <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
               {g.rows.map((r) => (
-                <JobCard key={r.id} row={r} run={run} onFindings={() => setOpenId(r.id)} />
+                <JobCard key={r.id} row={r} from={fromOf(r)} onFindings={() => setOpenId(r.id)} />
               ))}
             </div>
           )}
         </section>
       ))}
 
-      <JobSheet row={open} run={run} onClose={() => setOpenId(undefined)} />
+      <JobSheet row={open} from={open && fromOf(open)} onClose={() => setOpenId(undefined)} />
     </div>
   );
 }
 
-function JobCard({ row: r, run, onFindings }: { row: Row; run?: string; onFindings: () => void }) {
+function JobCard({ row: r, from, onFindings }: { row: Row; from?: SavedFrom; onFindings: () => void }) {
   return (
     <Card aria-label={`${r.role} at ${r.company}`} className="min-w-0">
       <div className="flex flex-1 flex-col gap-2.5 px-4 pt-3.5 pb-3">
@@ -66,7 +68,7 @@ function JobCard({ row: r, run, onFindings }: { row: Row; run?: string; onFindin
           Findings
         </Button>
         <span className="flex items-center gap-1">
-          <SaveButton row={r} run={run} />
+          <SaveButton row={r} from={from} />
           <ApplyLink row={r} size="sm" />
         </span>
       </CardFooter>
