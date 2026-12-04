@@ -112,8 +112,6 @@ export function Home({ state, onState, onStarted, onBack }: { state: State; onSt
     bar.current?.querySelector("button")?.focus();
   };
 
-  const label = !n ? "Tick a board" : search.roles.length ? "Find jobs" : "Pick a role";
-
   return (
     <div className="flex flex-col">
       <div className="home-bg" aria-hidden>
@@ -127,7 +125,7 @@ export function Home({ state, onState, onStarted, onBack }: { state: State; onSt
         ))}
       </div>
 
-      <BarButton show={barHidden} setBar={setBar} disabled={!ready} pending={starting} onClick={start} label={label} onBack={onBack} />
+      <BarButton show={barHidden} setBar={setBar} disabled={!ready} pending={starting} onClick={start} onBack={onBack} />
 
       <div className="relative mx-auto flex w-full max-w-220 flex-col pt-14 pb-16 sm:pt-20">
         <h1 className="home-rise text-center type-heading-lg text-balance sm:type-display">Find jobs worth applying to</h1>
@@ -174,7 +172,7 @@ export function Home({ state, onState, onStarted, onBack }: { state: State; onSt
           </div>
 
           <Button type="submit" size="lg" disabled={!ready} pending={starting} pendingLabel="Starting" className="shrink-0 max-sm:w-full">
-            {label}
+            Find jobs
           </Button>
         </form>
 
@@ -278,7 +276,7 @@ export function Home({ state, onState, onStarted, onBack }: { state: State; onSt
 
 
 /** Find jobs (and Back to results) again in the top bar, while the search bar is off screen. Renders nothing here. */
-function BarButton({ show, setBar, label, disabled, pending, onClick, onBack }: { show: boolean; setBar: (n: ReactNode) => void; label: string; disabled: boolean; pending: boolean; onClick: () => void; onBack?: () => void }) {
+function BarButton({ show, setBar, disabled, pending, onClick, onBack }: { show: boolean; setBar: (n: ReactNode) => void; disabled: boolean; pending: boolean; onClick: () => void; onBack?: () => void }) {
   // Always the latest start, so the bar's button sends the search as typed now.
   const latest = useRef(onClick);
   latest.current = onClick;
@@ -292,12 +290,12 @@ function BarButton({ show, setBar, label, disabled, pending, onClick, onBack }: 
         )}
         {show && (
           <Button size="sm" disabled={disabled} pending={pending} pendingLabel="Starting" onClick={() => latest.current()}>
-            {label}
+            Find jobs
           </Button>
         )}
       </>,
     );
-  }, [show, label, disabled, pending, onBack]);
+  }, [show, disabled, pending, onBack]);
   useEffect(() => () => setBar(null), []);
   return null;
 }

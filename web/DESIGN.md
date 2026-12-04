@@ -16,7 +16,7 @@ there, then gets out of the way. The page does the work; it doesn't describe the
   "About 32 credits, 2–3 minutes", no "12 boards, every job checked for…". If a sentence explains the
   interface instead of being the interface, cut it.
 - A headline says the one thing. No subtitle restating it.
-- Labels are nouns, actions are verb plus object ("Find jobs", "Upload resume"). Sentence case.
+- Labels are nouns, actions are verb plus object ("Find jobs", "Upload resume"). Sentence case. A button keeps its label in every state; disabled says 'not yet', the label never becomes an instruction.
 - Numbers only where a person acts on them (a count on a result, a credit total on the results page).
 - No middle-dot joins, no em dashes, no arrows in links.
 
