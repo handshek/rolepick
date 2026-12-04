@@ -93,6 +93,8 @@ flowchart LR
 
 The page talks to a small server on your computer ([`server.ts`](../src/server.ts)). It listens only on 127.0.0.1 and refuses requests from any other site, because a run spends credits. Progress streams to the page over server-sent events, a one-way stream from server to browser. The run lives in the server, not the tab, so reloading the page doesn't lose it.
 
+Results outlive the run that found them. The bookmark on a job card (or Save in its drawer) copies that job's result into `data/saved-jobs.json`, and the home page lists saved jobs until you drop them. Results on a recent search opens that run again: the server rebuilds its results from `runs/<time>/run.json` with the same `summarize()` ([`saved-jobs.ts`](../src/saved-jobs.ts)). To save a job, the page sends only the run's folder and the job's link; the server finds the row itself, so only real results get saved.
+
 The server also watches its own files. Edit something in `web/` and it rebuilds the page and the open tab reloads. Edit something in `src/` and it restarts itself on the same port, but only when no run is going. A run in progress finishes first, and its results stay on screen after the restart. To make that possible, `job-screener web` runs the real server as a child process and starts it again when it asks.
 
 ## Why it's built this way

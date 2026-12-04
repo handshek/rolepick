@@ -21,6 +21,11 @@ export const api = {
   /** Reads a resume (PDF or text) and says which roles and level to search. The file isn't kept. */
   resume: async (file: File) => call<ResumeRead>("POST", "/api/resume", { name: file.name, type: file.type, data: await base64(file) }),
   stop: () => call<State>("POST", "/api/run/stop"),
+  /** An earlier run's results, from runs/<dir>/run.json. */
+  pastRun: (dir: string) => call<RunView>("GET", `/api/runs/${encodeURIComponent(dir)}`),
+  /** Keeps the job with this link from that run in the saved list, past new runs. */
+  save: (run: string, url: string) => call<State>("POST", "/api/saved", { run, url }),
+  unsave: (url: string) => call<State>("DELETE", "/api/saved", { url }),
 };
 
 async function base64(file: File): Promise<string> {

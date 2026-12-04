@@ -1,10 +1,12 @@
 // What every results layout shares: the row type, the groups, the Apply link and one job's full detail.
 
-import { createContext, useContext } from "react";
+import { createContext, useContext, useState, type ComponentProps } from "react";
 import type { SummaryRow } from "../../../src/summary.ts";
 import type { Bucket } from "../../../src/types.ts";
 import { cn } from "@/lib/quartz/utils";
 import { Button } from "@/components/quartz/ui/button";
+import { Sheet, SheetBody, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetTitle } from "@/components/quartz/ui/sheet";
+import { Bookmark, Icon } from "@/components/quartz/icon";
 import { BoardIcon, CheckIcon, ResultIcon } from "../marks.tsx";
 import { boardParts } from "../words.ts";
 
@@ -13,6 +15,91 @@ export type Row = SummaryRow & { id: string };
 /** Board name ("We Work Remotely · Front-end") → host ("weworkremotely.com"), for favicons. */
 export const HostsContext = createContext<Map<string, string>>(new Map());
 export const useHost = (boardName: string) => useContext(HostsContext).get(boardName);
+
+/** The saved jobs' links, and how to save or drop one. `run` is the folder the row's run wrote (RunView.dir). */
+export type Saving = { saved: Set<string>; toggle: (row: Row, run?: string) => Promise<void> };
+export const SavingContext = createContext<Saving>({ saved: new Set(), toggle: async () => {} });
+
+/** Save or drop the job. One label in both states; the filled mark and aria-pressed say which. */
+export function SaveButton({ row, run, size = "icon-sm" }: { row: Row; run?: string; size?: "icon-sm" | "sm" | "default" }) {
+  const { saved, toggle } = useContext(SavingContext);
+  const [pending, setPending] = useState(false);
+  const on = saved.has(row.url);
+  const mark = <SaveMark on={on} size={size === "icon-sm" ? 16 : 12} />;
+  const props = {
+    variant: size === "icon-sm" ? "ghost" : "secondary",
+    size,
+    "aria-pressed": on,
+    // Saving needs the run's folder; a row already saved can always be dropped.
+    disabled: pending || (!on && !run),
+    onClick: async () => {
+      setPending(true);
+      await toggle(row, run).finally(() => setPending(false));
+    },
+  } as const;
+  if (size === "icon-sm")
+    return (
+      <Button {...props} aria-label="Save job">
+        {mark}
+      </Button>
+    );
+  return (
+    <Button {...props}>
+      {mark}
+      Save
+    </Button>
+  );
+}
+
+/** A bookmark, filled when saved, drawn as an outline of the same glyph when not. */
+function SaveMark({ on, size }: { on: boolean; size: 12 | 16 }) {
+  if (on) return <Icon icon={Bookmark} size={size} className="text-text-1" />;
+  return <Icon icon={Bookmark} size={size} fill="none" stroke="currentColor" strokeWidth={44} strokeLinejoin="round" className="text-text-2" />;
+}
+
+/** A row's whole-row hit area, as ItemLink draws it, for a row that does something instead of going somewhere. Quartz's own focus ring stays on. */
+export function RowButton({ className, ...props }: ComponentProps<"button">) {
+  return (
+    // eslint-disable-next-line quartz/no-native-control
+    <button
+      type="button"
+      data-slot="item-link"
+      className={cn("min-w-0 truncate text-start after:absolute after:inset-0 after:rounded-soft after:content-['']", className)}
+      {...props}
+    />
+  );
+}
+
+/** One job's findings in a drawer: every check, the quote behind it, the checker's summary, Save and Apply. */
+export function JobSheet({ row: open, run, onClose }: { row?: Row; run?: string; onClose: () => void }) {
+  return (
+    <Sheet open={!!open} onOpenChange={(o) => !o && onClose()}>
+      <SheetContent side="end" className="data-[side=right]:sm:w-160!">
+        {open && (
+          <>
+            <SheetHeader>
+              <SheetTitle>{open.role}</SheetTitle>
+              <SheetDescription>
+                <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                  <span>{open.company}</span>
+                  <Boards row={open} />
+                  {open.pay && <span className="tabular-nums">{open.pay}</span>}
+                </span>
+              </SheetDescription>
+            </SheetHeader>
+            <SheetBody>
+              <JobDetail row={open} showApply={false} />
+            </SheetBody>
+            <SheetFooter>
+              <SaveButton row={open} run={run} size="default" />
+              <ApplyLink row={open} primary size="default" />
+            </SheetFooter>
+          </>
+        )}
+      </SheetContent>
+    </Sheet>
+  );
+}
 
 export const GROUPS: { bucket: Bucket; title: string }[] = [
   { bucket: "apply", title: "Apply" },
