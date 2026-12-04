@@ -6,6 +6,8 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { screenBoard, type RunReport } from "../src/run.ts";
+import { readBoard } from "../src/board.ts";
+import { Usage } from "../src/llm.ts";
 import { parseFeed } from "../src/feed.ts";
 import { terminal } from "../src/report.ts";
 import { Seen } from "../src/seen.ts";
@@ -56,6 +58,14 @@ describe("a board that shows only part of its list", () => {
     expect(r.jobsOnBoard).toBe(2);
     expect(r.shortfall).toContain("263");
     expect(r.shortfall).toContain("narrower link");
+  });
+
+  test("with many boards ticked, a board cut to its first page says so, not 'raise --pages'", async () => {
+    const web = new FakeWeb({ [P]: md([J(1), J(2)]) }, {}, new Budget(10));
+    const { model } = boardModel(() => ({ statedTotal: 263, nextPages: [`${P}?page=2`] }));
+    const r = await readBoard(P, { web, model, usage: new Usage("x"), profile, maxPages: 0, shared: true, trace: () => {} });
+    expect(web.calls).toEqual([`scrape ${P}`]);
+    expect(r.shortfall).toBe("the board lists 263 jobs here; read 2. With this many boards ticked, each reads its first page; tick fewer boards, or paste a narrower link (a category or a search).");
   });
 
   // Live (moaijobs): the remote page's feed was the whole site's. It added 222 on-site jobs (Tel Aviv,
