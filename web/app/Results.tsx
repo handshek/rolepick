@@ -9,18 +9,9 @@ import { Panel, PanelBody, PanelHeader, PanelMeta, PanelTitle } from "@/componen
 import { Alert, AlertDescription, AlertTitle } from "@/components/quartz/ui/alert";
 import { PageHeader, PageHeaderActions, PageHeaderContent, PageHeaderDescription, PageHeaderRow, PageHeaderStat, PageHeaderStats, PageHeaderTitle } from "@/components/quartz/ui/page-header";
 import { Icon, WarningAlt } from "@/components/quartz/icon";
-import { boardParts, clock } from "./words.ts";
+import { clock, plainBoards } from "./words.ts";
 import type { Row } from "./results/shared.tsx";
 import { CardsLayout } from "./results/CardsLayout.tsx";
-
-/** "Himalayas · Open to India" → "Himalayas (Open to India)" inside a note. */
-function plainBoards(text: string, names: string[]) {
-  for (const n of names) {
-    const { site, section } = boardParts(n);
-    if (section && n.includes(" · ")) text = text.split(n).join(`${site} (${section})`);
-  }
-  return text;
-}
 
 export function Results({ run, onNew }: { run: RunView; onNew: () => void }) {
   const s = run.summary;
