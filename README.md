@@ -202,6 +202,12 @@ Run in a pseudo-terminal at 60, 90, 100 and 110 columns, live and replayed:
 41. **The sticky header floated halfway down the page.** Quartz's condensing header can only stick inside the header itself, so once you scrolled it came loose over the boards. Fix: a full-width top bar that sticks, and the start button moves into it when the header scrolls away.
 42. **Cards barely stood off the page.** Pine's canvas sits 0.6 lightness points under its paper. Fix: a darker canvas in light and dark (`web/app/app.css`).
 
+### More boards (2026-12-04)
+
+43. **One loose fit from every board.** The checklist had 11 boards, mostly frontend categories of US-leaning remote sites, and the Dec 1 run found 0 Apply and 1 Maybe. Fix: 30 more boards, each read live once before it was added (56 credits for 38 candidates; Welcome to the Jungle, aijobs.net, Hirist, Landing.jobs and JustRemote were left out). The same search on all 41 boards: 2 Apply and 4 Maybe, both Applys from India boards (Cutshort, Wellfound India).
+44. **Half the boards failed with "concurrent requests exceeded".** Every board is read at once and each page is cut into pieces read in parallel: well over a hundred model calls at the same moment. Fix: at most 6 model calls at once across the app, and a busy answer is waited out ([`llm.ts`](src/llm.ts)). 41 boards now read in 5.6 minutes, none failed (the limit is a guess at the account's; raise `MAX_CALLS_AT_ONCE` if yours allows more).
+45. **Reading many boards could spend the whole credit cap.** Up to 7 credits a board, 50 for the run. Fix: each board's extra pages come out of what's left after keeping 3 credits per check, and the default cap grows past 20 boards. The note for a board cut short this way says so, instead of "raise --pages", a flag the page doesn't have.
+
 ## Measured (2026-11-26, Haiku 5.5)
 
 | run | Context.dev credits | model cost | time | result |
