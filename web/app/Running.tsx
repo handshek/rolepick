@@ -11,7 +11,7 @@ import { Status } from "@/components/quartz/ui/status";
 import { DataTable, TableEmpty, type ColumnDef } from "@/components/quartz/ui/table";
 import { Alert, AlertDescription, AlertTitle } from "@/components/quartz/ui/alert";
 import { PageHeader, PageHeaderActions, PageHeaderContent, PageHeaderDescription, PageHeaderRow, PageHeaderStat, PageHeaderStats, PageHeaderTitle } from "@/components/quartz/ui/page-header";
-import { boardParts, RESULT } from "./words.ts";
+import { boardParts, plainBoards, RESULT } from "./words.ts";
 import { BoardIcon, ResultIcon } from "./marks.tsx";
 import { useHost } from "./results/shared.tsx";
 import { Icon, CheckmarkFilled, CloseOutline } from "@/components/quartz/icon";
@@ -93,7 +93,7 @@ export function Running({ run }: { run: RunView }) {
           <AlertDescription>
             <ul className="flex flex-col gap-1">
               {p.warnings.map((w, i) => (
-                <li key={i}>{w}</li>
+                <li key={i}>{plainBoards(w, run.boards)}</li>
               ))}
             </ul>
           </AlertDescription>

@@ -1,4 +1,4 @@
-// Small wording helpers shared by the screens.
+// Small wording helpers shared by the screens. Board names in prose go through plainBoards.
 
 import type { LastResult } from "../../src/boards.ts";
 import type { Bucket } from "../../src/types.ts";
@@ -10,6 +10,15 @@ export function boardParts(name: string): { site: string; section?: string } {
   // Your own board's name is its link: "weworkremotely.com/categories/remote-design-jobs".
   const [host, ...path] = name.split("/");
   return { site: host!, section: path.at(-1)?.replace(/[-_]+/g, " ") || undefined };
+}
+
+/** "Himalayas · Open to India" → "Himalayas (Open to India)" inside a note. */
+export function plainBoards(text: string, names: string[]): string {
+  for (const n of names) {
+    const { site, section } = boardParts(n);
+    if (section && n.includes(" · ")) text = text.split(n).join(`${site} (${section})`);
+  }
+  return text;
 }
 
 /** "Last run Nov 27: 2 to apply, 1 to ask" */
