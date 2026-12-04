@@ -1,4 +1,4 @@
-// The jobs as cards, grouped by result under a heading that says what the group means. A card holds what you
+// The jobs as cards, grouped by result under a heading per result. A card holds what you
 // need to decide at a glance: board, pay, role, company, three checks and the one line that matters. Findings
 // opens a drawer with every check, the quote behind it, the checker's summary and Apply.
 
@@ -18,12 +18,9 @@ export function CardsLayout({ rows }: { rows: Row[] }) {
     <div className="flex flex-col gap-8">
       {groupsOf(rows).map((g) => (
         <section key={g.bucket} aria-label={g.title} className="flex flex-col gap-3">
-          <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
-            <h2 className="type-heading-sm">
-              <GroupTitle bucket={g.bucket} title={g.title} count={g.rows.length} />
-            </h2>
-            <span className="type-body-sm text-text-3">{g.hint}</span>
-          </div>
+          <h2 className="type-heading-sm">
+            <GroupTitle bucket={g.bucket} title={g.title} count={g.rows.length} />
+          </h2>
           {g.bucket === "skip" && !showSkipped ? (
             <Button variant="secondary" size="sm" className="self-start" onClick={() => setShowSkipped(true)}>
               Show {g.rows.length} skipped
