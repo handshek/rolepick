@@ -281,6 +281,8 @@ function BarButton({ show, setBar, disabled, pending, onClick, onBack }: { show:
   const latest = useRef(onClick);
   latest.current = onClick;
   useEffect(() => {
+    // Null when there's nothing to show, so the bar knows when it holds actions.
+    if (!onBack && !show) return setBar(null);
     setBar(
       <>
         {onBack && (
