@@ -3,7 +3,8 @@
 // requests from other sites, since a run spends credits.
 
 import { join, normalize } from "node:path";
-import { existsSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, renameSync, rmSync, statSync, watch, writeFileSync } from "node:fs";
+import { createHash } from "node:crypto";
 import tailwind from "bun-plugin-tailwind";
 import type { Options } from "./options.ts";
 import { REPO } from "./options.ts";
@@ -31,32 +32,73 @@ const RAW_CSS = [
   ["app.css", "web/app/app.css"],
 ] as const;
 
-/** Builds web/ into .web-dist: one HTML file, its script and its CSS (Tailwind), plus RAW_CSS. */
+/**
+ * Builds web/ into `out`: one HTML file, its script and its CSS (Tailwind), plus RAW_CSS. It builds
+ * next to `out` and swaps the folder in at the end, so a page loading during a rebuild never sees a
+ * half-written one. The HTML carries a build id (a hash of what the page loads): an open page
+ * compares it with the server's and reloads when they differ.
+ */
 export async function buildPage(out = join(REPO, ".web-dist")): Promise<string> {
-  rmSync(out, { recursive: true, force: true }); // old chunks would pile up
-  const r = await Bun.build({ entrypoints: [join(REPO, "web/index.html")], outdir: out, plugins: [tailwind], minify: true, target: "browser", define: { "process.env.NODE_ENV": JSON.stringify("production") } });
+  const next = `${out}-next`;
+  rmSync(next, { recursive: true, force: true });
+  const r = await Bun.build({ entrypoints: [join(REPO, "web/index.html")], outdir: next, plugins: [tailwind], minify: true, target: "browser", define: { "process.env.NODE_ENV": JSON.stringify("production") } });
   if (!r.success) throw new Error(`the page didn't build:\n${r.logs.map(String).join("\n")}`);
-  for (const [name, src] of RAW_CSS) writeFileSync(join(out, name), readFileSync(join(REPO, src)));
-  const html = join(out, "index.html");
+  const hash = createHash("sha1");
+  for (const [name, src] of RAW_CSS) {
+    const css = readFileSync(join(REPO, src));
+    writeFileSync(join(next, name), css);
+    hash.update(css);
+  }
+  const html = join(next, "index.html");
+  const built = readFileSync(html, "utf8");
+  hash.update(built); // names the hashed script and CSS files, so it changes when they do
   const links = RAW_CSS.map(([name]) => `<link rel="stylesheet" href="./${name}">`).join("");
-  writeFileSync(html, readFileSync(html, "utf8").replace("</head>", `${links}</head>`));
+  writeFileSync(html, built.replace("</head>", `<meta name="build" content="${hash.digest("hex").slice(0, 12)}">${links}</head>`));
+  const old = `${out}-old`;
+  rmSync(old, { recursive: true, force: true });
+  if (existsSync(out)) renameSync(out, old);
+  renameSync(next, out);
+  rmSync(old, { recursive: true, force: true }); // old chunks would pile up
   return out;
 }
 
-export async function serve(o: Options, deps: { session?: Session; build?: boolean; port?: number; quiet?: boolean } = {}) {
+/** The build id written into a built page (see buildPage). */
+export function buildIdOf(dist: string): string {
+  try {
+    return /<meta name="build" content="([^"]+)">/.exec(readFileSync(join(dist, "index.html"), "utf8"))?.[1] ?? "";
+  } catch {
+    return "";
+  }
+}
+
+/** Exit code a worker uses to ask the supervisor (cli.ts) to start it again with the new server code. */
+export const RESTART = 75;
+
+export async function serve(o: Options, deps: { session?: Session; build?: boolean; port?: number; quiet?: boolean; watch?: boolean } = {}) {
   const dist = deps.build === false ? join(REPO, ".web-dist") : await buildPage();
-  const app = new App(o, deps.session ?? new Session(o));
+  const app = new App(o, deps.session ?? new Session(o), buildIdOf(dist));
+  if (deps.watch && existsSync(KEPT_RUN)) app.restoreRun(KEPT_RUN);
+  // A restart asks for the port the page is already open on; the old process may still hold it for a moment.
+  const fixed = Number(process.env.JOB_SCREENER_PORT) || undefined;
   let server: ReturnType<typeof Bun.serve> | undefined;
-  for (let port = deps.port ?? PORT; !server; port++) {
+  for (let port = fixed ?? deps.port ?? PORT, tries = 0; !server; tries++) {
     try {
       server = Bun.serve({ hostname: "127.0.0.1", port, idleTimeout: 0, fetch: (req) => app.handle(req, dist, port) });
     } catch (e) {
+      if (fixed) {
+        if (tries >= 30) throw e;
+        await Bun.sleep(100);
+        continue;
+      }
       if (port >= (deps.port ?? PORT) + 10 || deps.port === 0) throw e;
+      port++;
     }
   }
   const url = `http://localhost:${server.port}`;
+  if (deps.watch) watchSource(app, dist, server.port!);
   if (!deps.quiet) {
-    process.stdout.write(`\n job-screener is open at ${url}\n Ctrl+C here to close it.\n\n`);
+    if (fixed) process.stdout.write(" Restarted with the new server code.\n");
+    else process.stdout.write(`\n job-screener is open at ${url}\n Ctrl+C here to close it.\n\n`);
     process.on("SIGINT", () => {
       if (app.stop()) process.stdout.write(" Stopping the run: writing the report with the jobs already finished. Ctrl+C again to quit now.\n");
       else process.exit(0);
@@ -65,19 +107,77 @@ export async function serve(o: Options, deps: { session?: Session; build?: boole
   return { server, url, app };
 }
 
-type Current = RunView & { abort: AbortController; session: Session; reportFile?: string };
+/**
+ * Edits while the server runs. A change in web/ rebuilds the page and tells open pages to reload
+ * (their run and results live here, so nothing is lost). A change in src/ needs a new process: once
+ * no run is going, this one exits with RESTART and the supervisor in cli.ts starts a fresh one on the
+ * same port. A run in progress is never cut short: the restart waits for it to finish.
+ */
+function watchSource(app: App, dist: string, port: number) {
+  let rebuild: ReturnType<typeof setTimeout> | undefined;
+  let building = Promise.resolve();
+  watch(join(REPO, "web"), { recursive: true }, () => {
+    clearTimeout(rebuild);
+    rebuild = setTimeout(() => {
+      building = building.then(async () => {
+        try {
+          await buildPage(dist);
+          app.newBuild(buildIdOf(dist));
+        } catch (e) {
+          process.stdout.write(` The page didn't build; the last good one is still served.\n${(e as Error).message}\n`);
+        }
+      });
+    }, 150);
+  });
+  let stale = false;
+  const restart = () => {
+    if (!stale || app.running()) return;
+    app.keepRun(KEPT_RUN);
+    process.send?.({ port });
+    process.exit(RESTART);
+  };
+  watch(join(REPO, "src"), { recursive: true }, (_, file) => {
+    if (!file?.endsWith(".ts")) return;
+    if (!stale && app.running()) process.stdout.write(" Server code changed: restarting when this run finishes.\n");
+    stale = true;
+    setTimeout(restart, 150);
+  });
+  app.onIdle(restart);
+}
+
+type Current = RunView & { abort: AbortController; session: Session; reportFile?: string; kept?: { credits: number; dollars?: number } };
+
+/** Where a restarting server leaves its last run for the next one. */
+const KEPT_RUN = join(REPO, "data/.restart-run.json");
 
 export class App {
   private run?: Current;
   private nextId = 1;
-  private listeners = new Set<(data: string) => void>();
+  private listeners = new Set<(data: string, event?: string) => void>();
   private timer?: ReturnType<typeof setTimeout>;
   private icons = new Map<string, Promise<Icon | undefined>>();
+  private idle = new Set<() => void>();
 
   constructor(
     private o: Options,
     private session: Session,
+    private build = "",
   ) {}
+
+  running(): boolean {
+    return this.run?.status === "running";
+  }
+
+  /** Called when a run finishes (the restart after a server-code edit waits for this). */
+  onIdle(f: () => void) {
+    this.idle.add(f);
+  }
+
+  /** A rebuilt page: every open page hears the new id and reloads. */
+  newBuild(id: string) {
+    this.build = id;
+    for (const l of this.listeners) l(id, "build");
+  }
 
   /** Stops a running run (the report is still written). False when nothing is running. */
   stop(): boolean {
@@ -244,6 +344,7 @@ export class App {
       .finally(() => {
         run.status = "done";
         this.push(true);
+        for (const f of this.idle) f();
       });
     this.push(true);
     return json(this.state());
@@ -252,23 +353,39 @@ export class App {
   private view(): RunView | undefined {
     const r = this.run;
     if (!r) return undefined;
-    const { abort, session, reportFile, ...v } = r;
-    return { ...v, credits: session.budget.spent, dollars: session.usage.dollars };
+    const { abort, session, reportFile, kept, ...v } = r;
+    return { ...v, credits: kept?.credits ?? session.budget.spent, dollars: kept?.dollars ?? session.usage.dollars };
+  }
+
+  /** The last run, carried across a restart so the page keeps showing its results. */
+  keepRun(file: string) {
+    const v = this.view();
+    if (v) writeFileSync(file, JSON.stringify(v));
+  }
+
+  restoreRun(file: string) {
+    try {
+      const v = JSON.parse(readFileSync(file, "utf8")) as RunView;
+      this.run = { ...v, abort: new AbortController(), session: this.session, reportFile: v.reportPath, kept: { credits: v.credits, dollars: v.dollars } };
+      this.nextId = (Number(v.id) || 0) + 1;
+    } catch {}
+    rmSync(file, { force: true });
   }
 
   /** Server-sent events: the run as it changes, at most every 200ms. */
   private events(req: Request): Response {
-    let send: (d: string) => void = () => {};
+    let send: (d: string, event?: string) => void = () => {};
     let beat: ReturnType<typeof setInterval>;
     const stream = new ReadableStream<string>({
       start: (ctrl) => {
-        send = (d) => {
+        send = (d, event) => {
           try {
-            ctrl.enqueue(`data: ${d}\n\n`);
+            ctrl.enqueue(`${event ? `event: ${event}\n` : ""}data: ${d}\n\n`);
           } catch {
             this.listeners.delete(send);
           }
         };
+        if (this.build) send(this.build, "build");
         send(JSON.stringify(this.view() ?? null));
         this.listeners.add(send);
         beat = setInterval(() => send(JSON.stringify(this.view() ?? null)), 15_000);

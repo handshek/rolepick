@@ -40,8 +40,9 @@ if (webMode) {
     console.error("✖ job-screener web takes no board link: pick boards on the page");
     process.exit(2);
   }
-  const { serve } = await import("./server.ts");
-  await serve(o, { session });
+  const { serve, RESTART } = await import("./server.ts");
+  if (process.env.JOB_SCREENER_WORKER) await serve(o, { session, watch: true });
+  else await supervise(RESTART);
 } else {
   await terminalRun();
 }
@@ -95,4 +96,25 @@ async function terminalRun() {
   view.stop();
   process.stdout.write(terminal(report, { balance: session.web.balance, reportPath: join(REPO, dir, "report.md"), cacheOnly: o.cacheOnly }));
   process.exit(report.stopped ? 130 : report.error || report.violations.length ? 1 : 0);
+}
+
+/**
+ * `job-screener web` runs the server as a child process. When server code changes, the child exits
+ * with RESTART once no run is going (see watchSource in server.ts) and this starts a fresh one on the
+ * same port. Ctrl+C reaches both; the child decides what it means (stop the run, or quit).
+ */
+async function supervise(RESTART: number) {
+  let port: number | undefined;
+  process.on("SIGINT", () => {});
+  for (;;) {
+    const child = Bun.spawn([process.execPath, import.meta.path, ...args], {
+      stdio: ["inherit", "inherit", "inherit"],
+      env: { ...process.env, JOB_SCREENER_WORKER: "1", ...(port ? { JOB_SCREENER_PORT: String(port) } : {}) },
+      ipc: (m: { port?: number }) => {
+        if (m?.port) port = m.port;
+      },
+    });
+    const code = await child.exited;
+    if (code !== RESTART) process.exit(code ?? 1);
+  }
 }

@@ -34,5 +34,10 @@ async function base64(file: File): Promise<string> {
 export function watchRun(on: (run: RunView | null) => void): () => void {
   const es = new EventSource("/api/run/events");
   es.onmessage = (m) => on(JSON.parse(m.data));
+  // The server rebuilds the page when web/ changes (and says so here, also after it restarts).
+  const mine = document.querySelector('meta[name="build"]')?.getAttribute("content");
+  es.addEventListener("build", (m) => {
+    if (mine && m.data !== mine) location.reload();
+  });
   return () => es.close();
 }
