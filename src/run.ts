@@ -117,10 +117,13 @@ export async function screenBoards(refs: BoardRef[], deps: Deps, o: RunOptions):
     // 1. Read the boards (workflow), all at once.
     trace({ kind: "stage", stage: "board", boards: refs.map((r) => r.name) });
     const pages = pagesPerBoard(refs.length, o.maxPages, o.maxJobs, web.budget.max);
+    // A hard cap too small for every board: read the first ones and leave the rest the checks' credits.
+    const readable = Math.max(1, web.budget.max - o.maxJobs * 3);
     const read = await Promise.all(
-      refs.map(async (ref) => {
+      refs.map(async (ref, i) => {
         trace({ kind: "board_start", board: ref.name });
         try {
+          if (i >= readable) throw new Error(`not read: the credit cap (${web.budget.max}) leaves room for ${readable} boards and the checks`);
           const b = await readBoard(ref.url, { web, model, usage, profile, maxPages: pages, trace });
           b.jobs.forEach((j) => boardUrls.add(j.url));
           trace({ kind: "board", board: ref.name, jobs: b.jobs.length, strategy: b.strategy, statedTotal: b.statedTotal, shortfall: b.shortfall });

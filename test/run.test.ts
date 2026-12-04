@@ -309,3 +309,15 @@ test("many boards share the pages, so reading them leaves credits for the checks
   expect(pagesPerBoard(30, 5, 10, 50)).toBe(0);
   expect(pagesPerBoard(3, 5, 10, 20)).toBe(0);
 });
+
+import { runCap } from "../src/estimate.ts";
+import { parseOptions } from "../src/options.ts";
+test("the default cap grows with the boards; --max-credits is a hard cap", () => {
+  expect(runCap(50, false, 5, 10)).toBe(50);
+  expect(runCap(50, false, 38, 10)).toBe(68);
+  expect(runCap(50, true, 38, 10)).toBe(50);
+  const given = parseOptions(["--max-credits", "20"]);
+  const dflt = parseOptions([]);
+  expect(given.ok && given.opts.capSet).toBe(true);
+  expect(dflt.ok && dflt.opts.capSet).toBe(false);
+});

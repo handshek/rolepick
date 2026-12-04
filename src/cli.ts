@@ -11,6 +11,7 @@ import { terminal } from "./report.ts";
 import { LiveView } from "./ui.ts";
 import { parseOptions, REPO, USAGE } from "./options.ts";
 import { SAVED, Session } from "./session.ts";
+import { runCap } from "./estimate.ts";
 
 const args = Bun.argv.slice(2);
 const webMode = args[0] === "web";
@@ -62,6 +63,7 @@ async function terminalRun() {
       last: saved.last,
       maxJobs: o.maxJobs,
       maxCredits: o.maxCredits,
+      capSet: o.capSet,
       tryBoard: async (url) => ({ jobs: await session.tryBoard(url) }),
     });
     const removed = new Set(done.removed.map(urlKey));
@@ -77,6 +79,7 @@ async function terminalRun() {
     refs = done.boards;
   }
 
+  if (refs.length > 1) session = new Session({ ...o, maxCredits: runCap(o.maxCredits, o.capSet, refs.length, o.maxJobs) });
   const view = new LiveView({ board: o.board ?? `${refs.length} board${refs.length === 1 ? "" : "s"}`, model: o.model, maxJobs: o.maxJobs, budget: session.budget, usage: session.usage, cacheOnly: o.cacheOnly, roles: o.roles });
 
   // Ctrl+C once: start no new jobs and write the report with the finished ones. Twice: quit now.
