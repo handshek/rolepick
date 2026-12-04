@@ -110,7 +110,11 @@ export function summarize(r: RunReport, cacheOnly = false, recheck: { add: strin
   if (r.results.length && !r.stopped && considered > r.results.length && r.skippedNote) notes.push({ text: `Not picked (${considered - r.results.length} of ${considered}): ${firstSentence(r.skippedNote).replace(/^[A-Z]/, (ch) => ch.toLowerCase())}` });
   const trouble = boards.filter((b) => b.error || b.movedTo || (!b.jobs && many));
   if (many && trouble.length) notes.push({ text: `${plural(trouble.length, "board")} had trouble: ${trouble.map((b) => `${b.name} (${b.error ? "couldn't read it" : b.movedTo ? "its link moved" : "no jobs found"})`).join(", ")}.` });
-  const partial = many ? boards.filter((b) => b.shortfall).map((b) => b.name) : r.shortfall ? ["the board"] : [];
+  // A board cut to fewer pages because many boards share the credits (pagesPerBoard) is counted, not listed.
+  const isShared = (b: { shortfall?: string }) => !!b.shortfall?.includes("With this many boards ticked");
+  const shared = many ? boards.filter(isShared).length : 0;
+  if (shared) notes.push({ text: `Not every job was read on ${plural(shared, "board")}: with ${boards.length} boards ticked, each reads fewer pages. Tick fewer to read more of each.` });
+  const partial = many ? boards.filter((b) => b.shortfall && !isShared(b)).map((b) => b.name) : r.shortfall ? ["the board"] : [];
   if (partial.length) notes.push({ text: `Not every job was read on ${partial.join(", ")}: a narrower link reaches more.` });
   const earlier = r.seenBefore.filter((s) => s.bucket !== "skip");
   if (earlier.length) {
