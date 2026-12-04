@@ -14,10 +14,10 @@ export type Row = SummaryRow & { id: string };
 export const HostsContext = createContext<Map<string, string>>(new Map());
 export const useHost = (boardName: string) => useContext(HostsContext).get(boardName);
 
-export const GROUPS: { bucket: Bucket; title: string; hint: string }[] = [
-  { bucket: "apply", title: "Apply", hint: "Fits where you want to work and still taking applications, both quoted." },
-  { bucket: "maybe", title: "Ask first", hint: "Worth it if one thing checks out. Each says what to ask." },
-  { bucket: "skip", title: "Skipped", hint: "Ruled out. Each shows the line that ruled it out." },
+export const GROUPS: { bucket: Bucket; title: string }[] = [
+  { bucket: "apply", title: "Apply" },
+  { bucket: "maybe", title: "Ask first" },
+  { bucket: "skip", title: "Skipped" },
 ];
 
 export const groupsOf = (rows: Row[]) => GROUPS.map((g) => ({ ...g, rows: rows.filter((r) => r.bucket === g.bucket) })).filter((g) => g.rows.length);
