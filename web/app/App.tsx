@@ -161,6 +161,7 @@ function ThemeSwitch() {
   const [theme, setTheme] = useState(() => document.documentElement.dataset.theme ?? "light");
   return (
     <SegmentedControl
+      // eslint-disable-next-line job-screener/control-height -- 24px: at 28px the top bar overflows a 360px phone after a run (design-plans/home-topbar-control-height.md); owner to decide, until 2027-01-31
       size="xs"
       aria-label="Theme"
       value={theme}
