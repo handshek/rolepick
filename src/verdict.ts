@@ -138,7 +138,11 @@ function decideResolved(remote: VerifiedClaim[], live: VerifiedClaim[], fit: Ver
 /** The reason an Apply gives, which a later demotion drops. */
 const isApplyReason = (r: string) => r.endsWith("and still open, both quoted") || r === "still open, quoted";
 
-export function toResult(c: Candidate, out: AgentOutput, override?: { bucket: Bucket; reason: string }, where: Where = DEFAULT_WHERE): JobResult {
+/**
+ * `override` is the second look's answer (judge.ts). Its type allows only "maybe": a model reading the quotes can move
+ * a job toward Maybe, never decide Apply or Skip; those come from decide() above.
+ */
+export function toResult(c: Candidate, out: AgentOutput, override?: { bucket: "maybe"; reason: string }, where: Where = DEFAULT_WHERE): JobResult {
   const { bucket, reasons } = decide(out.claims, c.job, where);
   const payClaim = out.claims.find((x) => x.check === "pay" && x.status === "meets");
   return {
