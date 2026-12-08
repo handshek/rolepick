@@ -64,12 +64,7 @@ export function summarize(r: RunReport, cacheOnly = false, recheck: { add: strin
   const many = boards.length > 1;
   const applies = r.results.filter((x) => x.bucket === "apply");
   const maybes = r.results.filter((x) => x.bucket === "maybe");
-  // A board can list one opening twice; it shows once.
-  const shownSkip = new Set<string>();
-  const skips = r.results.filter((x) => x.bucket === "skip").filter((x) => {
-    const k = `${x.job.company}|${x.job.title}`.toLowerCase();
-    return !shownSkip.has(k) && !!shownSkip.add(k);
-  });
+  const skips = shownSkips(r.results);
 
   // 1. The lead: what happened, when it isn't simply "here are the counts".
   const considered = Math.max(0, r.jobsOnBoard - r.seenBefore.length);
@@ -141,6 +136,17 @@ export function summarize(r: RunReport, cacheOnly = false, recheck: { add: strin
     dollars: r.usage.dollars,
     ms: r.ms,
   };
+}
+
+/** A board can list one opening twice under two links; as a Skip it shows (and counts) once. The Runs list counts the same way. */
+export function shownSkips<T extends { bucket?: string; job?: { company?: string; title?: string } }>(results: T[]): T[] {
+  const shown = new Set<string>();
+  return results.filter((x) => {
+    if (x.bucket !== "skip") return false;
+    if (!x.job) return true;
+    const k = `${x.job.company}|${x.job.title}`.toLowerCase();
+    return !shown.has(k) && !!shown.add(k);
+  });
 }
 
 /** The run's search place. Runs saved before it was recorded were remote from India. */
