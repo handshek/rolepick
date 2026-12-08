@@ -357,3 +357,40 @@ describe("the second look on an Apply", () => {
     expect(r.reasons[0]).toContain("live: quote doesn't support it");
   });
 });
+
+describe("after a stop, nothing more is spent", () => {
+  // The web server outlives a stopped run, so work still in flight would keep spending after the report.
+  const stopAt = (when: (system: string, all: string) => boolean) => {
+    const { web, model: base } = world({ quoteCheckSays: true });
+    const stop = new AbortController();
+    const after: string[] = [];
+    const model = new MockLanguageModelV4({
+      doGenerate: async (opts: any) => {
+        const { system, all } = promptText(opts.prompt);
+        if (stop.signal.aborted) after.push(system.slice(0, 40));
+        if (!stop.signal.aborted && when(system, all)) stop.abort();
+        await Bun.sleep(1);
+        return (base as any).doGenerate(opts);
+      },
+    });
+    return { web, model, stop, after };
+  };
+
+  test("a check in flight makes no more paid calls or model calls once stopped", async () => {
+    const { web, model, stop, after } = stopAt((system) => system.includes("You check one job posting"));
+    const r = await screenBoard(BOARD, { web, model, modelId: "x", profile, seen: new Seen("/tmp/job-screener-none.json"), trace: () => {}, signal: stop.signal }, opts);
+    await Bun.sleep(30);
+    expect(r.stopped).toBe(true);
+    expect(web.calls).toEqual([`scrape ${BOARD}`]);
+    expect(after).toEqual([]);
+    expect(web.budget.spent).toBe(r.creditsSpent);
+  });
+
+  test("a stop while the boards are read draws no shortlist", async () => {
+    const { web, model, stop, after } = stopAt((system) => system.includes("You read job-board pages"));
+    const r = await screenBoard(BOARD, { web, model, modelId: "x", profile, seen: new Seen("/tmp/job-screener-none.json"), trace: () => {}, signal: stop.signal }, opts);
+    await Bun.sleep(30);
+    expect(r.stopped).toBe(true);
+    expect(after).toEqual([]);
+  });
+});
