@@ -1,0 +1,51 @@
+#!/usr/bin/expect -f
+# Drives the board checklist (`bun src/cli.ts --cache-only`, no link) in a pseudo-terminal.
+# Args: mode (browse|start) transcript-file. Run it through checklist.sh, which sets up and checks.
+set mode [lindex $argv 0]
+set log [lindex $argv 1]
+set stty_init "rows 70 columns 140"
+log_user 0
+log_file -a -noappend $log
+set timeout 30
+spawn -noecho sh -c "bun src/cli.ts --cache-only --max-jobs 2; echo EXIT=\$?"
+
+proc need {pattern what} {
+  expect {
+    -re $pattern {}
+    timeout { puts "FAIL  timed out waiting for $what"; exit 1 }
+    eof { puts "FAIL  the app ended before $what"; exit 1 }
+  }
+}
+
+# Either the "same boards as last time?" prompt or the checklist itself.
+expect {
+  -re {as last time\?} {
+    puts "ok    reuse prompt shown"
+    if {$mode eq "start"} {
+      send "\r"
+      set timeout 240
+      need {[0-9]+ jobs? · [0-9]+ checked · } "the run summary"
+      need {EXIT=[0-9]+} "the exit code"
+      puts "ok    run started from the reuse prompt and printed its summary"
+      expect eof
+      exit 0
+    }
+    send "e"
+  }
+  -re {Which boards should I look at\?} {}
+  timeout { puts "FAIL  no checklist after 30s"; exit 1 }
+  eof { puts "FAIL  the app ended before the checklist"; exit 1 }
+}
+need {Which boards should I look at\?} "the checklist"
+puts "ok    checklist shown"
+# Move down twice and back up, tick and untick the row: nothing changes, every key is exercised.
+send "j"; send "j"; send "k"
+send " "
+need {up to 2 checks} "the estimate line after a tick"
+send " "
+puts "ok    moved and ticked"
+send "q"
+need {Nothing started\.} "'Nothing started.' after q"
+need {EXIT=0} "exit 0"
+puts "ok    q quit with 'Nothing started.' and exit 0"
+expect eof
