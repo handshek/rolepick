@@ -1,18 +1,23 @@
-// What a person searches for: roles, levels, and where they want to work (Workplace × Region).
+// What a person searches for: roles, levels, and where they want to work (Workplace × Country).
 // Pure data and words, no server code, so the web page can import it too.
 //
-// How Workplace and Region combine ("region by workplace"):
-//   Remote + R          a remote job open to people living in R. A job open worldwide counts for any R.
-//   Hybrid/On-site + R  the office is in R.
+// A place ("Region" in the code, `regions` in saved searches) is a country, a whole area ("europe", "latam"), or
+// "anywhere". The ids are stable: searches saved before countries existed used us, europe, latam, india and anywhere,
+// and each still means what it did.
+//
+// How Workplace and the places combine:
+//   Remote + a country  a remote job open to people living there. A job open to the country's whole area ("Remote,
+//                       EU" for Germany) or to the whole world counts.
+//   Remote + an area    a remote job open to people living in any of its countries.
+//   Hybrid/On-site + P  the office is in P.
 //   "anywhere"          a remote job open worldwide. It doesn't pair with hybrid or on-site.
-//   A job fits if it matches ANY ticked (workplace, region) pair.
-//   No workplace ticked = any arrangement. No region ticked = no place condition: the arrangement alone has to hold.
+//   A job fits if it matches ANY ticked (workplace, place) pair.
+//   No workplace ticked = any arrangement. No place ticked = no place condition: the arrangement alone has to hold.
 //   Nothing ticked in either = no location check at all.
 
 import { cleanLevels, type LevelId } from "./levels.ts";
 
 export type Workplace = "remote" | "hybrid" | "onsite";
-export type Region = "us" | "europe" | "latam" | "india" | "anywhere";
 
 export const WORKPLACES: { id: Workplace; label: string }[] = [
   { id: "remote", label: "Remote" },
@@ -20,13 +25,117 @@ export const WORKPLACES: { id: Workplace; label: string }[] = [
   { id: "onsite", label: "On-site" },
 ];
 
-export const REGIONS: { id: Region; label: string }[] = [
-  { id: "us", label: "United States" },
-  { id: "europe", label: "Europe" },
-  { id: "latam", label: "Latin America" },
-  { id: "india", label: "India" },
-  { id: "anywhere", label: "Anywhere (remote)" },
+/** The areas countries are grouped in. Europe and Latin America can be picked whole; the others group the list. */
+export const AREAS = [
+  { id: "na", label: "North America", adjective: "North American" },
+  { id: "latam", label: "Latin America", adjective: "Latin American" },
+  { id: "europe", label: "Europe", adjective: "European" },
+  { id: "apac", label: "Asia-Pacific", adjective: "Asia-Pacific" },
+  { id: "mea", label: "Middle East and Africa", adjective: "Middle Eastern or African", name: "the Middle East and Africa" },
+] as const;
+export type Area = (typeof AREAS)[number]["id"];
+
+type PlaceInfo = {
+  id: string;
+  /** In the picker: "United States", "All of Europe". */
+  label: string;
+  /** In a sentence: "the US", "Germany", "Europe". */
+  name?: string;
+  /** Before "not confirmed": "US", "UK". */
+  short?: string;
+  /** A country's area; an area pick names itself. */
+  area: Area;
+  /** A whole area, not one country. */
+  whole?: true;
+  /** Other words the picker's search finds it by. */
+  aka?: string[];
+};
+
+/**
+ * Every place a search can name: Anywhere, then each area's countries, a whole area first where it can be picked.
+ * India keeps the id "india" and the US "us", from before countries; the rest are ISO codes in lower case.
+ */
+const PLACES = [
+  { id: "us", label: "United States", name: "the US", short: "US", area: "na", aka: ["usa", "america"] },
+  { id: "ca", label: "Canada", area: "na" },
+  { id: "latam", label: "All of Latin America", name: "Latin America", area: "latam", whole: true, aka: ["latam", "south america"] },
+  { id: "ar", label: "Argentina", area: "latam" },
+  { id: "br", label: "Brazil", area: "latam", aka: ["brasil"] },
+  { id: "cl", label: "Chile", area: "latam" },
+  { id: "co", label: "Colombia", area: "latam" },
+  { id: "mx", label: "Mexico", area: "latam" },
+  { id: "europe", label: "All of Europe", name: "Europe", area: "europe", whole: true, aka: ["eu", "emea"] },
+  { id: "fr", label: "France", area: "europe" },
+  { id: "de", label: "Germany", area: "europe", aka: ["deutschland"] },
+  { id: "ie", label: "Ireland", area: "europe" },
+  { id: "it", label: "Italy", area: "europe" },
+  { id: "nl", label: "Netherlands", name: "the Netherlands", area: "europe", aka: ["holland"] },
+  { id: "pl", label: "Poland", area: "europe" },
+  { id: "pt", label: "Portugal", area: "europe" },
+  { id: "ro", label: "Romania", area: "europe" },
+  { id: "es", label: "Spain", area: "europe" },
+  { id: "se", label: "Sweden", area: "europe" },
+  { id: "ch", label: "Switzerland", area: "europe" },
+  { id: "ua", label: "Ukraine", area: "europe" },
+  { id: "gb", label: "United Kingdom", name: "the UK", short: "UK", area: "europe", aka: ["uk", "britain", "england"] },
+  { id: "au", label: "Australia", area: "apac" },
+  { id: "india", label: "India", area: "apac" },
+  { id: "id", label: "Indonesia", area: "apac" },
+  { id: "jp", label: "Japan", area: "apac" },
+  { id: "nz", label: "New Zealand", area: "apac" },
+  { id: "pk", label: "Pakistan", area: "apac" },
+  { id: "ph", label: "Philippines", name: "the Philippines", area: "apac" },
+  { id: "sg", label: "Singapore", area: "apac" },
+  { id: "vn", label: "Vietnam", area: "apac" },
+  { id: "eg", label: "Egypt", area: "mea" },
+  { id: "il", label: "Israel", area: "mea" },
+  { id: "ke", label: "Kenya", area: "mea" },
+  { id: "ng", label: "Nigeria", area: "mea" },
+  { id: "za", label: "South Africa", area: "mea" },
+  { id: "ae", label: "United Arab Emirates", name: "the UAE", short: "UAE", area: "mea", aka: ["uae", "dubai", "emirates"] },
+] as const satisfies readonly PlaceInfo[];
+
+export type Region = (typeof PLACES)[number]["id"] | "anywhere";
+/** A ticked place other than Anywhere: a country or a whole area. */
+export type Place = Exclude<Region, "anywhere">;
+
+const INFO = new Map<string, PlaceInfo>(PLACES.map((p) => [p.id, p]));
+const info = (p: Place) => INFO.get(p)!;
+
+/** Every choice, in the picker's order: Anywhere first. */
+export const REGIONS: { id: Region; label: string; area?: Area; whole?: boolean; aka?: readonly string[] }[] = [
+  { id: "anywhere", label: "Anywhere", aka: ["worldwide", "global", "remote"] },
+  ...PLACES.map((p: PlaceInfo) => ({ id: p.id as Place, label: p.label, area: p.area, ...(p.whole ? { whole: true } : {}), ...(p.aka ? { aka: p.aka } : {}) })),
 ];
+
+/** The area a place belongs to (a whole area is its own). */
+export const areaOf = (p: Place): Area => info(p).area;
+/** A whole area ("europe", "latam"), not one country. */
+export const isWholeArea = (p: Place): boolean => !!info(p).whole;
+/** The countries an area holds. */
+export const countriesIn = (a: Area): Place[] => PLACES.filter((p: PlaceInfo) => p.area === a && !p.whole).map((p) => p.id as Place);
+/** "Europe", "the Middle East and Africa". */
+const areaName = (a: Area): string => {
+  const x: { label: string; name?: string } = AREAS.find((y) => y.id === a)!;
+  return x.name ?? x.label;
+};
+/** "the US", "Germany", "Europe". */
+export const placeName = (p: Place): string => info(p).name ?? info(p).label;
+
+/** The place a person typed: an id ("de", "india", "europe"), a name ("Germany", "All of Europe") or another word for it ("UK", "LATAM"). */
+export function findRegion(text: string): Region | undefined {
+  const t = text.trim().toLowerCase().replace(/\s+/g, " ");
+  if (!t) return undefined;
+  return REGIONS.find((r) => r.id === t || r.label.toLowerCase() === t || (r.id !== "anywhere" && placeName(r.id).toLowerCase().replace(/^the /, "") === t.replace(/^the /, "")) || r.aka?.includes(t))?.id;
+}
+
+/** "United States", "Anywhere", or "3 countries" ("3 places" when a whole area is among them); `none` with nothing ticked. */
+export function regionsLabel(value: Region[], none = "Any country"): string {
+  const ids = cleanWhere({ regions: value }).regions;
+  if (!ids.length) return none;
+  if (ids.length === 1) return REGIONS.find((r) => r.id === ids[0])!.label;
+  return `${ids.length} ${ids.every((r) => r !== "anywhere" && !isWholeArea(r)) ? "countries" : "places"}`;
+}
 
 export type Search = { roles: string[]; levels: LevelId[]; workplaces: Workplace[]; regions: Region[] };
 /** The place half of a search. */
@@ -74,7 +183,6 @@ export function cleanSearch(v: unknown): Search {
 export const emptySearch = (): Search => ({ roles: [], levels: [], workplaces: [], regions: [] });
 
 type Office = "hybrid" | "onsite";
-type Place = Exclude<Region, "anywhere">;
 
 /**
  * The ticked pairs, folded into what each arrangement needs.
@@ -98,8 +206,6 @@ export function ruleOf(w: Where = DEFAULT_WHERE): Rule {
   return { off: false, ...(remote ? { remote } : {}), ...(office ? { office } : {}) };
 }
 
-const NAME: Record<Place, string> = { us: "the US", europe: "Europe", latam: "Latin America", india: "India" };
-const SHORT: Record<Place, string> = { us: "US", europe: "Europe", latam: "Latin America", india: "India" };
 const OFFICE: Record<Office, string> = { hybrid: "hybrid", onsite: "on-site" };
 
 /** "a", "a or b", "a, b or c" */
@@ -143,21 +249,44 @@ export function phrases(w: Where = DEFAULT_WHERE): Phrases {
   const officePlaces = r.office && r.office.regions !== "any" ? r.office.regions : [];
   const remotePlaces = Array.isArray(r.remote) && r.remote[0] !== "anywhere" ? (r.remote as Place[]) : [];
   const worldwide = Array.isArray(r.remote) && r.remote[0] === "anywhere";
-  const names = (ps: Place[]) => orList(ps.map((p) => NAME[p]));
-  const shorts = (ps: Place[]) => orList(ps.map((p) => SHORT[p]));
+  // On the page: up to three names, then "Germany, France or 3 more". For the model: every name.
+  const shown = (xs: string[]) => (xs.length <= 3 ? orList(xs) : orList([...xs.slice(0, 2), `${xs.length - 2} more`]));
+  const names = (ps: Place[]) => shown(ps.map(placeName));
+  const shorts = (ps: Place[]) => shown(ps.map((p) => info(p).short ?? placeName(p)));
+  const all = (ps: Place[]) => orList(ps.map(placeName));
+  // Who may take a remote job. A country: someone living there; a job open to its whole area counts ("Remote, EU" for
+  // Germany). A whole area: one of its countries is enough, so a job limited to one European country fits All of
+  // Europe. "Any European country" read as "every one" to the model and turned such jobs into Skips.
+  const countryPicks = remotePlaces.filter((p) => !isWholeArea(p));
+  const areaPicks = remotePlaces.filter(isWholeArea);
+  const adjective = (p: Place) => AREAS.find((a) => a.id === areaOf(p))!.adjective;
+  const remoteWants = [
+    ...(countryPicks.length ? [`a remote job that someone living in ${all(countryPicks)} may take (a job open to all of ${orList([...new Set(countryPicks.map(areaOf))].map(areaName))}, or to the whole world, counts)`] : []),
+    ...(areaPicks.length ? [`a remote job that people living in at least one ${orList(areaPicks.map(adjective))} country may take (a job limited to a single ${orList(areaPicks.map(adjective))} country counts, and so does one open to all of ${orList(areaPicks.map(placeName))} or to the whole world)`] : []),
+  ];
+  // What rules a remote job out: it reaches none of the places. A job limited to Germany doesn't "leave out the US or
+  // Germany", so several countries read "include none of"; a whole area reads "lie outside".
+  const andList = (xs: string[]) => orList(xs).replace(/ or ([^,]*)$/, " and $1");
+  const oneCountries = countryPicks.map(placeName);
+  const wholeAreas = areaPicks.map(placeName);
+  const leftOut = andList([
+    ...(oneCountries.length === 1 ? [`leave out ${oneCountries[0]}`] : oneCountries.length ? [`include none of ${andList(oneCountries)}`] : []),
+    ...(wholeAreas.length ? [`lie outside ${andList(wholeAreas)}`] : []),
+  ]);
 
   // What the model is told the person wants, one line per pair group.
   const wants = [
     ...(r.remote === "any" ? ["a remote job (open to any country)"] : []),
     ...(worldwide ? ["a remote job open to people anywhere in the world"] : []),
-    ...(remotePlaces.length ? [`a remote job that someone living in ${names(remotePlaces)} may take (a job open to the whole world counts)`] : []),
-    ...(r.office ? [officeAny ? `${article(ow)} ${ow} job (the office can be anywhere)` : `${article(ow)} ${ow} job with the office in ${names(officePlaces)}`] : []),
+    ...remoteWants,
+    ...(r.office ? [officeAny ? `${article(ow)} ${ow} job (the office can be anywhere)` : `${article(ow)} ${ow} job with the office in ${all(officePlaces)}`] : []),
   ];
   const notWanted = [...(r.remote ? [] : ["fully remote"]), ...(["hybrid", "onsite"] as Office[]).filter((x) => !ows.includes(x)).map((x) => `${OFFICE[x]} only`)];
   const rulesOut = [
     ...(notWanted.length ? [orList(notWanted)] : []),
-    ...(remotePlaces.length || worldwide ? [`remote limited to ${worldwide ? "certain countries or regions" : "other countries or regions"}`, `requiring work authorization or a local address ${worldwide ? "in a certain country" : `outside ${names(remotePlaces)}`}`] : []),
-    ...(officePlaces.length ? [`an office outside ${names(officePlaces)}`] : []),
+    ...(worldwide ? ["remote limited to certain countries or regions", "requiring work authorization or a local address in a certain country"] : []),
+    ...(remotePlaces.length ? [`remote limited to countries or regions that ${leftOut}`, `requiring work authorization or a local address outside ${all(remotePlaces)}`] : []),
+    ...(officePlaces.length ? [`an office outside ${all(officePlaces)}`] : []),
   ].join("; ");
 
   // Remote only.

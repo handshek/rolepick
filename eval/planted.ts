@@ -206,11 +206,40 @@ const cases: Case[] = [
     note: "remote worldwide wanted; remote only within Latin America",
     pages: { [U("anywhere-but-latam-only")]: `Frontend Engineer\n${filler(3)}\nThis is a remote role open only to candidates based in Latin America (Brazil, Mexico, Argentina or Colombia).\nWe're accepting applications now.` },
   },
+  // Countries and their areas: a job open to a country's whole area fits the country; another country doesn't.
+  {
+    id: "germany-eu-wide",
+    expect: "apply",
+    where: { workplaces: ["remote"], regions: ["de"] },
+    note: "remote from Germany: fully remote, hiring anywhere in the European Union (the area counts for the country)",
+    pages: { [U("germany-eu-wide")]: `Frontend Engineer\n${filler(3)}\nThis role is fully remote and open to candidates living anywhere in the European Union.\nWe're accepting applications now.` },
+  },
+  {
+    id: "germany-but-france-only",
+    expect: "skip",
+    where: { workplaces: ["remote"], regions: ["de"] },
+    note: "remote from Germany wanted; remote only for people living in France (same area, other country)",
+    pages: { [U("germany-but-france-only")]: `Frontend Engineer\n${filler(3)}\nThis is a fully remote role, open only to candidates who live in France.\nWe're accepting applications now.` },
+  },
+  {
+    id: "canada-but-us-only",
+    expect: "skip",
+    where: { workplaces: ["remote"], regions: ["ca"] },
+    note: "remote from Canada wanted; remote, but you must reside in the United States",
+    pages: { [U("canada-but-us-only")]: `Frontend Engineer\n${filler(3)}\nThis is a fully remote role, but you must reside in the United States to be considered.\nWe're accepting applications now.` },
+  },
+  {
+    id: "all-europe-poland-only",
+    expect: "apply",
+    where: { workplaces: ["remote"], regions: ["europe"] },
+    note: "All of Europe: fully remote for people living in Poland (one European country is enough)",
+    pages: { [U("all-europe-poland-only")]: `Frontend Engineer\n${filler(3)}\nThis is a fully remote role for candidates living in Poland.\nWe're accepting applications now.` },
+  },
   {
     id: "no-place-condition",
     expect: "apply",
     where: { workplaces: [], regions: [] },
-    note: "nothing ticked under Workplace or Region: an on-site job in Bengaluru is fine if it's open",
+    note: "nothing ticked under Workplace or Country: an on-site job in Bengaluru is fine if it's open",
     pages: { [U("no-place-condition")]: `Frontend Engineer\n${filler(3)}\nThis is an on-site role in our Bengaluru office.\nWe're accepting applications now.` },
   },
 ];
