@@ -6,7 +6,7 @@ import { join } from "node:path";
 import type { RunView } from "./api.ts";
 import type { RunReport } from "./run.ts";
 import { newProgress } from "./progress.ts";
-import { summarize } from "./summary.ts";
+import { shownSkips, summarize } from "./summary.ts";
 import { cleanLevels, isLevel, type LevelId } from "./levels.ts";
 import { cleanWhere, DEFAULT_WHERE, type Region, type Workplace } from "./search.ts";
 
@@ -56,12 +56,12 @@ function readEntry(file: string, dir: string): RunEntry | undefined {
     if (typeof d.startedAt !== "string" || !Array.isArray(d.results)) return undefined;
     const roles = Array.isArray(d.roles) ? d.roles.filter((x: unknown) => typeof x === "string" && x.trim()) : [];
     const boards = (Array.isArray(d.boards) ? d.boards : []).filter((b: any) => typeof b?.name === "string" && typeof b?.url === "string").map((b: any) => ({ name: b.name, url: b.url }));
-    const results: { bucket?: string }[] = d.results;
-    const count = (b: string) => results.filter((x) => x?.bucket === b).length;
+    const results: { bucket?: string; job?: { company?: string; title?: string } }[] = d.results.filter(Boolean);
+    const count = (b: string) => results.filter((x) => x.bucket === b).length;
     const levels = Array.isArray(d.levels) ? cleanLevels(d.levels) : isLevel(d.level) ? [d.level] : [];
     const where = Array.isArray(d.workplaces) || Array.isArray(d.regions) ? cleanWhere(d) : structuredClone(DEFAULT_WHERE);
     const dollars = typeof d.usage?.dollars === "number" ? d.usage.dollars : undefined;
-    return { dir, at: d.startedAt, roles, levels, ...where, boards, apply: count("apply"), maybe: count("maybe"), skip: count("skip"), stopped: !!d.stopped, credits: Number(d.creditsSpent) || 0, dollars };
+    return { dir, at: d.startedAt, roles, levels, ...where, boards, apply: count("apply"), maybe: count("maybe"), skip: shownSkips(results).length, stopped: !!d.stopped, credits: Number(d.creditsSpent) || 0, dollars };
   } catch {
     return undefined;
   }
