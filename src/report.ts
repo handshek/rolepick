@@ -5,7 +5,7 @@ import { join } from "node:path";
 import type { RunReport } from "./run.ts";
 import type { JobResult } from "./types.ts";
 import { createColors } from "picocolors";
-import { boxTable, wrap, type Column } from "./format.ts";
+import { boxTable, noControls, wrap, type Column } from "./format.ts";
 import { clock, summarize, type SummaryRow } from "./summary.ts";
 import { cleanUrl } from "./verify.ts";
 import { whereOf } from "./summary.ts";
@@ -24,6 +24,7 @@ import { levelsLabel } from "./levels.ts";
  * report.md. Colors switch off when not a terminal.
  */
 export function terminal(r: RunReport, extra: { balance?: number; reportPath?: string; cacheOnly?: boolean } = {}): string {
+  r = noControls(r); // its text is from the web
   const c = createColors(!!process.stdout.isTTY && !("NO_COLOR" in process.env));
   const width = Math.max(60, (process.stdout.columns || 100) - 1);
   const para = (text: string) => " " + wrap(text, width, 1);
@@ -138,6 +139,7 @@ function jobSection(x: JobResult): string {
 }
 
 export function markdown(r: RunReport): string {
+  r = noControls(r); // its text is from the web, and the file may be read in a terminal
   const sec = (b: JobResult["bucket"], title: string) => {
     const xs = r.results.filter((x) => x.bucket === b);
     return xs.length ? [`## ${title} (${xs.length})`, ...xs.map(jobSection)].join("\n\n") : "";
