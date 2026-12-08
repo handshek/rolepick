@@ -146,6 +146,7 @@ export async function screenBoards(refs: BoardRef[], deps: Deps, o: RunOptions):
     for (const j of jobs) listedOn.set(urlKey(j.url), j.boards ?? [refs[0]!.name]);
     trace({ kind: "boards", jobs: jobs.length, boards: refs.length, failed: report.boards.filter((b) => b.error).length });
 
+    if (deps.signal?.aborted) return; // stopped while the boards were read: no shortlist
     // 2. Skip jobs checked recently, then the cheap filter on the rest.
     const fresh = jobs.filter((j) => {
       const s = deps.seen.get(j.url);
@@ -162,7 +163,8 @@ export async function screenBoards(refs: BoardRef[], deps: Deps, o: RunOptions):
       if (deps.signal?.aborted) return; // no new jobs after a stop
       trace({ job: c.job.url, kind: "job_start" });
       try {
-        const out = await deepCheck(c, { web, model, usage, profile, maxTools: o.maxToolsPerJob, maxSteps: o.maxStepsPerJob, trace });
+        const out = await deepCheck(c, { web, model, usage, profile, maxTools: o.maxToolsPerJob, maxSteps: o.maxStepsPerJob, trace, signal: deps.signal });
+        if (deps.signal?.aborted) return; // stopped mid-check: no second look
         const r = await judge(c, out, model, usage, trace, where);
         if (deps.signal?.aborted) return; // finished after the stop: the report is already written
         trace({ job: c.job.url, kind: "job_done", bucket: r.bucket, reasons: r.reasons, stats: r.stats });
