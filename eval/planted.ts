@@ -277,6 +277,6 @@ ${rows.join("\n")}
 `;
 if (!only) {
   mkdirSync("eval/results", { recursive: true });
-  writeFileSync(`eval/results/planted-${modelId}.md`, md);
+  writeFileSync(`eval/results/planted-${modelId.replaceAll("/", "_")}.md`, md);
 }
 console.log(md);

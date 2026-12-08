@@ -1,4 +1,6 @@
 // Model setup and token accounting. The model is a setting: Haiku while building, then compare.
+// A bare id ("claude-haiku-5-5") goes to Anthropic. An id with a slash ("deepseek/deepseek-v4.1-flash") is an
+// OpenRouter model: OpenRouter takes the same Anthropic-style requests at its own address, so no other SDK.
 
 import { createAnthropic } from "@ai-sdk/anthropic";
 import { wrapLanguageModel, type LanguageModel, type LanguageModelUsage } from "ai";
@@ -8,12 +10,20 @@ import { join } from "node:path";
 
 export const DEFAULT_MODEL = "claude-haiku-5-5";
 
-/** List prices, $ per million tokens (input, output). Used only to report cost. */
+/** List prices, $ per million tokens (input, output). Used only to report cost. OpenRouter's from its models list, 2026-12-08. */
 const PRICES: Record<string, [number, number]> = {
   "claude-haiku-5-5": [0.1, 0.5],
   "claude-sonnet-5-5": [2, 10],
   "claude-opus-5-5": [4, 20],
+  "anthropic/claude-haiku-5.5": [0.1, 0.5],
+  "openai/gpt-6-luna": [0.1, 0.5],
+  "deepseek/deepseek-v4.1-flash": [0.05, 0.48],
 };
+
+const OPENROUTER = "https://openrouter.ai/api/v1";
+
+/** An OpenRouter model id has a slash: "deepseek/deepseek-v4.1-flash", "anthropic/claude-haiku-5.5". */
+export const viaOpenRouter = (id: string) => id.includes("/");
 
 /** The terminal's ANTHROPIC_API_KEY, else the key saved once in ~/.config/job-screener/anthropic.key. */
 export function anthropicKey(env: Record<string, string | undefined> = process.env, home = homedir()): string {
@@ -21,6 +31,14 @@ export function anthropicKey(env: Record<string, string | undefined> = process.e
   const file = join(home, ".config/job-screener/anthropic.key");
   if (existsSync(file)) return readFileSync(file, "utf8").trim();
   throw new Error(`Set ANTHROPIC_API_KEY, or save the key once in ${file} (create one at console.anthropic.com)`);
+}
+
+/** The terminal's OPENROUTER_API_KEY, else the key saved once in ~/.config/job-screener/openrouter.key. */
+export function openRouterKey(env: Record<string, string | undefined> = process.env, home = homedir()): string {
+  if (env.OPENROUTER_API_KEY) return env.OPENROUTER_API_KEY;
+  const file = join(home, ".config/job-screener/openrouter.key");
+  if (existsSync(file)) return readFileSync(file, "utf8").trim();
+  throw new Error(`Set OPENROUTER_API_KEY, or save the key once in ${file} (create one at openrouter.ai/keys)`);
 }
 
 /**
@@ -71,7 +89,7 @@ const gate = new Gate(MAX_CALLS_AT_ONCE);
 
 export function makeModel(id: string = DEFAULT_MODEL): LanguageModel {
   return wrapLanguageModel({
-    model: createAnthropic({ apiKey: anthropicKey() })(id),
+    model: (viaOpenRouter(id) ? createAnthropic({ baseURL: OPENROUTER, authToken: openRouterKey() }) : createAnthropic({ apiKey: anthropicKey() }))(id),
     middleware: { wrapGenerate: ({ doGenerate }) => gated(gate, doGenerate), wrapStream: ({ doStream }) => gated(gate, doStream) },
   });
 }
