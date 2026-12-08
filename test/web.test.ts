@@ -179,3 +179,30 @@ describe("board favicons", () => {
     expect(iconLinks(html)).toEqual(["/fav-32.png?v=1&x=2", "/apple.png"]);
   });
 });
+
+describe("stopping a run from the page", () => {
+  test("a second Stop from the page never ends the server (only a second Ctrl+C quits)", async () => {
+    const { mkdtempSync, writeFileSync } = await import("node:fs");
+    const { join } = await import("node:path");
+    const { tmpdir } = await import("node:os");
+    const { spyOn } = await import("bun:test");
+    const parsed = parseOptions(["--cache-only"]);
+    if (!parsed.ok) throw new Error("options");
+    const app = new App(parsed.opts, { budget: { spent: 0 }, usage: {} } as unknown as Session);
+    // A run in progress (restoreRun is the one way in that doesn't start real work).
+    const file = join(mkdtempSync(join(tmpdir(), "stop-")), "run.json");
+    writeFileSync(file, JSON.stringify({ id: 1, status: "running", startedAt: "", boards: ["a"], progress: newProgress(), credits: 0, creditCap: 50 }));
+    app.restoreRun(file);
+    const exit = spyOn(process, "exit").mockImplementation((() => undefined) as never);
+    try {
+      const port = 4317;
+      const stop = () => app.handle(new Request(`http://localhost:${port}/api/run/stop`, { method: "POST", headers: { host: `localhost:${port}`, origin: `http://localhost:${port}` } }), "/nonexistent-dist", port);
+      expect((await stop()).status).toBe(200);
+      expect((await stop()).status).toBe(200);
+      expect(exit).not.toHaveBeenCalled();
+      expect(app.state().run?.stopping).toBe(true);
+    } finally {
+      exit.mockRestore();
+    }
+  });
+});
