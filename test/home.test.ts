@@ -4,7 +4,7 @@
 import { describe, expect, test } from "bun:test";
 import { LEVELS, isLevel, levelsLabel, withLevels } from "../src/levels.ts";
 import { cleanRead, resumeFile } from "../src/resume.ts";
-import { cleanSearch, defaultSearch, isRegion, isWorkplace, phrases, REGIONS, ruleOf, WORKPLACES, type Where } from "../src/search.ts";
+import { cleanSearch, defaultSearch, findRegion, isRegion, isWorkplace, phrases, REGIONS, ruleOf, WORKPLACES, type Where } from "../src/search.ts";
 import { locationScore, placeFits } from "../src/location.ts";
 import type { Profile } from "../src/types.ts";
 
@@ -61,10 +61,14 @@ describe("search: workplace by region", () => {
 
   test("the lists, their order and their guards", () => {
     expect(WORKPLACES.map((x) => x.label)).toEqual(["Remote", "Hybrid", "On-site"]);
-    expect(REGIONS.map((x) => x.label)).toEqual(["United States", "Europe", "Latin America", "India", "Anywhere (remote)"]);
+    expect(REGIONS.slice(0, 4).map((x) => x.label)).toEqual(["Anywhere", "United States", "Canada", "All of Latin America"]);
+    expect(REGIONS.length).toBe(38); // Anywhere, All of Europe, All of Latin America and 35 countries
+    // The ids from before countries keep their meaning.
+    for (const [id, label] of [["us", "United States"], ["europe", "All of Europe"], ["latam", "All of Latin America"], ["india", "India"], ["anywhere", "Anywhere"]]) expect(REGIONS.find((r) => r.id === id)?.label).toBe(label);
     expect(isWorkplace("onsite")).toBe(true);
     expect(isWorkplace("office")).toBe(false);
     expect(isRegion("latam")).toBe(true);
+    expect(isRegion("de")).toBe(true);
     expect(isRegion("asia")).toBe(false);
     expect(cleanSearch({ roles: [" AI engineer ", "ai engineer", ""], levels: ["profile", "mid"], workplaces: ["remote", "moon"], regions: ["india", "us", 3] })).toEqual({ roles: ["AI engineer"], levels: ["mid"], workplaces: ["remote"], regions: ["us", "india"] });
     expect(cleanSearch(null)).toEqual({ roles: [], levels: [], workplaces: [], regions: [] });
@@ -174,5 +178,59 @@ describe("resume upload", () => {
     const r = cleanRead({ roles: [" Frontend   engineer ", "frontend engineer", "AI engineer", "Design engineer", "Extra"], level: "vp", domain: " Fintech " });
     expect(r).toEqual({ roles: ["Frontend engineer", "AI engineer", "Design engineer"], level: "mid", domain: "Fintech" });
     expect(cleanRead({ roles: "nope", level: "senior", domain: "" })).toEqual({ roles: [], level: "senior" });
+  });
+});
+
+describe("search: countries and their areas", () => {
+  const w = (workplaces: Where["workplaces"], regions: Where["regions"]): Where => ({ workplaces, regions });
+
+  test("remote + a country: open to it, to its whole area, or worldwide; another country of the area isn't", () => {
+    const de = w(["remote"], ["de"]);
+    expect(placeFits("Remote, EU", de)).toBe(true);
+    expect(placeFits("Remote (EMEA)", de)).toBe(true);
+    expect(placeFits("Remote · Berlin", de)).toBe(true);
+    expect(placeFits("Anywhere in the World", de)).toBe(true);
+    expect(placeFits("Remote (France)", de)).toBe(false);
+    expect(placeFits("Remote, US only", de)).toBe(false);
+    expect(placeFits("Anywhere - Germany only", w(["remote"], ["anywhere"]))).toBe(false);
+    const ca = w(["remote"], ["ca"]);
+    expect(placeFits("Remote, North America", ca)).toBe(true);
+    expect(placeFits("Remote · Toronto", ca)).toBe(true);
+    expect(placeFits("Remote, US", ca)).toBe(false);
+    expect(placeFits("Remote, LATAM", w(["remote"], ["mx"]))).toBe(true);
+    expect(placeFits("Remote, Bogotá", w(["remote"], ["co"]))).toBe(true);
+    expect(placeFits("Remote, Brazil", w(["remote"], ["co"]))).toBe(false);
+  });
+
+  test("All of Europe takes any European country and Europe-wide postings, nothing outside it", () => {
+    const eu = w(["remote"], ["europe"]);
+    for (const t of ["Remote (Germany only)", "Remote, Poland", "Remote, EU", "Lisbon, Portugal (remote)", "Remote, UK"]) expect(placeFits(t, eu)).toBe(true);
+    for (const t of ["Remote, Canada", "Remote, LATAM", "Remote, India"]) expect(placeFits(t, eu)).toBe(false);
+  });
+
+  test("an office in a country is named by the country, not by its area", () => {
+    expect(placeFits("Hybrid · Munich", w(["hybrid"], ["de"]))).toBe(true);
+    expect(placeFits("Hybrid · EU", w(["hybrid"], ["de"]))).toBe(false);
+    expect(placeFits("Hybrid · Madrid", w(["hybrid"], ["de"]))).toBe(false);
+    expect(placeFits("Hybrid · Madrid", w(["hybrid"], ["europe"]))).toBe(true);
+  });
+
+  test("every sentence names the country", () => {
+    const de = phrases(w(["remote"], ["de"]));
+    expect([de.yes, de.skip, de.ask, de.unclear, de.claim]).toEqual(["Open to Germany", "Not remote from Germany", "Ask if they hire in Germany", "Germany not confirmed", "you can work from Germany"]);
+    expect(phrases(w(["remote"], ["ca"])).ask).toBe("Ask if they hire in Canada");
+    expect(phrases(w(["hybrid", "onsite"], ["gb"])).skip).toBe("Office not in the UK");
+    expect(phrases(w(["remote"], ["nl", "ph"])).fit).toBe("remote from the Netherlands or the Philippines");
+    // Past three, the page names two and counts the rest; the model is still told every one.
+    const five = phrases(w(["remote"], ["de", "fr", "es", "pt", "pl"]));
+    expect(five.skip).toBe("Not remote from France, Germany or 3 more");
+    expect(five.wants[0]).toContain("someone living in France, Germany, Poland, Portugal or Spain may take");
+    expect(five.rulesOut).toContain("include none of France, Germany, Poland, Portugal and Spain");
+  });
+
+  test("a typed place is found by id, name or another word for it", () => {
+    expect(["de", "Germany", " germany ", "Deutschland"].map(findRegion)).toEqual(["de", "de", "de", "de"]);
+    expect(["UK", "United Kingdom", "the UK", "LATAM", "All of Europe", "worldwide", "india", "USA"].map(findRegion)).toEqual(["gb", "gb", "gb", "latam", "europe", "anywhere", "india", "us"]);
+    expect(findRegion("Atlantis")).toBeUndefined();
   });
 });

@@ -168,7 +168,11 @@ describe("the location check names the search", () => {
     expect(us).toContain("a hybrid or on-site job with the office in the US");
     expect(us).toContain("the office is in one of those places");
     expect(us).not.toContain("India");
-    expect(locationRule({ workplaces: ["remote"], regions: ["europe", "latam"] })).toContain("someone living in Europe or Latin America may take");
+    expect(locationRule({ workplaces: ["remote"], regions: ["europe", "latam"] })).toContain("people living in at least one Latin American or European country may take (a job limited to a single Latin American or European country counts");
+    // A country: its area's postings count ("Remote, EU" for Germany), and what rules a job out names the country.
+    const de = locationRule({ workplaces: ["remote"], regions: ["de"] });
+    expect(de).toContain("someone living in Germany may take (a job open to all of Europe, or to the whole world, counts)");
+    expect(de).toContain("remote limited to countries or regions that leave out Germany");
     expect(locationRule({ workplaces: [], regions: [] })).toContain("Never conflicts");
 
     const web = new FakeWeb({ [URL_]: "Hybrid in our Austin, TX office, three days a week. Applications open." });

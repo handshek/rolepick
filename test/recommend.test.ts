@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
-import { groupsOf, splitBoards, type Suitable } from "../src/recommend.ts";
+import { BOARD_REGIONS, boardRegionsFor, groupsOf, splitBoards, type Suitable } from "../src/recommend.ts";
+import type { Region } from "../src/search.ts";
 import { ROLE_GROUPS } from "../src/role-list.ts";
 
 const picked = JSON.parse(readFileSync("boards.json", "utf8")) as (Suitable & { name: string })[];
@@ -35,18 +36,44 @@ describe("which boards suit a search", () => {
     expect(names(first).indexOf("Remotive · Remote jobs")).toBeGreaterThan(names(first).indexOf("Wellfound · India"));
   });
 
-  test("a designer with no region: design boards first, every region board suits, engineering boards go below", () => {
+  test("a designer with no place: design boards first, then worldwide and general boards; no board for one place", () => {
     const { first, rest } = splitBoards(picked, ["Product designer"], []);
-    expect(names(first).slice(0, 6)).toEqual(["We Work Remotely · Design", "Dribbble · Design jobs", "YC startups · Design", "Wellfound · Product designer", "Himalayas · Product designer", "Get on Board · Design"]);
-    expect(names(first)).toContain("Himalayas · Europe");
-    expect(names(rest)).toContain("We Work Remotely · Front-end");
+    expect(names(first).slice(0, 7)).toEqual(["We Work Remotely · Design", "Dribbble · Design jobs", "YC startups · Design", "Wellfound · Product designer", "Himalayas · Product designer", "Himalayas · Worldwide", "Remote Rocketship · Worldwide"]);
+    for (const n of ["Himalayas · Europe", "Get on Board · Design", "Wellfound · India", "Himalayas · Open to the US", "We Work Remotely · Front-end"]) expect(names(rest)).toContain(n);
+  });
+
+  test("with no place picked, only general and worldwide boards suit: a recruiter gets 16, not every region's", () => {
+    const { first } = splitBoards(picked, ["Recruiter"], []);
+    expect(first.every((b) => !b.regions?.length || b.regions.includes("anywhere"))).toBe(true);
+    expect(first.length).toBe(16);
+  });
+
+  test("a country reaches its area's boards: Germany and All of Europe get Europe's, Mexico Latin America's", () => {
+    const eu = (r: Region[]) => names(splitBoards(picked, ["Recruiter"], r).first);
+    for (const r of [["de"], ["europe"], ["gb", "pl"]] as Region[][]) {
+      expect(eu(r)).toContain("Himalayas · Europe");
+      expect(eu(r)).toContain("EU Remote Jobs · Europe");
+      expect(eu(r)).not.toContain("Himalayas · Open to the US");
+      expect(eu(r)).not.toContain("Wellfound · India");
+    }
+    expect(names(splitBoards(picked, ["Product designer"], ["mx"]).first)).toContain("Get on Board · Design");
+    expect(names(splitBoards(picked, ["Recruiter"], ["us"]).first)).toContain("Himalayas · Open to the US");
+    // A country with no boards of its own (Canada, Japan) gets the worldwide and general ones, as with no place.
+    expect(names(splitBoards(picked, ["Recruiter"], ["ca", "jp"]).first)).toEqual(names(splitBoards(picked, ["Recruiter"], []).first));
+    expect([...boardRegionsFor(["de", "latam", "india", "us", "jp", "anywhere"])].sort()).toEqual(["europe", "india", "latam", "us"]);
+  });
+
+  test("every board's regions are board regions", () => {
+    for (const b of picked) for (const r of b.regions ?? []) expect(BOARD_REGIONS).toContain(r);
   });
 
   test("a recruiter: people and finance boards first; a hardware engineer: hardware boards first, no software boards", () => {
     const recruiter = splitBoards(picked, ["Recruiter"], []);
     expect(names(recruiter.first).slice(0, 5)).toEqual(["Remotive · Human resources", "Remotive · Finance", "Himalayas · Recruiter", "Himalayas · Accountant", "We Work Remotely · Management and finance"]);
     const hardware = splitBoards(picked, ["Hardware engineer"], []);
-    expect(names(hardware.first).slice(0, 4)).toEqual(["Wellfound · Hardware", "Himalayas · Hardware engineer", "Built In · Remote hardware", "Open Robotics · Jobs"]);
+    expect(names(hardware.first).slice(0, 3)).toEqual(["Wellfound · Hardware", "Himalayas · Hardware engineer", "Open Robotics · Jobs"]);
+    // Built In's hardware board is for the US, so it suits once the US is picked.
+    expect(names(splitBoards(picked, ["Hardware engineer"], ["us"]).first).slice(0, 4)).toEqual(["Wellfound · Hardware", "Himalayas · Hardware engineer", "Built In · Remote hardware", "Open Robotics · Jobs"]);
     expect(names(hardware.rest)).toContain("We Work Remotely · Front-end");
   });
 

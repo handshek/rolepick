@@ -64,7 +64,7 @@ export const REASON = {
 
 export function decide(claims: VerifiedClaim[], job: Partial<Pick<Job, "company" | "url" | "listingUrl">> = {}, where: Where = DEFAULT_WHERE): Decision {
   const reasons: string[] = [];
-  // Nothing ticked under Workplace or Region: no location condition, so its claims decide nothing.
+  // Nothing ticked under Workplace or Country: no location condition, so its claims decide nothing.
   if (phrases(where).off) claims = claims.filter((c) => c.check !== "location");
   const company = job.company ?? "";
   const same = (a?: string, b?: string) => !!a && !!b && urlKey(a) === urlKey(b);

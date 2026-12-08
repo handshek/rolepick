@@ -2,11 +2,31 @@
 // groups in role-list.ts) and the regions it is for (`regions`). A board with neither suits every search: the general
 // remote boards follow their own filter for the roles searched. The home page lists the boards that suit the search
 // first, ticked, and the rest after them.
+//
+// A board's regions are wider than a search's countries: us, europe, latam, india, or anywhere (open worldwide). A
+// picked country reaches the boards of its area: Germany and All of Europe reach Europe's boards, Mexico Latin
+// America's. The US and India have boards of their own; other countries (Canada, Japan, Kenya…) have none yet, so
+// only the general and worldwide boards suit them.
 
 import { ROLE_GROUPS } from "./role-list.ts";
-import type { Region } from "./search.ts";
+import { areaOf, type Region } from "./search.ts";
 
-export type Suitable = { fits?: string[]; regions?: Region[]; own?: boolean };
+/** The places a board can be for. */
+export const BOARD_REGIONS = ["us", "europe", "latam", "india", "anywhere"] as const;
+export type BoardRegion = (typeof BOARD_REGIONS)[number];
+
+export type Suitable = { fits?: string[]; regions?: BoardRegion[]; own?: boolean };
+
+/** The board regions a search's places reach. Anywhere reaches only worldwide boards, which suit every search anyway. */
+export function boardRegionsFor(places: Region[]): Set<BoardRegion> {
+  const out = new Set<BoardRegion>();
+  for (const p of places) {
+    if (p === "anywhere") continue;
+    if (p === "us" || p === "india") out.add(p);
+    else if (areaOf(p) === "europe" || areaOf(p) === "latam") out.add(areaOf(p) as "europe" | "latam");
+  }
+  return out;
+}
 
 const GROUP_OF = new Map(ROLE_GROUPS.flatMap((g) => g.roles.map((r) => [r.toLowerCase(), g.group] as const)));
 
@@ -40,11 +60,12 @@ export function groupsOf(roles: string[]): Set<string> {
 }
 
 /** 3: your own; 2: made for one of these roles; 1: for one of these regions; 0: suits any search; -1: not for this search. */
-function score(b: Suitable, groups: Set<string>, regions: Region[]): number {
+function score(b: Suitable, groups: Set<string>, reach: Set<BoardRegion>): number {
   if (b.own) return 3; // the person added it
   const roleFit = !b.fits?.length || b.fits.some((f) => groups.has(f));
-  // A worldwide board suits every region; with no region ticked, every region board suits.
-  const regionFit = !b.regions?.length || !regions.length || b.regions.some((r) => r === "anywhere" || regions.includes(r));
+  // A worldwide board suits every search. A board for a place suits only a search that reaches it: with no place
+  // picked, none does (a recruiter search used to tick every region's boards).
+  const regionFit = !b.regions?.length || b.regions.some((r) => r === "anywhere" || reach.has(r));
   if (!roleFit || !regionFit) return -1;
   return b.fits?.length ? 2 : b.regions?.length ? 1 : 0;
 }
@@ -56,7 +77,8 @@ function score(b: Suitable, groups: Set<string>, regions: Region[]): number {
 export function splitBoards<T extends Suitable>(boards: T[], roles: string[], regions: Region[]): { first: T[]; rest: T[] } {
   if (!roles.length) return { first: [], rest: boards };
   const groups = groupsOf(roles);
-  const scored = boards.map((b, i) => ({ b, i, s: score(b, groups, regions) }));
+  const reach = boardRegionsFor(regions);
+  const scored = boards.map((b, i) => ({ b, i, s: score(b, groups, reach) }));
   const first = scored.filter((x) => x.s >= 0).sort((a, b) => b.s - a.s || a.i - b.i).map((x) => x.b);
   const rest = scored.filter((x) => x.s < 0).map((x) => x.b);
   return { first, rest };
