@@ -176,6 +176,14 @@ describe("verdict", () => {
     expect(parsePayUsd("£140K - £355K")).toBe(461500);
     expect(parsePayUsd("competitive")).toBeUndefined();
   });
+  test("hourly and monthly pay, as boards write it (from real runs), still sorts", () => {
+    expect(parsePayUsd("$23-34/hr")).toBe(68000);
+    expect(parsePayUsd("$80 - $100 an hour")).toBe(200000);
+    expect(parsePayUsd("$90-155/h")).toBe(310000);
+    expect(parsePayUsd("₹5000 - ₹10000 / mo")).toBe(1440);
+    expect(parsePayUsd("2500 - 3000 USD/month")).toBe(36000);
+    expect(parsePayUsd("$120,000 a year, 40 hours a week")).toBe(120000);
+  });
   test("each Maybe says what to check, in plain words", async () => {
     const { toResult } = await import("../src/verdict.ts");
     const cand = { job: { title: "FE", company: "Acme", url: "https://acme.com/jobs/1", from: "page" }, fit: "strong", why: "" } as const;

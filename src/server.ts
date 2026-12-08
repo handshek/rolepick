@@ -48,7 +48,7 @@ export async function serve(o: Options, deps: { session?: Session; build?: boole
     if (fixed) process.stdout.write(" Restarted with the new server code.\n");
     else process.stdout.write(`\n job-screener is open at ${url}\n Ctrl+C here to close it.\n\n`);
     process.on("SIGINT", () => {
-      if (app.run.stop()) process.stdout.write(" Stopping the run: writing the report with the jobs already finished. Ctrl+C again to quit now.\n");
+      if (app.run.stop(true)) process.stdout.write(" Stopping the run: writing the report with the jobs already finished. Ctrl+C again to quit now.\n");
       else process.exit(0);
     });
   }

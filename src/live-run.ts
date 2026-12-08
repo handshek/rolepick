@@ -98,10 +98,16 @@ export class LiveRun {
     this.push(true);
   }
 
-  /** Stops a running run (the report is still written). False when nothing is running. A second stop quits the process. */
-  stop(): boolean {
+  /**
+   * Stops a running run (the report is still written). False when nothing is running. `quit`: a second
+   * Ctrl+C quits now. A second Stop from the page (another tab, a double click) only stops.
+   */
+  stop(quit = false): boolean {
     if (this.run?.status !== "running") return false;
-    if (this.run.stopping) process.exit(130);
+    if (this.run.stopping) {
+      if (quit) process.exit(130);
+      return true;
+    }
     this.run.stopping = true;
     this.run.abort.abort();
     this.push();

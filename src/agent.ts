@@ -93,6 +93,8 @@ export type AgentDeps = {
   maxTools: number; // paid Context.dev calls per job
   maxSteps: number; // model calls per job
   trace: (e: Omit<TraceEvent, "t">) => void;
+  /** A stopped run: no more model calls or paid reads (the web server outlives the run). */
+  signal?: AbortSignal;
 };
 
 export type AgentOutput = {
@@ -124,13 +126,13 @@ export async function deepCheck(c: Candidate, d: AgentDeps): Promise<AgentOutput
   let challenged = false;
   let final: { claims: Claim[]; summary: string } | undefined;
 
-  for (let step = 0; step < d.maxSteps && !final; step++) {
+  for (let step = 0; step < d.maxSteps && !final && !d.signal?.aborted; step++) {
     const paidLeft = Math.min(d.maxTools - toolCalls, d.web.budget.left);
     const mustFinish = step === d.maxSteps - 1 || paidLeft <= 0;
     if (mustFinish) messages.push({ role: "user", content: `[app] ${paidLeft <= 0 ? "No paid calls left." : "This is your last turn."} Call finish now with your best answer for every check.` });
 
     tr({ kind: "thinking", step });
-    const r = await generateText({ model: d.model, system: system(d.profile), messages, tools, toolChoice: "auto", maxOutputTokens: 8_000 });
+    const r = await generateText({ model: d.model, system: system(d.profile), messages, tools, toolChoice: "auto", maxOutputTokens: 8_000, abortSignal: d.signal });
     modelCalls++;
     d.usage.add(r.usage);
     messages.push(...r.responseMessages);
@@ -157,6 +159,7 @@ export async function deepCheck(c: Candidate, d: AgentDeps): Promise<AgentOutput
     // Run research calls first, finish last, so a finish in the same turn sees their results.
     const ordered = [...r.toolCalls].sort((a, b) => Number(a.toolName === "finish") - Number(b.toolName === "finish"));
     for (const call of ordered) {
+      if (d.signal?.aborted) break;
       const input = call.input as Record<string, unknown>;
       if ("invalid" in call && call.invalid) {
         reply(call.toolCallId, call.toolName, "[app] Invalid arguments for this tool. Check the schema and try again.", true);
