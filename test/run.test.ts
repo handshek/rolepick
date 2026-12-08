@@ -321,3 +321,39 @@ test("the default cap grows with the boards; --max-credits is a hard cap", () =>
   expect(given.ok && given.opts.capSet).toBe(true);
   expect(dflt.ok && dflt.opts.capSet).toBe(false);
 });
+
+describe("the second look on an Apply", () => {
+  const POST = "https://acme.example.com/jobs/1";
+  const LIST = "https://board.example.com/jobs";
+  const cand = { job: { title: "Frontend Engineer", company: "Acme", url: POST, listingUrl: LIST, from: "page" }, fit: "strong", why: "" } as const;
+  const vc = (check: string, quote: string, url: string, kind?: "tag") => ({ check, status: "meets", quote, url, kind, note: "", grounding: "grounded", modelStatus: "meets" });
+  const out = (claims: unknown[]) => ({ claims, summary: "", pages: [{ url: POST, title: "", markdown: "" }], snippets: [], stats: { toolCalls: 0, modelCalls: 0, credits: 0, ms: 0, finished: true, challenged: false } }) as never;
+  // Says no to every quote that contains `bad`, yes to the rest; records what it was shown.
+  const secondLook = (bad: string) => scriptedModel((_s, all) => [json({ answers: [...all.matchAll(/#(\d+)\nClaim: [^\n]*\nQuote: "([^"]*)"/g)].map((m) => ({ n: Number(m[1]), supports: !m[2]!.includes(bad), why: "doesn't say" })) })]);
+
+  test("checks the sentence the Apply rests on, not a board tag the verdict set aside", async () => {
+    const { judge } = await import("../src/judge.ts");
+    const claims = [
+      vc("location", "This role is open to engineers living anywhere in India.", POST),
+      vc("location", "Anywhere in the World", LIST, "tag"),
+      vc("live", "We are accepting applications for this role.", POST),
+    ];
+    const { model, seen } = secondLook("living anywhere in India");
+    const r = await judge(cand, out(claims), model, new Usage("x"));
+    expect(seen[0]).not.toContain("Anywhere in the World");
+    expect(r.bucket).toBe("maybe");
+    expect(r.reasons[0]).toContain("location: quote doesn't support it");
+  });
+
+  test("an apply button on the board's list page can't stand in for the posting's own open quote", async () => {
+    const { judge } = await import("../src/judge.ts");
+    const claims = [
+      vc("location", "This role is open to engineers living anywhere in India.", POST),
+      vc("live", "We are accepting applications for this role.", POST),
+      vc("live", "Apply Now", LIST),
+    ];
+    const r = await judge(cand, out(claims), secondLook("accepting applications").model, new Usage("x"));
+    expect(r.bucket).toBe("maybe");
+    expect(r.reasons[0]).toContain("live: quote doesn't support it");
+  });
+});
