@@ -19,7 +19,7 @@ test("every script and stylesheet the built page loads is linked from the root",
 
     const relative = links
       .filter((l) => !l.startsWith("/") || l.startsWith("//"))
-      .map((l) => `${l} breaks /runs/<time>: buildPage in src/server.ts builds with publicPath "/" and writes links as "/name"`);
+      .map((l) => `${l} breaks /runs/<time>: buildPage in src/page.ts builds with publicPath "/" and writes links as "/name"`);
     expect(relative).toEqual([]);
     for (const l of links) expect(existsSync(join(out, l))).toBe(true);
   } finally {
