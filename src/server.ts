@@ -2,7 +2,7 @@
 // (built from web/ at start) and a small JSON API. It listens on 127.0.0.1 only and refuses
 // requests from other sites, since a run spends credits.
 
-import { basename, dirname, join, normalize } from "node:path";
+import { join, normalize } from "node:path";
 import { existsSync, readFileSync, renameSync, rmSync, statSync, watch, writeFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 import tailwind from "bun-plugin-tailwind";
@@ -11,14 +11,12 @@ import { REPO } from "./options.ts";
 import { allBoards, cleanOwnRoles, loadSaved, nameFor, pickedBoards, saveSaved, type BoardRef } from "./boards.ts";
 import { urlKey } from "./verify.ts";
 import { SAVED, Session } from "./session.ts";
-import { newProgress, onEvent } from "./progress.ts";
-import { summarize } from "./summary.ts";
-import type { BoardRow, RunView, State, TryResult } from "./api.ts";
+import type { BoardRow, State, TryResult } from "./api.ts";
 import { boardIcon, iconHost, iconResponse, type Icon } from "./icons.ts";
 import { cleanSearch } from "./search.ts";
-import { runCap } from "./estimate.ts";
 import { readResume, resumeFile } from "./resume.ts";
 import { listRuns, pastRun } from "./past-runs.ts";
+import { LiveRun } from "./live-run.ts";
 
 const PORT = 4317;
 
@@ -78,7 +76,7 @@ export const RESTART = 75;
 export async function serve(o: Options, deps: { session?: Session; build?: boolean; port?: number; quiet?: boolean; watch?: boolean } = {}) {
   const dist = deps.build === false ? join(REPO, ".web-dist") : await buildPage();
   const app = new App(o, deps.session ?? new Session(o), buildIdOf(dist));
-  if (deps.watch && existsSync(KEPT_RUN)) app.restoreRun(KEPT_RUN);
+  if (deps.watch && existsSync(KEPT_RUN)) app.run.restore(KEPT_RUN);
   // A restart asks for the port the page is already open on; the old process may still hold it for a moment.
   const fixed = Number(process.env.JOB_SCREENER_PORT) || undefined;
   let server: ReturnType<typeof Bun.serve> | undefined;
@@ -101,7 +99,7 @@ export async function serve(o: Options, deps: { session?: Session; build?: boole
     if (fixed) process.stdout.write(" Restarted with the new server code.\n");
     else process.stdout.write(`\n job-screener is open at ${url}\n Ctrl+C here to close it.\n\n`);
     process.on("SIGINT", () => {
-      if (app.stop()) process.stdout.write(" Stopping the run: writing the report with the jobs already finished. Ctrl+C again to quit now.\n");
+      if (app.run.stop()) process.stdout.write(" Stopping the run: writing the report with the jobs already finished. Ctrl+C again to quit now.\n");
       else process.exit(0);
     });
   }
@@ -132,62 +130,41 @@ function watchSource(app: App, dist: string, port: number) {
   });
   let stale = false;
   const restart = () => {
-    if (!stale || app.running()) return;
-    app.keepRun(KEPT_RUN);
+    if (!stale || app.run.running()) return;
+    app.run.keep(KEPT_RUN);
     process.send?.({ port });
     process.exit(RESTART);
   };
   watch(join(REPO, "src"), { recursive: true }, (_, file) => {
     if (!file?.endsWith(".ts")) return;
-    if (!stale && app.running()) process.stdout.write(" Server code changed: restarting when this run finishes.\n");
+    if (!stale && app.run.running()) process.stdout.write(" Server code changed: restarting when this run finishes.\n");
     stale = true;
     setTimeout(restart, 150);
   });
-  app.onIdle(restart);
+  app.run.onIdle(restart);
 }
-
-type Current = RunView & { abort: AbortController; session: Session; reportFile?: string; kept?: { credits: number; dollars?: number } };
 
 /** Where a restarting server leaves its last run for the next one. */
 const KEPT_RUN = join(REPO, "data/.restart-run.json");
 
 export class App {
-  private run?: Current;
-  private nextId = 1;
+  /** The run the page watches: start, stop, progress, keep across a restart. */
+  readonly run: LiveRun;
   private listeners = new Set<(data: string, event?: string) => void>();
-  private timer?: ReturnType<typeof setTimeout>;
   private icons = new Map<string, Promise<Icon | undefined>>();
-  private idle = new Set<() => void>();
 
   constructor(
     private o: Options,
     private session: Session,
     private build = "",
-  ) {}
-
-  running(): boolean {
-    return this.run?.status === "running";
-  }
-
-  /** Called when a run finishes (the restart after a server-code edit waits for this). */
-  onIdle(f: () => void) {
-    this.idle.add(f);
+  ) {
+    this.run = new LiveRun(o);
   }
 
   /** A rebuilt page: every open page hears the new id and reloads. */
   newBuild(id: string) {
     this.build = id;
     for (const l of this.listeners) l(id, "build");
-  }
-
-  /** Stops a running run (the report is still written). False when nothing is running. */
-  stop(): boolean {
-    if (this.run?.status !== "running") return false;
-    if (this.run.stopping) process.exit(130);
-    this.run.stopping = true;
-    this.run.abort.abort();
-    this.push();
-    return true;
   }
 
   async handle(req: Request, dist: string, port: number): Promise<Response> {
@@ -225,7 +202,7 @@ export class App {
     const ticked = new Set(saved.selection.map(urlKey));
     const boards: BoardRow[] = allBoards(pickedBoards(REPO), saved).map((b) => ({ name: b.name, url: b.url, note: b.note, own: b.own, selected: ticked.has(urlKey(b.url)), last: saved.last[urlKey(b.url)] }));
     const { maxJobs, maxCredits, model, cacheOnly } = this.o;
-    return { boards, roles: this.o.roles ?? this.o.profile.roles, search: saved.search, ownRoles: saved.ownRoles, settings: { maxJobs, maxCredits, model, cacheOnly }, run: this.view() };
+    return { boards, roles: this.o.roles ?? this.o.profile.roles, search: saved.search, ownRoles: saved.ownRoles, settings: { maxJobs, maxCredits, model, cacheOnly }, run: this.run.view() };
   }
 
   private async api(req: Request, path: string): Promise<Response> {
@@ -303,14 +280,14 @@ export class App {
         return json(listRuns(join(REPO, "runs")));
 
       case "POST /api/run/stop":
-        this.stop();
+        this.run.stop();
         return json(this.state());
 
       case "GET /api/run/events":
         return this.events(req);
 
       case "GET /api/run/report": {
-        const f = this.run?.reportFile;
+        const f = this.run.reportFile();
         if (!f || !existsSync(f)) return new Response("No report yet.", { status: 404 });
         return new Response(readFileSync(f, "utf8"), { headers: { "content-type": "text/plain; charset=utf-8" } });
       }
@@ -319,7 +296,7 @@ export class App {
   }
 
   private start(body: Record<string, unknown>): Response {
-    if (this.run?.status === "running") return json({ error: "A run is already going. Stop it first." }, 409);
+    if (this.run.running()) return json({ error: "A run is already going. Stop it first." }, 409);
     const saved = loadSaved(SAVED);
     const all = allBoards(pickedBoards(REPO), saved);
     const want = new Set((Array.isArray(body.urls) ? body.urls : []).map((u) => urlKey(String(u))));
@@ -332,113 +309,44 @@ export class App {
     saved.search = search;
     saveSaved(SAVED, saved);
 
-    const session = new Session({ ...this.o, maxCredits: runCap(this.o.maxCredits, this.o.capSet, refs.length, this.o.maxJobs) });
-    const run: Current = {
-      id: this.nextId++,
-      status: "running",
-      startedAt: new Date().toISOString(),
-      boards: refs.map((r) => r.name),
-      roles: search.roles,
-      levels: search.levels,
-      workplaces: search.workplaces,
-      regions: search.regions,
-      model: this.o.model,
-      progress: newProgress(),
-      credits: 0,
-      creditCap: session.budget.max,
-      abort: new AbortController(),
-      session,
-    };
-    this.run = run;
-    session
-      .run(refs, (e) => {
-        onEvent(run.progress, e as { kind: string });
-        this.push();
-      // The page always skips jobs checked in the last 14 days.
-      }, { signal: run.abort.signal, roles: search.roles, levels: search.levels, where: search, fresh: false })
-      .then(({ report, dir }) => {
-        run.summary = summarize(report, this.o.cacheOnly, null);
-        run.reportFile = join(REPO, dir, "report.md");
-        run.reportPath = run.reportFile;
-        run.dir = basename(dir);
-      })
-      .catch((e: Error) => {
-        run.error = e.message.split("\n")[0];
-      })
-      .finally(() => {
-        run.status = "done";
-        this.push(true);
-        for (const f of this.idle) f();
-      });
-    this.push(true);
+    this.run.start(refs, search);
     return json(this.state());
   }
 
-  private view(): RunView | undefined {
-    const r = this.run;
-    if (!r) return undefined;
-    const { abort, session, reportFile, kept, ...v } = r;
-    return { ...v, credits: kept?.credits ?? session.budget.spent, dollars: kept?.dollars ?? session.usage.dollars };
-  }
-
-  /** The last run, carried across a restart so the page keeps showing its results. */
-  keepRun(file: string) {
-    const v = this.view();
-    if (v) writeFileSync(file, JSON.stringify(v));
-  }
-
-  restoreRun(file: string) {
-    try {
-      const v = JSON.parse(readFileSync(file, "utf8")) as RunView;
-      // Runs kept before RunView had `dir` still name their folder in the report's path.
-      const dir = v.dir ?? (v.reportPath ? basename(dirname(v.reportPath)) : undefined);
-      this.run = { ...v, dir, abort: new AbortController(), session: this.session, reportFile: v.reportPath, kept: { credits: v.credits, dollars: v.dollars } };
-      this.nextId = (Number(v.id) || 0) + 1;
-    } catch {}
-    rmSync(file, { force: true });
-  }
-
-  /** Server-sent events: the run as it changes, at most every 200ms. */
+  /** Server-sent events: the run as it changes (at most every 200ms), and each new build of the page. */
   private events(req: Request): Response {
     let send: (d: string, event?: string) => void = () => {};
+    let unwatch = () => {};
     let beat: ReturnType<typeof setInterval>;
+    const drop = () => {
+      this.listeners.delete(send);
+      unwatch();
+    };
     const stream = new ReadableStream<string>({
       start: (ctrl) => {
         send = (d, event) => {
           try {
             ctrl.enqueue(`${event ? `event: ${event}\n` : ""}data: ${d}\n\n`);
           } catch {
-            this.listeners.delete(send);
+            drop();
           }
         };
         if (this.build) send(this.build, "build");
-        send(JSON.stringify(this.view() ?? null));
+        send(JSON.stringify(this.run.view() ?? null));
         this.listeners.add(send);
-        beat = setInterval(() => send(JSON.stringify(this.view() ?? null)), 15_000);
+        unwatch = this.run.watch((v) => send(JSON.stringify(v ?? null)));
+        beat = setInterval(() => send(JSON.stringify(this.run.view() ?? null)), 15_000);
         req.signal.addEventListener("abort", () => {
           clearInterval(beat);
-          this.listeners.delete(send);
+          drop();
         });
       },
       cancel: () => {
         clearInterval(beat);
-        this.listeners.delete(send);
+        drop();
       },
     });
     return new Response(stream, { headers: { "content-type": "text/event-stream", "cache-control": "no-cache" } });
-  }
-
-  private push(now = false) {
-    const flush = () => {
-      this.timer = undefined;
-      const d = JSON.stringify(this.view() ?? null);
-      for (const l of this.listeners) l(d);
-    };
-    if (now) {
-      if (this.timer) clearTimeout(this.timer);
-      return flush();
-    }
-    this.timer ??= setTimeout(flush, 200);
   }
 }
 
