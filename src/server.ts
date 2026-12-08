@@ -101,7 +101,7 @@ export async function serve(o: Options, deps: { session?: Session; build?: boole
     if (fixed) process.stdout.write(" Restarted with the new server code.\n");
     else process.stdout.write(`\n job-screener is open at ${url}\n Ctrl+C here to close it.\n\n`);
     process.on("SIGINT", () => {
-      if (app.stop()) process.stdout.write(" Stopping the run: writing the report with the jobs already finished. Ctrl+C again to quit now.\n");
+      if (app.stop(true)) process.stdout.write(" Stopping the run: writing the report with the jobs already finished. Ctrl+C again to quit now.\n");
       else process.exit(0);
     });
   }
@@ -180,10 +180,16 @@ export class App {
     for (const l of this.listeners) l(id, "build");
   }
 
-  /** Stops a running run (the report is still written). False when nothing is running. */
-  stop(): boolean {
+  /**
+   * Stops a running run (the report is still written). False when nothing is running. `quit`: a second
+   * Ctrl+C quits now. A second Stop from the page (another tab, a double click) only stops.
+   */
+  stop(quit = false): boolean {
     if (this.run?.status !== "running") return false;
-    if (this.run.stopping) process.exit(130);
+    if (this.run.stopping) {
+      if (quit) process.exit(130);
+      return true;
+    }
     this.run.stopping = true;
     this.run.abort.abort();
     this.push();
