@@ -199,8 +199,12 @@ export function parsePayUsd(text?: string): number | undefined {
     const v = Number(n);
     return u === "k" ? v * 1e3 : u === "m" ? v * 1e6 : u && u.startsWith("l") ? v * 1e5 : v;
   });
-  const top = Math.max(...nums.filter((n) => n >= 1000));
+  // Pay is a number of 1,000 or more, except hourly pay like "$23-34/hr" or "$80 - $100 an hour".
+  // A yearly figure next to "40 hours a week" stays yearly.
+  const big = nums.filter((n) => n >= 1000);
+  const hourly = !big.length && /hour|\/\s*hr?\b/.test(t);
+  const top = Math.max(...(hourly ? nums.filter((n) => n >= 5) : big));
   if (!Number.isFinite(top)) return undefined;
-  const perYear = /month|\/mo\b|monthly/.test(t) ? top * 12 : /hour|\/hr\b/.test(t) ? top * 2000 : top;
+  const perYear = hourly ? top * 2000 : /month|\/\s*mo\b/.test(t) ? top * 12 : top;
   return Math.round(perYear * FX[cur]!);
 }
