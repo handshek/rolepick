@@ -93,5 +93,6 @@ body.quartz [data-highlighted] > .role-remove { opacity: 1; }
 @media (hover: hover) and (pointer: fine) { body.quartz .role-remove:hover { color: var(--text-1); background: var(--surface-pressed); } }
 @media (pointer: coarse) { body.quartz .role-remove { opacity: 1; } }
 /* The search row in the Role popup is focused whenever the popup is open, so Quartz's ink focus edge would sit there
-   for good, square inside a rounded popup. The open popup already says where typing goes: keep only the row's rule. */
+   for good, square inside a rounded popup. The open popup already says where typing goes: keep only the row's rule.
+   allow-focus-off: the row is focused the whole time the popup is open; owner to confirm, until 2027-01-31 */
 body.quartz .role-popup .search-row:has([data-control]:focus-visible) { box-shadow: none; }

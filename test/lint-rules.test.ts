@@ -91,7 +91,7 @@ describe("job-screener/control-height", () => {
 });
 
 describe("lint exceptions", () => {
-  test("every job-screener exception in web/app has a reason and an until date that hasn't passed", () => {
+  test("every job-screener exception and allow-focus-off in web/app has a reason and an until date that hasn't passed", () => {
     const today = new Date().toISOString().slice(0, 10);
     const bad: string[] = [];
     for (const f of readdirSync(join(ROOT, "web/app"), { recursive: true }) as string[]) {
@@ -101,7 +101,7 @@ describe("lint exceptions", () => {
         .forEach((line, i) => {
           if (!/eslint-disable[\w-]*\s+[^\n]*job-screener\/|allow-focus-off/.test(line)) return;
           const until = /until (\d{4}-\d\d-\d\d)/.exec(line)?.[1];
-          if (!until || until < today || !/ -- \S|allow-focus-off: \S/.test(line)) bad.push(`web/app/${f}:${i + 1} needs " -- <reason>; until YYYY-MM-DD" in the future: fix the code it covers, or ask the owner and move the date`);
+          if (!until || until < today || !/ -- \S|allow-focus-off: \S/.test(line)) bad.push(`web/app/${f}:${i + 1} needs a reason and an "until YYYY-MM-DD" that hasn't passed: fix the code it covers, or ask the owner and move the date`);
         });
     }
     expect(bad).toEqual([]);
