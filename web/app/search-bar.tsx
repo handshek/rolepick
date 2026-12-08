@@ -5,43 +5,23 @@
 import { useMemo, useState } from "react";
 import { Combobox } from "@base-ui/react/combobox";
 import { Menu } from "@base-ui/react/menu";
-import { ROLE_GROUPS, findRole } from "../../src/role-list.ts";
+import { ADD, SELECTED, YOURS, roleGroups, same, shownGroups, yours, type Group } from "./role-groups.ts";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger } from "@/components/quartz/ui/dropdown-menu";
 import { Icon, Add, Checkmark, ChevronDown, Close, Search } from "@/components/quartz/icon";
 import { overlayMotion, overlaySurface } from "@/lib/quartz/overlay";
 import { useQuartzPortal } from "@/lib/quartz/portal";
 import { cn } from "@/lib/quartz/utils";
 
-/** The Add row's value. Never a real role: roles are trimmed text. */
-const ADD = "\u0001add";
-
-type Group = { value: string; items: string[] };
-
-const norm = (s: string) => s.toLowerCase().replace(/[\s-]+/g, " ").trim();
-const same = (a: string, b: string) => norm(a) === norm(b);
-const listed = new Set(ROLE_GROUPS.flatMap((g) => g.roles.map(norm)));
-
-/** "Yours" heads the list: the roles you added, and any ticked role the list doesn't have (from a resume or a recent search). */
-function yours(own: string[], picked: string[]): string[] {
-  const out: string[] = [];
-  for (const r of [...own, ...picked]) if (!listed.has(norm(r)) && !out.some((o) => same(o, r))) out.push(r);
-  return out;
-}
-
 export function RolePicker({ value, onChange, own, onOwnChange, fromResume }: { value: string[]; onChange: (roles: string[]) => void; own: string[]; onOwnChange: (roles: string[]) => void; fromResume?: boolean }) {
   const [query, setQuery] = useState("");
   const container = useQuartzPortal();
   const q = query.trim();
+  // The ticked roles when the menu opened, held until it has faded out. While closed the list follows the ticks, so
+  // opening doesn't reorder it under the combobox's first highlight (it lands on a ticked role).
+  const [held, setHeld] = useState<string[] | null>(null);
   const mine = useMemo(() => yours(own, value), [own, value]);
-
-  const groups = useMemo<Group[]>(() => [...(mine.length ? [{ value: "Yours", items: mine }] : []), ...ROLE_GROUPS.map((g) => ({ value: g.group, items: g.roles })), { value: ADD, items: [ADD] }], [mine]);
-  const shown = useMemo<Group[]>(() => {
-    const lists = groups.filter((g) => g.value !== ADD);
-    if (!q) return lists;
-    const hits = lists.map((g) => ({ ...g, items: g.items.filter((r) => norm(r).includes(norm(q))) })).filter((g) => g.items.length);
-    const exists = findRole(q) || mine.some((r) => same(r, q));
-    return exists ? hits : [...hits, { value: ADD, items: [ADD] }];
-  }, [groups, q, mine]);
+  const groups = useMemo(() => roleGroups(own, value, held ?? value), [own, value, held]);
+  const shown = useMemo(() => shownGroups(groups, q, own, value), [groups, q, own, value]);
 
   const remove = (role: string) => {
     onOwnChange(own.filter((r) => !same(r, role)));
@@ -57,7 +37,8 @@ export function RolePicker({ value, onChange, own, onOwnChange, fromResume }: { 
       value={value}
       inputValue={query}
       onInputValueChange={setQuery}
-      onOpenChange={(open) => !open && setQuery("")}
+      onOpenChange={(open) => (open ? setHeld(value) : setQuery(""))}
+      onOpenChangeComplete={(open) => !open && setHeld(null)}
       onValueChange={(next: string[]) => {
         if (!next.includes(ADD)) return onChange(next);
         const role = q.replace(/\s+/g, " ");
@@ -103,7 +84,7 @@ export function RolePicker({ value, onChange, own, onOwnChange, fromResume }: { 
                           <span className="min-w-0 flex-1 truncate">
                             <Match text={role} q={q} />
                           </span>
-                          {g.value === "Yours" && (
+                          {g.value === YOURS && (
                             // Mouse only: a button inside an option isn't reachable by keys, and unticking is the keyboard path.
                             <span
                               role="button"
@@ -123,7 +104,7 @@ export function RolePicker({ value, onChange, own, onOwnChange, fromResume }: { 
                         </Combobox.Item>
                       )}
                     </Combobox.Collection>
-                    {g.value === "Yours" && !q && <Combobox.Separator className="menu-separator" />}
+                    {(g.value === SELECTED || g.value === YOURS) && !q && <Combobox.Separator className="menu-separator" />}
                   </Combobox.Group>
                 )
               }
