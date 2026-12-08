@@ -101,10 +101,9 @@ describe("lint exceptions", () => {
         .forEach((line, i) => {
           if (!/eslint-disable[\w-]*\s+[^\n]*job-screener\/|allow-focus-off/.test(line)) return;
           const until = /until (\d{4}-\d\d-\d\d)/.exec(line)?.[1];
-          if (!until || until < today || !/ -- \S|allow-focus-off: \S/.test(line)) bad.push(`web/app/${f}:${i + 1}`);
+          if (!until || until < today || !/ -- \S|allow-focus-off: \S/.test(line)) bad.push(`web/app/${f}:${i + 1} needs " -- <reason>; until YYYY-MM-DD" in the future: fix the code it covers, or ask the owner and move the date`);
         });
     }
-    // Fix the code the exception covers, or ask the owner and move the date.
     expect(bad).toEqual([]);
   });
 });
