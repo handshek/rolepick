@@ -1,0 +1,75 @@
+// The free direct fetches go out from this computer to links that pages and feeds chose. They must never
+// reach this computer or the home network (a board's HTML can name any feed or icon link).
+
+import { afterAll, describe, expect, test } from "bun:test";
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { isPrivateIp, isPublicUrl, PrivateAddressError, publicFetch } from "../src/public-fetch.ts";
+import { Budget, ContextWeb } from "../src/web.ts";
+import { feedLinks } from "../src/feed.ts";
+
+const hits: string[] = [];
+const inner = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: (r) => (hits.push(`${r.method} ${new URL(r.url).pathname}`), new Response("<rss></rss>")) });
+const INNER = `http://127.0.0.1:${inner.port}`;
+// Stands in for a public site; tests that use it allow its port only.
+const outer = Bun.serve({
+  hostname: "127.0.0.1",
+  port: 0,
+  fetch: (r) => {
+    const p = new URL(r.url).pathname;
+    if (p === "/to-inner") return Response.redirect(`${INNER}/after-redirect`, 302);
+    if (p === "/to-self") return Response.redirect("/landed", 301);
+    if (p === "/see-other") return new Response(null, { status: 303, headers: { location: "/landed" } });
+    return new Response(`${r.method} ${p} ${r.headers.get("content-type") ?? ""}`);
+  },
+});
+const OUTER = `http://127.0.0.1:${outer.port}`;
+const onlyOuter = async (u: string) => new URL(u).port === String(outer.port);
+afterAll(() => {
+  inner.stop(true);
+  outer.stop(true);
+});
+
+describe("direct fetches reach public addresses only", () => {
+  test("a board page's feed link can name any host, so the fetch itself must refuse loopback", async () => {
+    // What a hostile (or hacked) board can put in its HTML.
+    expect(feedLinks(`<link rel="alternate" type="application/rss+xml" href="${INNER}/feed">`, "https://board.example/jobs")).toEqual([`${INNER}/feed`]);
+    hits.length = 0;
+    const web = new ContextWeb(new Budget(0), { cacheDir: mkdtempSync(join(tmpdir(), "js-sec-")), apiKey: "unused" });
+    expect(await web.fetchRaw(`${INNER}/feed`)).toBe(null);
+    expect(await web.fetchRaw(`${INNER}/api`, { body: "{}" })).toBe(null);
+    expect(await web.linkStatus(`${INNER}/job`)).toEqual({ state: "unknown" });
+    expect(await web.linkStatus(`http://localhost:${inner.port}/job`)).toEqual({ state: "unknown" });
+    expect(hits).toEqual([]);
+  });
+
+  test("a redirect to a private address is refused before it connects", async () => {
+    hits.length = 0;
+    await expect(publicFetch(`${OUTER}/to-inner`, {}, onlyOuter)).rejects.toBeInstanceOf(PrivateAddressError);
+    expect(hits).toEqual([]);
+  });
+
+  test("allowed redirects are still followed, and the response names the last hop", async () => {
+    const r = await publicFetch(`${OUTER}/to-self`, {}, onlyOuter);
+    expect(r.url).toBe(`${OUTER}/landed`);
+    expect(await r.text()).toBe("GET /landed ");
+    // A 303 after a POST is a plain GET, as fetch does it.
+    const p = await publicFetch(`${OUTER}/see-other`, { method: "POST", body: "{}", headers: { "content-type": "application/json" } }, onlyOuter);
+    expect(await p.text()).toBe("GET /landed ");
+  });
+
+  test("which links count as public", async () => {
+    const dns = (table: Record<string, string[]>) => async (h: string) => table[h] ?? [];
+    const no = ["http://localhost/", "http://LOCALHOST./", "http://app.localhost/", "http://127.0.0.1/", "http://127.1/", "http://2130706433/", "http://0x7f.1/", "http://[::1]/", "http://[::ffff:127.0.0.1]/", "http://[::ffff:7f00:1]/", "http://10.0.0.8/", "http://172.20.1.1/", "http://192.168.1.1/", "http://169.254.169.254/latest", "http://100.100.1.1/", "http://0.0.0.0/", "http://[fe80::1]/", "http://[fd00::1]/", "file:///etc/passwd", "ftp://example.com/", "not a url"];
+    for (const u of no) expect([u, await isPublicUrl(u, dns({}))]).toEqual([u, false]);
+    expect(await isPublicUrl("https://93.184.216.34/", dns({}))).toBe(true);
+    expect(await isPublicUrl("https://[2606:4700::1]/", dns({}))).toBe(true);
+    expect(await isPublicUrl("https://jobs.example/", dns({ "jobs.example": ["93.184.216.34", "2606:4700::1"] }))).toBe(true);
+    // A public-looking name that resolves to this computer or the home network (any one address is enough).
+    expect(await isPublicUrl("https://rebind.example/", dns({ "rebind.example": ["127.0.0.1"] }))).toBe(false);
+    expect(await isPublicUrl("https://mixed.example/", dns({ "mixed.example": ["93.184.216.34", "192.168.0.10"] }))).toBe(false);
+    expect(await isPublicUrl("https://nowhere.example/", dns({}))).toBe(false);
+    expect(["8.8.8.8", "172.32.0.1", "100.128.0.1", "2001:4860:4860::8888"].map(isPrivateIp)).toEqual([false, false, false, false]);
+  });
+});
