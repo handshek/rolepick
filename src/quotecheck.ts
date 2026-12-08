@@ -29,7 +29,7 @@ function claimText(side: "meets" | "conflicts", check: "live" | "location", wher
   const office = p.wants.some((w) => /office in/.test(w));
   return side === "meets"
     ? `The job is one of these: ${wants}.${office ? " For hybrid or on-site, the quote must say where the office is." : ""}`
-    : `The job is NONE of these: ${wants}. For example: ${p.rulesOut}.`;
+    : `This job does not fit the search, which wants: ${wants}. A job like any of these does not fit, so a quote saying so supports this claim: ${p.rulesOut}.`;
 }
 
 export type QuoteCheck = { ok: boolean; problems: string[]; supported: boolean[] };

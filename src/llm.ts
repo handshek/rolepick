@@ -18,6 +18,7 @@ const PRICES: Record<string, [number, number]> = {
   "anthropic/claude-haiku-5.5": [0.1, 0.5],
   "openai/gpt-6-luna": [0.1, 0.5],
   "deepseek/deepseek-v4.1-flash": [0.05, 0.48],
+  "deepseek/deepseek-v4.1-flash-1017": [0.02, 0.2],
 };
 
 const OPENROUTER = "https://openrouter.ai/api/v1";
