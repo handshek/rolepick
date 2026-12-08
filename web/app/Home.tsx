@@ -293,7 +293,7 @@ function BoardCard({ board: b, ticked, onTick, onRemove }: { board: BoardRow; ti
   const spoken = section ? `${site}, ${section}` : site;
   return (
     <li className={cn("relative flex h-15 items-center rounded-frame bg-page frame", ticked && "[--frame-color:var(--ink)]")}>
-      <label className="flex h-full min-w-0 flex-1 cursor-pointer items-center gap-3 rounded-frame ps-4 pe-4 hover:bg-hover active:bg-pressed">
+      <label className={cn("flex h-full min-w-0 flex-1 cursor-pointer items-center gap-3 rounded-frame ps-4 hover:bg-hover active:bg-pressed", b.own ? "pe-2.5" : "pe-4")}>
         <BoardIcon host={host} name={site} size={20} />
         <span className="flex min-w-0 flex-1 flex-col">
           <span className="truncate type-label">{site}</span>
@@ -301,9 +301,9 @@ function BoardCard({ board: b, ticked, onTick, onRemove }: { board: BoardRow; ti
         </span>
         <Checkbox checked={ticked} onCheckedChange={(v) => onTick(v === true)} aria-label={spoken} />
       </label>
+      {/* Beside the checkbox and always shown: nothing to hover for on a phone, and it never covers the box. */}
       {b.own && (
-        // eslint-disable-next-line job-screener/control-height -- 24px: the corner remove button on a board card; owner to decide, until 2027-01-31
-        <Button variant="ghost" size="icon-xs" aria-label={`Remove ${spoken}`} className="absolute top-1 end-1 opacity-0 focus-visible:opacity-100 pointer-coarse:opacity-100 [li:hover_&]:opacity-100" onClick={onRemove}>
+        <Button variant="ghost" size="icon-sm" aria-label={`Remove ${spoken}`} className="me-2.5 shrink-0" onClick={onRemove}>
           <Icon icon={Close} size={12} />
         </Button>
       )}
