@@ -18,13 +18,14 @@ export const HostsContext = createContext<Map<string, string>>(new Map());
 export const useHost = (boardName: string) => useContext(HostsContext).get(boardName);
 
 /** Save or drop the job. One label in both states; the filled mark and aria-pressed say which. `from` is the run it's in. */
-export function SaveButton({ row, from, size = "icon-sm" }: { row: Row; from?: SavedFrom; size?: "icon-sm" | "sm" | "default" }) {
+export function SaveButton({ row, from, size = "icon-sm", className }: { row: Row; from?: SavedFrom; size?: "icon-sm" | "sm" | "default"; className?: string }) {
   const on = isSaved(useSavedJobs(), row.url);
   const mark = <SaveMark on={on} size={size === "icon-sm" ? 16 : 12} />;
   const props = {
     variant: size === "icon-sm" ? "ghost" : "secondary",
     size,
     "aria-pressed": on,
+    className,
     onClick: () => (on ? unsaveJob(row.url) : saveJob(row, from)),
   } as const;
   if (size === "icon-sm")
@@ -57,7 +58,7 @@ export function JobSheet({ row: open, from, onClose }: { row?: Row; from?: Saved
             <SheetHeader>
               <SheetTitle>{open.role}</SheetTitle>
               <SheetDescription>
-                <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                <span className="flex flex-wrap items-center gap-x-3 gap-y-1 wrap-anywhere">
                   <span>{open.company}</span>
                   <Boards row={open} />
                   {open.pay && <span className="tabular-nums">{open.pay}</span>}
@@ -67,9 +68,10 @@ export function JobSheet({ row: open, from, onClose }: { row?: Row; from?: Saved
             <SheetBody>
               <JobDetail row={open} showApply={false} />
             </SheetBody>
-            <SheetFooter>
-              <SaveButton row={open} from={from} size="default" />
-              <ApplyLink row={open} primary size="default" />
+            {/* One row whatever the company is called: Save keeps its size, Apply takes what is left. */}
+            <SheetFooter className="flex-nowrap">
+              <SaveButton row={open} from={from} size="default" className="shrink-0" />
+              <ApplyLink row={open} primary size="default" className="min-w-0 shrink" />
             </SheetFooter>
           </>
         )}
@@ -113,10 +115,10 @@ function BoardMark({ name }: { name: string }) {
   return <BoardIcon host={useHost(name)} name={boardParts(name).site} size={14} />;
 }
 
-export function ApplyLink({ row, primary, size = "xs", stop }: { row: Row; primary?: boolean; size?: "xs" | "sm" | "default"; stop?: boolean }) {
+export function ApplyLink({ row, primary, size = "xs", stop, className }: { row: Row; primary?: boolean; size?: "xs" | "sm" | "default"; stop?: boolean; className?: string }) {
   if (row.bucket === "skip") return null;
   return (
-    <Button size={size} variant={primary ? "primary" : "secondary"} nativeButton={false} render={<a href={row.url} target="_blank" rel="noreferrer" onClick={stop ? (e) => e.stopPropagation() : undefined} />}>
+    <Button size={size} variant={primary ? "primary" : "secondary"} className={className} nativeButton={false} render={<a href={row.url} target="_blank" rel="noreferrer" onClick={stop ? (e) => e.stopPropagation() : undefined} />}>
       {primary ? `Apply at ${row.company}` : "Apply"}
     </Button>
   );
@@ -137,7 +139,7 @@ export function whyLine(r: Row): string {
 /** One job, all of it: what it is, the checks with the quotes behind them, the checker's summary, Apply. */
 export function JobDetail({ row, showApply = true }: { row: Row; showApply?: boolean }) {
   return (
-    <div className="flex flex-col gap-5">
+    <div className="flex flex-col gap-5 wrap-anywhere">
       <div className="flex flex-col gap-1.5">
         <span className="inline-flex items-center gap-2 type-label">
           <ResultIcon bucket={row.bucket} />
