@@ -2,10 +2,8 @@
 // (built from web/ at start) and a small JSON API. It listens on 127.0.0.1 only and refuses
 // requests from other sites, since a run spends credits.
 
-import { join, normalize } from "node:path";
-import { existsSync, readFileSync, renameSync, rmSync, statSync, watch, writeFileSync } from "node:fs";
-import { createHash } from "node:crypto";
-import tailwind from "bun-plugin-tailwind";
+import { join } from "node:path";
+import { existsSync, readFileSync, watch } from "node:fs";
 import type { Options } from "./options.ts";
 import { REPO } from "./options.ts";
 import { allBoards, cleanOwnRoles, loadSaved, nameFor, pickedBoards, saveSaved, type BoardRef } from "./boards.ts";
@@ -17,64 +15,15 @@ import { cleanSearch } from "./search.ts";
 import { readResume, resumeFile } from "./resume.ts";
 import { listRuns, pastRun } from "./past-runs.ts";
 import { LiveRun } from "./live-run.ts";
+import { buildIdOf, buildPage, DIST, pageFile } from "./page.ts";
 
 const PORT = 4317;
-
-/**
- * Stylesheets served as written, after the built CSS. Tailwind's build rewrites color-mix() for older
- * browsers and drops some of it (the primary button's lit gradient, the secondary hover), so Quartz's
- * tokens load again untouched, then the Pine palette on top. Neither file holds Tailwind directives.
- */
-const RAW_CSS = [
-  ["quartz-tokens.css", "web/components/quartz/tokens.css"],
-  ["pine.css", "web/app/pine.css"],
-  ["app.css", "web/app/app.css"],
-] as const;
-
-/**
- * Builds web/ into `out`: one HTML file, its script and its CSS (Tailwind), plus RAW_CSS. It builds
- * next to `out` and swaps the folder in at the end, so a page loading during a rebuild never sees a
- * half-written one. Its links are from the root, so a page opened at /runs/<time> loads them too. The HTML carries a build id (a hash of what the page loads): an open page
- * compares it with the server's and reloads when they differ.
- */
-export async function buildPage(out = join(REPO, ".web-dist")): Promise<string> {
-  const next = `${out}-next`;
-  rmSync(next, { recursive: true, force: true });
-  const r = await Bun.build({ entrypoints: [join(REPO, "web/index.html")], outdir: next, publicPath: "/", plugins: [tailwind], minify: true, target: "browser", define: { "process.env.NODE_ENV": JSON.stringify("production") } });
-  if (!r.success) throw new Error(`the page didn't build:\n${r.logs.map(String).join("\n")}`);
-  const hash = createHash("sha1");
-  for (const [name, src] of RAW_CSS) {
-    const css = readFileSync(join(REPO, src));
-    writeFileSync(join(next, name), css);
-    hash.update(css);
-  }
-  const html = join(next, "index.html");
-  const built = readFileSync(html, "utf8");
-  hash.update(built); // names the hashed script and CSS files, so it changes when they do
-  const links = RAW_CSS.map(([name]) => `<link rel="stylesheet" href="/${name}">`).join("");
-  writeFileSync(html, built.replace("</head>", `<meta name="build" content="${hash.digest("hex").slice(0, 12)}">${links}</head>`));
-  const old = `${out}-old`;
-  rmSync(old, { recursive: true, force: true });
-  if (existsSync(out)) renameSync(out, old);
-  renameSync(next, out);
-  rmSync(old, { recursive: true, force: true }); // old chunks would pile up
-  return out;
-}
-
-/** The build id written into a built page (see buildPage). */
-export function buildIdOf(dist: string): string {
-  try {
-    return /<meta name="build" content="([^"]+)">/.exec(readFileSync(join(dist, "index.html"), "utf8"))?.[1] ?? "";
-  } catch {
-    return "";
-  }
-}
 
 /** Exit code a worker uses to ask the supervisor (cli.ts) to start it again with the new server code. */
 export const RESTART = 75;
 
 export async function serve(o: Options, deps: { session?: Session; build?: boolean; port?: number; quiet?: boolean; watch?: boolean } = {}) {
-  const dist = deps.build === false ? join(REPO, ".web-dist") : await buildPage();
+  const dist = deps.build === false ? DIST : await buildPage();
   const app = new App(o, deps.session ?? new Session(o), buildIdOf(dist));
   if (deps.watch && existsSync(KEPT_RUN)) app.run.restore(KEPT_RUN);
   // A restart asks for the port the page is already open on; the old process may still hold it for a moment.
@@ -184,7 +133,7 @@ export class App {
         return json({ error: (e as Error).message }, 500);
       }
     }
-    return page(dist, url.pathname);
+    return pageFile(dist, url.pathname);
   }
 
   /** A board's favicon, for boards in the list only (the server fetches it, so the page can't point it anywhere else). */
@@ -361,13 +310,3 @@ function cleanLink(v: unknown): string | undefined {
 }
 
 const json = (data: unknown, status = 200) => Response.json(data, { status });
-
-/** A file from the built page; anything else gets the page itself. */
-function page(dist: string, path: string): Response {
-  let file = "";
-  try {
-    file = normalize(join(dist, decodeURIComponent(path)));
-  } catch {}
-  if (file.startsWith(dist + "/") && existsSync(file) && statSync(file).isFile()) return new Response(Bun.file(file));
-  return new Response(Bun.file(join(dist, "index.html")), { headers: { "content-type": "text/html; charset=utf-8" } });
-}
