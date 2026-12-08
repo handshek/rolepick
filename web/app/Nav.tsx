@@ -41,7 +41,7 @@ const twoLines = "flex-col items-start gap-0.5";
 function SavedMenu({ onJob }: { onJob: (j: SavedJob) => void }) {
   const saved = useSavedJobs();
   return (
-    <DropdownMenu>
+    <DropdownMenu modal={false}>
       <MenuButton icon={Briefcase} label="Show saved jobs" />
       <DropdownMenuContent align="end" className="w-80">
         <DropdownMenuGroup>
@@ -69,7 +69,7 @@ function SavedMenu({ onJob }: { onJob: (j: SavedJob) => void }) {
 
 function RunsMenu({ runs, onOpen }: { runs?: RunEntry[]; onOpen: () => void }) {
   return (
-    <DropdownMenu onOpenChange={(open) => open && onOpen()}>
+    <DropdownMenu modal={false} onOpenChange={(open) => open && onOpen()}>
       <MenuButton icon={Time} label="Show past runs" />
       <DropdownMenuContent align="end" className="w-80">
         <DropdownMenuGroup>

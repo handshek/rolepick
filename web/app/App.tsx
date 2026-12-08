@@ -4,7 +4,9 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import type { RunEntry, RunView, State } from "../../src/api.ts";
 import { Alert, AlertDescription, AlertTitle } from "@/components/quartz/ui/alert";
-import { SegmentedControl, SegmentedControlItem } from "@/components/quartz/ui/segmented-control";
+import { Button } from "@/components/quartz/ui/button";
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/quartz/ui/tooltip";
+import { Asleep, Icon, Light } from "@/components/quartz/icon";
 import { api, watchRun } from "@/lib/api.ts";
 import { linkTo, navigate, useRoute } from "@/lib/route.ts";
 import { importOld, needsImport, type SavedJob } from "@/lib/saved.ts";
@@ -156,7 +158,7 @@ export function App() {
   );
 }
 
-/** Light or dark. The page opens in your last choice, else the system's (set in index.html before the first paint). */
+/** One button flips light and dark. The page opens in your last choice, else the system's (set in index.html before the first paint). */
 function ThemeSwitch() {
   const [theme, setTheme] = useState(() => document.documentElement.dataset.theme ?? "light");
   // A phone's status bar and browser chrome take the page's own canvas, in either theme.
@@ -169,22 +171,31 @@ function ThemeSwitch() {
     }
     meta.content = getComputedStyle(document.body).backgroundColor;
   }, [theme]);
+  const next = theme === "dark" ? "light" : "dark";
   return (
-    <SegmentedControl
-      size="sm"
-      aria-label="Theme"
-      value={theme}
-      onValueChange={(v) => {
-        document.documentElement.dataset.theme = v;
-        try {
-          localStorage.setItem("theme", v);
-        } catch {}
-        setTheme(v);
-      }}
-    >
-      <SegmentedControlItem value="light">Light</SegmentedControlItem>
-      <SegmentedControlItem value="dark">Dark</SegmentedControlItem>
-    </SegmentedControl>
+    <TooltipProvider>
+      <Tooltip>
+        <TooltipTrigger
+          render={
+            <Button
+              variant="secondary"
+              size="icon-sm"
+              onClick={() => {
+                document.documentElement.dataset.theme = next;
+                try {
+                  localStorage.setItem("theme", next);
+                } catch {}
+                setTheme(next);
+              }}
+            />
+          }
+        >
+          {/* The icon is the theme a press gives. */}
+          <Icon icon={next === "dark" ? Asleep : Light} />
+        </TooltipTrigger>
+        <TooltipContent side="bottom">{next === "dark" ? "Switch to dark" : "Switch to light"}</TooltipContent>
+      </Tooltip>
+    </TooltipProvider>
   );
 }
 
