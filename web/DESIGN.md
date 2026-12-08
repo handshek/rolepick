@@ -26,9 +26,10 @@ there, then gets out of the way. The page does the work; it doesn't describe the
   44px controls inside a 4px inset, 52px in all.
 - Type does the hierarchy: one display headline per page, then body. No extra weights.
 - Width: the run and the results use `--container`. The home page, top bar included, is one centred 880px column.
-- Top bar: the name (a link home), the screen's own actions, then two secondary icon buttons, each named by its
-  tooltip and opening a menu: saved jobs (briefcase) and past runs (clock). Each menu lists the newest eight and
-  ends in a link to its page, /saved or /runs. Then the theme button: one secondary icon button that flips light and dark (a moon to go dark, a sun to go light). On a phone, Back to results steps aside
+- Top bar: the name (a link home), the screen's own actions, then one secondary button group of two icon buttons,
+  28px tall and 36px wide, each named by its tooltip and opening a menu: saved jobs (briefcase) and past runs
+  (clock). Each menu lists the newest eight and ends in a link to its page, /saved or /runs. Then, 12px apart, the
+  theme button on its own: a secondary icon button that flips light and dark (a moon to go dark, a sun to go light). On a phone, Back to results steps aside
   while Find jobs is in the bar.
 - The home search bar is Role, Level, Workplace, Region, then Find jobs. Each picker is a bar segment that opens a
   list of tick rows (the row is the control; its box is a picture of Quartz's checkbox). Role's list has a search
