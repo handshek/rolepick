@@ -12,6 +12,7 @@ import {existsSync, readFileSync} from 'node:fs';
 import {dirname, join} from 'node:path';
 import {fileURLToPath, pathToFileURL} from 'node:url';
 import tsParser from '@typescript-eslint/parser';
+import jobScreener from './lint/job-screener.mjs';
 
 /** The plugin: beside this file, or in the lib folder shadcn put it in (lib/quartz/lint, src/lib/quartz/lint, or the components.json lib alias). */
 function pluginPath() {
@@ -39,4 +40,6 @@ export default [
     rules: quartz.configs.app.rules,
   },
   {files: ['**/components/quartz/{ui,ai}/**', '**/components/quartz/icon.tsx', '**/lib/quartz/**'], rules: quartz.configs.source.rules},
+  // This project's rules on top of Quartz's, for the app's own screens (web/lint/job-screener.mjs).
+  {files: ['**/app/**/*.{js,jsx,ts,tsx}', '**/main.tsx'], plugins: {'job-screener': jobScreener}, rules: jobScreener.configs.app.rules},
 ];
