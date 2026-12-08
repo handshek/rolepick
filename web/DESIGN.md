@@ -32,8 +32,11 @@ there, then gets out of the way. The page does the work; it doesn't describe the
   while Find jobs is in the bar.
 - The home search bar is Role, Level, Workplace, Region, then Find jobs. Each picker is a bar segment that opens a
   list of tick rows (the row is the control; its box is a picture of Quartz's checkbox). Role's list has a search
-  row on top, your own roles in "Yours" first, and an Add row under a rule whenever the typed text isn't a role
-  already. Ticking never moves a row. A segment shows the one ticked name, or a count ("2 levels"); Role shows
+  row on top, then "Selected": the roles ticked when the list opened, each shown there and not again in its own
+  group. Your own roles follow in "Yours", then the groups, and an Add row under a rule whenever the typed text isn't
+  a role already. Selected is fixed while the list is open, so ticking never moves a row: an unticked role stays in
+  Selected and a newly ticked one stays in its group until the list closes. Typing filters Selected like the rest.
+  Nothing ticked, no Selected. A segment shows the one ticked name, or a count ("2 levels"); Role shows
   every ticked role, comma-separated, cut with an ellipsis. Nothing ticked means any, except Role, which needs one.
   The design is the Doop frames "Role picker · open" and "Role picker · typing, adding, empty"; the code is
   `web/app/search-bar.tsx`. Upload resume sits under the bar. Under 1024px the bar stacks, each field at full width:
