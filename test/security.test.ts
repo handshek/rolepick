@@ -102,3 +102,21 @@ describe("page text can't forge the app's own markers in a prompt", () => {
     expect(seen[0]).not.toContain("[app]");
   });
 });
+
+describe("the local page can't be framed by another site", () => {
+  // A site the owner visits could show the page see-through in a frame and trick a click on Find jobs,
+  // which spends credits: the click comes from the page itself, so the Origin check lets it through.
+  test("every response forbids framing", async () => {
+    const { parseOptions } = await import("../src/options.ts");
+    const { App } = await import("../src/server.ts");
+    const parsed = parseOptions(["--cache-only"]);
+    if (!parsed.ok) throw new Error("options");
+    const app = new App(parsed.opts, {} as never);
+    const port = 4317;
+    const get = (path: string, host = `localhost:${port}`) => app.handle(new Request(`http://localhost:${port}${path}`, { headers: { host } }), "/nonexistent-dist", port);
+    for (const res of [await get("/"), await get("/runs/2026-01-01T00-00-00-000Z"), await get("/api/state"), await get("/api/state", "evil.example")]) {
+      expect(res.headers.get("x-frame-options")).toBe("DENY");
+      expect(res.headers.get("content-security-policy")).toContain("frame-ancestors 'none'");
+    }
+  });
+});
