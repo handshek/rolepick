@@ -321,3 +321,90 @@ test("the default cap grows with the boards; --max-credits is a hard cap", () =>
   expect(given.ok && given.opts.capSet).toBe(true);
   expect(dflt.ok && dflt.opts.capSet).toBe(false);
 });
+
+describe("the second look on an Apply", () => {
+  const POST = "https://acme.example.com/jobs/1";
+  const LIST = "https://board.example.com/jobs";
+  const cand = { job: { title: "Frontend Engineer", company: "Acme", url: POST, listingUrl: LIST, from: "page" }, fit: "strong", why: "" } as const;
+  const vc = (check: string, quote: string, url: string, kind?: "tag") => ({ check, status: "meets", quote, url, kind, note: "", grounding: "grounded", modelStatus: "meets" });
+  const out = (claims: unknown[]) => ({ claims, summary: "", pages: [{ url: POST, title: "", markdown: "" }], snippets: [], stats: { toolCalls: 0, modelCalls: 0, credits: 0, ms: 0, finished: true, challenged: false } }) as never;
+  // Says no to every quote that contains `bad`, yes to the rest; records what it was shown.
+  const secondLook = (bad: string) => scriptedModel((_s, all) => [json({ answers: [...all.matchAll(/#(\d+)\nClaim: [^\n]*\nQuote: "([^"]*)"/g)].map((m) => ({ n: Number(m[1]), supports: !m[2]!.includes(bad), why: "doesn't say" })) })]);
+
+  test("checks the sentence the Apply rests on, not a board tag the verdict set aside", async () => {
+    const { judge } = await import("../src/judge.ts");
+    const claims = [
+      vc("location", "This role is open to engineers living anywhere in India.", POST),
+      vc("location", "Anywhere in the World", LIST, "tag"),
+      vc("live", "We are accepting applications for this role.", POST),
+    ];
+    const { model, seen } = secondLook("living anywhere in India");
+    const r = await judge(cand, out(claims), model, new Usage("x"));
+    expect(seen[0]).not.toContain("Anywhere in the World");
+    expect(r.bucket).toBe("maybe");
+    expect(r.reasons[0]).toContain("location: quote doesn't support it");
+  });
+
+  test("an apply button on the board's list page can't stand in for the posting's own open quote", async () => {
+    const { judge } = await import("../src/judge.ts");
+    const claims = [
+      vc("location", "This role is open to engineers living anywhere in India.", POST),
+      vc("live", "We are accepting applications for this role.", POST),
+      vc("live", "Apply Now", LIST),
+    ];
+    const r = await judge(cand, out(claims), secondLook("accepting applications").model, new Usage("x"));
+    expect(r.bucket).toBe("maybe");
+    expect(r.reasons[0]).toContain("live: quote doesn't support it");
+  });
+});
+
+describe("after a stop, nothing more is spent", () => {
+  // The web server outlives a stopped run, so work still in flight would keep spending after the report.
+  const stopAt = (when: (system: string, all: string) => boolean) => {
+    const { web, model: base } = world({ quoteCheckSays: true });
+    const stop = new AbortController();
+    const after: string[] = [];
+    const model = new MockLanguageModelV4({
+      doGenerate: async (opts: any) => {
+        const { system, all } = promptText(opts.prompt);
+        if (stop.signal.aborted) after.push(system.slice(0, 40));
+        if (!stop.signal.aborted && when(system, all)) stop.abort();
+        await Bun.sleep(1);
+        return (base as any).doGenerate(opts);
+      },
+    });
+    return { web, model, stop, after };
+  };
+
+  test("a check in flight makes no more paid calls or model calls once stopped", async () => {
+    const { web, model, stop, after } = stopAt((system) => system.includes("You check one job posting"));
+    const r = await screenBoard(BOARD, { web, model, modelId: "x", profile, seen: new Seen("/tmp/job-screener-none.json"), trace: () => {}, signal: stop.signal }, opts);
+    await Bun.sleep(30);
+    expect(r.stopped).toBe(true);
+    expect(web.calls).toEqual([`scrape ${BOARD}`]);
+    expect(after).toEqual([]);
+    expect(web.budget.spent).toBe(r.creditsSpent);
+  });
+
+  test("a stop while the boards are read draws no shortlist", async () => {
+    const { web, model, stop, after } = stopAt((system) => system.includes("You read job-board pages"));
+    const r = await screenBoard(BOARD, { web, model, modelId: "x", profile, seen: new Seen("/tmp/job-screener-none.json"), trace: () => {}, signal: stop.signal }, opts);
+    await Bun.sleep(30);
+    expect(r.stopped).toBe(true);
+    expect(after).toEqual([]);
+  });
+
+  test("a stop while the boards are read reads no more of their pages (1 credit each)", async () => {
+    const P2 = `${BOARD}?page=2`;
+    const web = new FakeWeb({ [BOARD]: boardMd, [P2]: boardMd });
+    const stop = new AbortController();
+    const { model } = scriptedModel((system) => {
+      stop.abort();
+      return [json({ jobs: [{ title: "Frontend Engineer", company: "Acme", location: "Remote", pay: null, posted: null, url: A }], filterUrl: null, nextPages: [P2], lastPage: 2, statedTotal: null })];
+    });
+    const r = await screenBoard(BOARD, { web, model, modelId: "x", profile, seen: new Seen("/tmp/job-screener-none.json"), trace: () => {}, signal: stop.signal }, opts);
+    await Bun.sleep(30);
+    expect(r.stopped).toBe(true);
+    expect(web.calls).toEqual([`scrape ${BOARD}`]);
+  });
+});
