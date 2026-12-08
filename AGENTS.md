@@ -12,7 +12,7 @@ or a test whose message names the fix. A rule with nothing in the second column 
 | Rule | Enforced by | Fixed before in |
 |---|---|---|
 | No explainer text on the page: no caption, subtitle, eyebrow or helper line | `job-screener/no-explainer` in `bun run lint:web`: fixed sentences in Quartz caption slots (`AlertDescription` and the other `*Description`s), text under a `TableEmpty` title, fixed words in `PageHeaderDescription` or a `PageHeaderStat` detail, fields named `hint`, `caption`, `subtitle`, `eyebrow` | a1d994a, 4cfbc6c, 0d12ddc, fdef717 |
-| Controls are 28, 32 or 44px | `job-screener/control-height`: `size="xs"`, `size="icon-xs"`, `--control-xs` | d6944e7; one dated exception remains (the corner remove button on an own board) |
+| Controls are 28, 32 or 44px | `job-screener/control-height`: `size="xs"`, `size="icon-xs"`, `--control-xs` | d6944e7 |
 | No middle dot or em dash on the page, board names included | `web/test/server-text.test.tsx` renders Running and Results from what `src/progress.ts` and `src/summary.ts` produce. Quartz's `no-dot-separator` and `no-emoji-or-em-dash` warn on literals in JSX | b2b3072 |
 | Notes written for the terminal don't point to the report on the page | `web/test/server-text.test.tsx` | 9a9f33a |
 | The built page links everything from the root, so `/runs/<time>` loads | `test/page-links.test.ts` builds the page | ff3f66a |
