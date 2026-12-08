@@ -120,3 +120,37 @@ describe("the local page can't be framed by another site", () => {
     }
   });
 });
+
+describe("scraped text can't send terminal control codes", () => {
+  // A feed's "&#27;[2K" decodes to ESC [2K (erase the line): it could rewrite or hide lines of the report.
+  const evil = "Frontend Engineer\x1b]0;title set by a feed\x07\x1b[2K\x1b[1G\rAPPLY now\x9b2J";
+  const run = (): import("../src/run.ts").RunReport => ({
+    board: "b", startedAt: "", model: "m", strategy: [`read ${evil}`], jobsOnBoard: 1, seenBefore: [], skippedNote: "", creditsSpent: 1, creditCap: 50, usage: { calls: 0, input: 0, output: 0, dollars: 0 }, ms: 1, violations: [],
+    results: [{ job: { title: evil, company: `Acme${evil}`, location: evil, url: "https://acme.example.com/job/1", from: "feed" }, fit: "strong", bucket: "maybe", reasons: [`location not confirmed: "${evil}"`], toCheck: evil, claims: [], summary: evil, pages: [], stats: { toolCalls: 0, modelCalls: 0, credits: 0, ms: 0, finished: true, challenged: false } }],
+  }) as never;
+  const controls = /[\x00-\x08\x0b-\x1f\x7f-\x9f]/;
+  const plain = (s: string) => s.replace(/\x1b\[[0-9;]*m/g, "").replace(/\x1b\]8;;[^\x1b]*\x1b\\/g, ""); // the report's own colors and links
+
+  test("a feed's title keeps its control codes up to the report, so the report must drop them", async () => {
+    const { parseFeed } = await import("../src/feed.ts");
+    const [j] = parseFeed(`<rss><item><title>Acme: Engineer&#27;[2K</title><link>https://acme.example.com/job/1</link></item></rss>`, "https://b.example/feed");
+    expect(j!.title).toContain("\x1b");
+    const { terminal, markdown } = await import("../src/report.ts");
+    expect(plain(terminal(run()))).not.toMatch(controls);
+    expect(markdown(run())).not.toMatch(controls);
+  });
+
+  test("the live view drops them from events too", async () => {
+    const { LiveView } = await import("../src/ui.ts");
+    const { Budget } = await import("../src/web.ts");
+    const { Usage } = await import("../src/llm.ts");
+    let out = "";
+    const view = new LiveView({ board: "b", model: "m", maxJobs: 5, budget: new Budget(5), usage: new Usage("x"), out: { write: (s: string) => ((out += s), true), isTTY: false } as never });
+    view.start();
+    view.on({ kind: "board_error", board: evil, error: evil } as never);
+    view.on({ kind: "check_start", job: "https://acme.example.com/job/1", title: evil, company: evil } as never);
+    view.on({ kind: "web", call: "scrape", key: `https://x.example/${evil}` } as never);
+    view.stop?.();
+    expect(plain(out)).not.toMatch(controls);
+  });
+});

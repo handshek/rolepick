@@ -5,6 +5,17 @@ import type { Bucket } from "./types.ts";
 
 export type Colors = ReturnType<typeof createColors>;
 
+/** C0 and C1 control codes but tab and newline (ESC, BEL, CR…). In text from the web they could rewrite or hide lines of the terminal. */
+const CONTROLS = /[\x00-\x08\x0b-\x1f\x7f-\x9f]/g;
+
+/** A copy of `v` with every string in it free of control codes. */
+export function noControls<T>(v: T): T {
+  if (typeof v === "string") return v.replace(CONTROLS, "") as T;
+  if (Array.isArray(v)) return v.map(noControls) as T;
+  if (v && typeof v === "object" && Object.getPrototypeOf(v) === Object.prototype) return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, noControls(x)])) as T;
+  return v;
+}
+
 /** Fixed width (7) so names line up. */
 export const badge = (c: Colors, b: Bucket) => (b === "apply" ? c.bold(c.green("APPLY  ")) : b === "maybe" ? c.bold(c.yellow("MAYBE  ")) : c.dim("skip   "));
 
