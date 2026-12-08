@@ -23,6 +23,7 @@ import type { Job, Page, Profile, TraceEvent } from "./types.ts";
 import type { Web } from "./web.ts";
 import type { Usage } from "./llm.ts";
 import { urlKey } from "./verify.ts";
+import { defang } from "./agent.ts";
 import { feedLinks, parseFeed } from "./feed.ts";
 import { readAts } from "./ats.ts";
 import { DEFAULT_WHERE, phrases } from "./search.ts";
@@ -366,9 +367,9 @@ export async function extract(page: Page, d: Pick<BoardDeps, "model" | "usage" |
         maxOutputTokens: 32_000,
         prompt: `Target roles (for choosing filterUrl only): ${d.profile.roles.join("; ")}.${whereLine(d.profile)}
 
-Board page ${page.url} (${label}), title "${page.title}":
+Board page ${page.url} (${label}), title "${defang(page.title)}":
 <<<PAGE
-${text}
+${defang(text)}
 PAGE>>>`,
       });
       d.usage.add(r.usage);
