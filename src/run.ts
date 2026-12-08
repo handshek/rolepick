@@ -85,7 +85,8 @@ export async function screenBoards(refs: BoardRef[], deps: Deps, o: RunOptions):
   const t0 = Date.now();
   const single = refs.length === 1;
   const usage = deps.usage ?? new Usage(deps.modelId); // passed in so a live view can show cost as it grows
-  const { web, model, profile, trace } = deps;
+  const { model, profile, trace } = deps;
+  const web = stoppable(deps.web, deps.signal);
   const report: RunReport = {
     board: single ? refs[0]!.url : refs.map((r) => r.name).join(", "),
     boards: [],
@@ -274,6 +275,23 @@ function poolJobs(lists: { name: string; jobs: Job[] }[], single: boolean): Job[
     }
   }
   return out;
+}
+
+/**
+ * The run's web, refusing paid calls once the run is stopped. The web server outlives a stopped run,
+ * so a board still being read or a check still going would otherwise keep spending credits.
+ */
+function stoppable(web: Web, signal?: AbortSignal): Web {
+  if (!signal) return web;
+  const paid = <A extends unknown[], R>(f: (...a: A) => Promise<R>) => (...a: A): Promise<R> => (signal.aborted ? Promise.reject(new Error("the run was stopped")) : f(...a));
+  return {
+    budget: web.budget,
+    scrape: paid(web.scrape.bind(web)),
+    search: paid(web.search.bind(web)),
+    map: paid(web.map.bind(web)),
+    fetchRaw: web.fetchRaw.bind(web),
+    linkStatus: web.linkStatus?.bind(web),
+  };
 }
 
 async function pool<T, R>(items: T[], n: number, fn: (x: T) => Promise<R>): Promise<R[]> {

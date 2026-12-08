@@ -393,4 +393,18 @@ describe("after a stop, nothing more is spent", () => {
     expect(r.stopped).toBe(true);
     expect(after).toEqual([]);
   });
+
+  test("a stop while the boards are read reads no more of their pages (1 credit each)", async () => {
+    const P2 = `${BOARD}?page=2`;
+    const web = new FakeWeb({ [BOARD]: boardMd, [P2]: boardMd });
+    const stop = new AbortController();
+    const { model } = scriptedModel((system) => {
+      stop.abort();
+      return [json({ jobs: [{ title: "Frontend Engineer", company: "Acme", location: "Remote", pay: null, posted: null, url: A }], filterUrl: null, nextPages: [P2], lastPage: 2, statedTotal: null })];
+    });
+    const r = await screenBoard(BOARD, { web, model, modelId: "x", profile, seen: new Seen("/tmp/job-screener-none.json"), trace: () => {}, signal: stop.signal }, opts);
+    await Bun.sleep(30);
+    expect(r.stopped).toBe(true);
+    expect(web.calls).toEqual([`scrape ${BOARD}`]);
+  });
 });
