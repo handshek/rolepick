@@ -5,16 +5,19 @@ import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { writeAtomic } from "./web.ts";
 import { isLevel } from "./levels.ts";
-import { cleanRoles, cleanSearch, emptySearch, type Search } from "./search.ts";
+import { cleanRoles, cleanSearch, emptySearch, type Region, type Search } from "./search.ts";
 import { urlKey } from "./verify.ts";
 
-export type BoardRef = { name: string; url: string; note?: string };
+/** `fits` and `regions` (picked boards only): the role groups and regions a board is for; none means any (recommend.ts). */
+export type BoardRef = { name: string; url: string; note?: string; fits?: string[]; regions?: Region[] };
 export type OwnBoard = BoardRef & { addedAt: string; jobsWhenAdded: number };
 /** How a board's jobs came out in the last run that screened it. */
 export type LastResult = { at: string; apply: number; maybe: number; skip: number };
 export type Saved = {
   own: OwnBoard[];
   selection: string[];
+  /** The selection was ticked by hand. Otherwise the home page ticks the boards that suit the search. */
+  selectionByHand: boolean;
   last: Record<string, LastResult>;
   /** The last search on the home page (roles, levels, workplaces, regions). */
   search: Search;
@@ -32,7 +35,7 @@ export function pickedBoards(repo: string): BoardRef[] {
   return list.filter((b) => b && typeof b.name === "string" && /^https?:\/\//.test(b.url ?? ""));
 }
 
-const EMPTY = (): Saved => ({ own: [], selection: [], last: {}, search: emptySearch(), ownRoles: [] });
+const EMPTY = (): Saved => ({ own: [], selection: [], selectionByHand: false, last: {}, search: emptySearch(), ownRoles: [] });
 
 /** The person's own boards, last selection and last results. A missing or broken file is a fresh start. */
 export function loadSaved(file: string): Saved {
@@ -41,7 +44,7 @@ export function loadSaved(file: string): Saved {
     const d = JSON.parse(readFileSync(file, "utf8"));
     // Files from before the search was saved kept only one `level`; it becomes the search's levels.
     const search = d.search ? cleanSearch(d.search) : { ...emptySearch(), levels: isLevel(d.level) ? [d.level] : [] };
-    return { own: Array.isArray(d.own) ? d.own : [], selection: Array.isArray(d.selection) ? d.selection : [], last: d.last && typeof d.last === "object" ? d.last : {}, search, ownRoles: cleanOwnRoles(d.ownRoles) };
+    return { own: Array.isArray(d.own) ? d.own : [], selection: Array.isArray(d.selection) ? d.selection : [], selectionByHand: d.selectionByHand === true, last: d.last && typeof d.last === "object" ? d.last : {}, search, ownRoles: cleanOwnRoles(d.ownRoles) };
   } catch {
     return EMPTY();
   }

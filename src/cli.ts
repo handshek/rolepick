@@ -76,6 +76,7 @@ async function terminalRun() {
       process.exit(0);
     }
     saved.selection = done.boards.map((b) => b.url);
+    saved.selectionByHand = true; // ticked in the checklist
     saveSaved(SAVED, saved);
     refs = done.boards;
   }

@@ -38,6 +38,9 @@ there, then gets out of the way. The page does the work; it doesn't describe the
   The design is the Doop frames "Role picker · open" and "Role picker · typing, adding, empty"; the code is
   `web/app/search-bar.tsx`. Upload resume sits under the bar. Under 1024px the bar stacks, each field at full width:
   a row there would cut the pickers or leave Role no room.
+- Boards: one grid of cards until a role is ticked. Then two grids: "For your search" (ticked, in order of fit) and,
+  under a hairline rule, "More boards". Each grid has a small text-2 heading with its count in text-3. No other
+  wash or colour sets the first grid apart.
 
 ## Surfaces
 

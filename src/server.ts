@@ -149,9 +149,9 @@ export class App {
   state(): State {
     const saved = loadSaved(SAVED);
     const ticked = new Set(saved.selection.map(urlKey));
-    const boards: BoardRow[] = allBoards(pickedBoards(REPO), saved).map((b) => ({ name: b.name, url: b.url, note: b.note, own: b.own, selected: ticked.has(urlKey(b.url)), last: saved.last[urlKey(b.url)] }));
+    const boards: BoardRow[] = allBoards(pickedBoards(REPO), saved).map((b) => ({ name: b.name, url: b.url, note: b.note, own: b.own, fits: b.fits, regions: b.regions, selected: ticked.has(urlKey(b.url)), last: saved.last[urlKey(b.url)] }));
     const { maxJobs, maxCredits, model, cacheOnly } = this.o;
-    return { boards, roles: this.o.roles ?? this.o.profile.roles, search: saved.search, ownRoles: saved.ownRoles, settings: { maxJobs, maxCredits, model, cacheOnly }, run: this.run.view() };
+    return { boards, roles: this.o.roles ?? this.o.profile.roles, search: saved.search, selectionByHand: saved.selectionByHand, ownRoles: saved.ownRoles, settings: { maxJobs, maxCredits, model, cacheOnly }, run: this.run.view() };
   }
 
   private async api(req: Request, path: string): Promise<Response> {
@@ -255,6 +255,7 @@ export class App {
     const search = cleanSearch(body);
     if (!search.roles.length) return json({ error: "Pick at least one role." }, 400);
     saved.selection = refs.map((r) => r.url);
+    saved.selectionByHand = body.byHand === true;
     saved.search = search;
     saveSaved(SAVED, saved);
 
