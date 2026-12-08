@@ -129,7 +129,7 @@ export function Home({ state, onState, onStarted, onBack, again }: { state: Stat
           ref={bar}
           aria-label="Search"
           data-delay="1"
-          className="home-rise mt-8 flex flex-col gap-1 rounded-frame bg-page p-1 frame sm:flex-row sm:items-center"
+          className="home-rise mt-8 flex flex-col gap-1 rounded-frame bg-page p-1 frame lg:flex-row lg:items-center"
           onSubmit={(e) => {
             e.preventDefault();
             start();
@@ -145,28 +145,29 @@ export function Home({ state, onState, onStarted, onBack, again }: { state: Stat
               setFromResume((f) => ({ ...f, roles: false }));
             }}
           />
-          {/* A phone stacks every field at full width, as a booking site does; three in a row would cut "Any workplace". */}
-          <div className="flex flex-col gap-1 sm:contents">
-            <span aria-hidden className="h-6 w-px shrink-0 bg-line-row max-sm:hidden" />
+          {/* A phone stacks every field at full width, as a booking site does; three in a row would cut "Any workplace".
+              The row starts at 1024px, where the 880px column fits it: narrower, the pickers and Find jobs leave Role no room. */}
+          <div className="flex flex-col gap-1 lg:contents">
+            <span aria-hidden className="hidden h-6 w-px shrink-0 bg-line-row lg:block" />
             <PickMenu
               name="Level"
               options={LEVELS}
               value={search.levels}
               summary={levelsLabel(search.levels)}
               fromResume={fromResume.levels}
-              className="sm:w-34 sm:flex-none"
+              className="lg:w-34 lg:flex-none"
               onChange={(v: LevelId[]) => {
                 set("levels", v);
                 setFromResume((f) => ({ ...f, levels: false }));
               }}
             />
-            <span aria-hidden className="h-6 w-px shrink-0 bg-line-row max-sm:hidden" />
-            <PickMenu name="Workplace" options={WORKPLACES} value={search.workplaces} summary={workplaceLabel(search.workplaces)} className="sm:w-38 sm:flex-none" onChange={(v: Workplace[]) => set("workplaces", v)} />
-            <span aria-hidden className="h-6 w-px shrink-0 bg-line-row max-sm:hidden" />
-            <PickMenu name="Region" options={REGIONS} value={search.regions} summary={regionLabel(search.regions)} className="sm:w-36 sm:flex-none" onChange={(v: Region[]) => set("regions", v)} />
+            <span aria-hidden className="hidden h-6 w-px shrink-0 bg-line-row lg:block" />
+            <PickMenu name="Workplace" options={WORKPLACES} value={search.workplaces} summary={workplaceLabel(search.workplaces)} className="lg:w-38 lg:flex-none" onChange={(v: Workplace[]) => set("workplaces", v)} />
+            <span aria-hidden className="hidden h-6 w-px shrink-0 bg-line-row lg:block" />
+            <PickMenu name="Region" options={REGIONS} value={search.regions} summary={regionLabel(search.regions)} className="lg:w-36 lg:flex-none" onChange={(v: Region[]) => set("regions", v)} />
           </div>
 
-          <Button type="submit" size="lg" disabled={!ready} pending={starting} pendingLabel="Starting" className="shrink-0 max-sm:w-full">
+          <Button type="submit" size="lg" disabled={!ready} pending={starting} pendingLabel="Starting" className="w-full shrink-0 lg:w-auto">
             Find jobs
           </Button>
         </form>
@@ -180,7 +181,7 @@ export function Home({ state, onState, onStarted, onBack, again }: { state: Stat
               <span className="truncate">{resumeName}</span>
               <Button
                 variant="ghost"
-                size="icon-xs"
+                size="icon-sm"
                 aria-label="Remove resume"
                 onClick={() => {
                   setResumeName(undefined);
@@ -232,7 +233,7 @@ export function Home({ state, onState, onStarted, onBack, again }: { state: Stat
               }}
             />
           )}
-          <ul aria-label="Boards" className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+          <ul aria-label="Boards" className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
             {state.boards.map((b) => (
               <BoardCard
                 key={b.url}
@@ -288,18 +289,20 @@ function BarButton({ show, setBar, disabled, pending, onClick, onBack }: { show:
 function BoardCard({ board: b, ticked, onTick, onRemove }: { board: BoardRow; ticked: boolean; onTick: (on: boolean) => void; onRemove: () => void }) {
   const { site, section } = boardParts(b.name);
   const host = useHost(b.name);
+  // Read aloud without the middle dot of the board's name.
+  const spoken = section ? `${site}, ${section}` : site;
   return (
     <li className={cn("relative flex h-15 items-center rounded-frame bg-page frame", ticked && "[--frame-color:var(--ink)]")}>
-      <label className="flex h-full min-w-0 flex-1 cursor-pointer items-center gap-3 rounded-frame ps-4 pe-4 hover:bg-hover">
+      <label className="flex h-full min-w-0 flex-1 cursor-pointer items-center gap-3 rounded-frame ps-4 pe-4 hover:bg-hover active:bg-pressed">
         <BoardIcon host={host} name={site} size={20} />
         <span className="flex min-w-0 flex-1 flex-col">
           <span className="truncate type-label">{site}</span>
           {section && <span className="truncate type-body-sm text-text-2">{section}</span>}
         </span>
-        <Checkbox checked={ticked} onCheckedChange={(v) => onTick(v === true)} aria-label={b.name} />
+        <Checkbox checked={ticked} onCheckedChange={(v) => onTick(v === true)} aria-label={spoken} />
       </label>
       {b.own && (
-        <Button variant="ghost" size="icon-xs" aria-label={`Remove ${b.name}`} className="absolute top-1 end-1 opacity-0 group-hover:opacity-100 focus-visible:opacity-100 [li:hover_&]:opacity-100" onClick={onRemove}>
+        <Button variant="ghost" size="icon-xs" aria-label={`Remove ${spoken}`} className="absolute top-1 end-1 opacity-0 focus-visible:opacity-100 pointer-coarse:opacity-100 [li:hover_&]:opacity-100" onClick={onRemove}>
           <Icon icon={Close} size={12} />
         </Button>
       )}

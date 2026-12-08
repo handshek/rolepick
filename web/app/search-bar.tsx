@@ -67,7 +67,7 @@ export function RolePicker({ value, onChange, own, onOwnChange, fromResume }: { 
       }}
     >
       {/* A segment of the bar, like Level: an open Button would turn ink, and the view's one ink fill is Find jobs. */}
-      <Combobox.Trigger aria-label={value.length ? `Roles: ${value.join(", ")}` : "Roles"} data-from-resume={fromResume || undefined} className="bar-segment min-w-0 sm:flex-1">
+      <Combobox.Trigger aria-label={value.length ? `Roles: ${value.join(", ")}` : "Roles"} data-from-resume={fromResume || undefined} className="bar-segment min-w-0 lg:flex-1">
         <span className={cn("truncate", !value.length && "text-text-3")}>{value.length ? value.join(", ") : "Role"}</span>
         <Icon icon={ChevronDown} size={12} className="text-text-3" />
       </Combobox.Trigger>

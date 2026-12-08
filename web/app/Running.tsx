@@ -16,6 +16,9 @@ import { BoardIcon, ResultIcon } from "./marks.tsx";
 import { useHost } from "./results/shared.tsx";
 import { Icon, CheckmarkFilled, CloseOutline } from "@/components/quartz/icon";
 
+/** "12,847" */
+const count = (n: number) => n.toLocaleString("en-US");
+
 const columns: ColumnDef<JobProgress, any>[] = [
   { accessorKey: "role", header: "Role", size: 220, cell: ({ getValue }) => <span className="truncate type-label">{getValue<string>()}</span> },
   { accessorKey: "company", header: "Company", size: 160, meta: { hideBelow: 560 }, cell: ({ getValue }) => <span className="truncate text-text-2">{getValue<string>()}</span> },
@@ -74,7 +77,7 @@ export function Running({ run }: { run: RunView }) {
           </PageHeaderActions>
         </PageHeaderRow>
         <PageHeaderStats aria-label="Progress">
-          <PageHeaderStat label="Jobs found" value={p.found ?? p.boards.reduce((n, b) => n + (b.jobs ?? 0), 0)} detail={p.found === undefined ? `${read} of ${p.boards.length} boards read` : undefined} />
+          <PageHeaderStat label="Jobs found" value={count(p.found ?? p.boards.reduce((n, b) => n + (b.jobs ?? 0), 0))} detail={p.found === undefined ? `${read} of ${p.boards.length} boards read` : undefined} />
           <PageHeaderStat label="Picked to check" value={p.shortlist?.picked ?? 0} />
           <PageHeaderStat label="Checked" value={checked} detail={p.jobs.length ? `of ${p.jobs.length}` : undefined} />
           <PageHeaderStat label="Credits" value={run.credits} detail={`of ${run.creditCap}`} />
@@ -138,8 +141,8 @@ export function Running({ run }: { run: RunView }) {
               <PanelBody>
                 <p className="px-3 py-2.5 type-body-sm text-text-2">
                   {p.shortlist.picked === undefined
-                    ? `Reading ${p.shortlist.considered} job titles for your roles.`
-                    : `Read ${p.shortlist.considered} titles and picked ${p.shortlist.picked}.${p.shortlist.seen ? ` ${p.shortlist.seen} were checked in an earlier run.` : ""}`}
+                    ? `Reading ${count(p.shortlist.considered)} job titles for your roles.`
+                    : `Read ${count(p.shortlist.considered)} titles and picked ${p.shortlist.picked}.${p.shortlist.seen ? ` ${count(p.shortlist.seen)} ${p.shortlist.seen === 1 ? "was" : "were"} checked in an earlier run.` : ""}`}
                 </p>
               </PanelBody>
             </Panel>
@@ -159,8 +162,8 @@ function BoardRow({ b }: { b: RunView["progress"]["boards"][number] }) {
       <ItemContent>
         <ItemTitle>
           <span className="flex min-w-0 flex-wrap gap-x-2">
-            <span>{site}</span>
-            {section && <span className="text-text-3">{section}</span>}
+            <span className="max-w-full truncate">{site}</span>
+            {section && <span className="max-w-full truncate text-text-3">{section}</span>}
           </span>
         </ItemTitle>
       </ItemContent>
@@ -169,7 +172,7 @@ function BoardRow({ b }: { b: RunView["progress"]["boards"][number] }) {
       ) : b.status === "done" ? (
         <span className="inline-flex items-center gap-1.5 type-body-sm text-text-2">
           <Icon icon={CheckmarkFilled} className="mark-ok" />
-          {b.jobs} jobs
+          {count(b.jobs ?? 0)} {b.jobs === 1 ? "job" : "jobs"}
         </span>
       ) : b.status === "failed" ? (
         <span data-status="fail" className="inline-flex items-center gap-1.5 type-body-sm text-fail-text">
