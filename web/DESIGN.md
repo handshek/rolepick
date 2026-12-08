@@ -28,7 +28,7 @@ there, then gets out of the way. The page does the work; it doesn't describe the
 - Width: the run and the results use `--container`. The home page, top bar included, is one centred 880px column.
 - Top bar: the name (a link home), the screen's own actions, then two secondary icon buttons, each named by its
   tooltip and opening a menu: saved jobs (briefcase) and past runs (clock). Each menu lists the newest eight and
-  ends in a link to its page, /saved or /runs. Then the theme switch. On a phone, Back to results steps aside
+  ends in a link to its page, /saved or /runs. Then the theme button: one secondary icon button that flips light and dark (a moon to go dark, a sun to go light). On a phone, Back to results steps aside
   while Find jobs is in the bar.
 - The home search bar is Role, Level, Workplace, Region, then Find jobs. Each picker is a bar segment that opens a
   list of tick rows (the row is the control; its box is a picture of Quartz's checkbox). Role's list has a search
@@ -65,7 +65,7 @@ stroke each, never a sharp chevron. Nothing may cut their soft edge: the blur's 
 (`filterUnits='userSpaceOnUse'`; the default is sized to the curve, not its stroke, and slices the inner side), and
 the box leaves the blurred stroke room on every side but the top. A soft light (a radial gradient of `--ink`, 35% in light, 25% in dark) moves under
 the same mask, so the pattern itself brightens where it passes. Below 1200px only a sliver would be left, and the
-brackets go. It sits behind everything and never inside a frame. This is the project's chosen exception to Quartz's
+brackets go. It sits behind everything and never inside a frame, fixed to the window: the boards scroll over it. This is the project's chosen exception to Quartz's
 no-gradient rule. The rules are `.home-bg` in `web/app/app.css`; the design is the Doop frame "BG study A2 · Brackets, further out".
 
 ## Motion (Emil Kowalski's rules)
