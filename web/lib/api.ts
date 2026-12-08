@@ -15,7 +15,8 @@ export const api = {
   addBoard: (url: string, jobs: number) => call<State>("POST", "/api/boards", { url, jobs }),
   removeBoard: (url: string) => call<State>("DELETE", "/api/boards", { url }),
   /** Starts a run on these boards with this search; the server remembers the search for next time. */
-  start: (urls: string[], search: Search) => call<State>("POST", "/api/run", { urls, ...search }),
+  /** `byHand`: the boards were ticked by hand, so next time they stay as they are. */
+  start: (urls: string[], search: Search, byHand: boolean) => call<State>("POST", "/api/run", { urls, ...search, byHand }),
   /** Replaces the roles you added yourself, kept for next time. */
   ownRoles: (roles: string[]) => call<State>("POST", "/api/own-roles", { roles }),
   /** Reads a resume (PDF or text) and says which roles and level to search. The file isn't kept. */

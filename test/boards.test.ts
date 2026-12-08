@@ -158,11 +158,12 @@ describe("what's saved", () => {
   });
   test("own boards, the selection and last results survive a save; a broken file starts fresh", async () => {
     const file = join(mkdtempSync(join(tmpdir(), "js-boards-")), "boards.json");
-    const empty = { own: [], selection: [], last: {}, search: { roles: [], levels: [], workplaces: [], regions: [] }, ownRoles: [] };
+    const empty = { own: [], selection: [], selectionByHand: false, last: {}, search: { roles: [], levels: [], workplaces: [], regions: [] }, ownRoles: [] };
     expect(loadSaved(file)).toEqual(empty);
     const search = { roles: ["AI engineer"], levels: ["mid", "senior"] as LevelId[], workplaces: ["remote"] as Workplace[], regions: ["europe"] as Region[] };
-    saveSaved(file, { ...empty, own: [{ name: "x", url: "https://x.example.com/", addedAt: "", jobsWhenAdded: 3 }], selection: ["https://x.example.com/"], search, ownRoles: ["Design engineer"] });
+    saveSaved(file, { ...empty, own: [{ name: "x", url: "https://x.example.com/", addedAt: "", jobsWhenAdded: 3 }], selection: ["https://x.example.com/"], selectionByHand: true, search, ownRoles: ["Design engineer"] });
     expect(loadSaved(file).own).toHaveLength(1);
+    expect(loadSaved(file).selectionByHand).toBe(true);
     expect(loadSaved(file).search).toEqual(search);
     expect(loadSaved(file).ownRoles).toEqual(["Design engineer"]);
     await Bun.write(file, "{ broken");
