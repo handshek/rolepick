@@ -1,0 +1,152 @@
+// The one run the web page watches. It starts the run on its own Session (with the run's credit
+// cap), folds the pipeline's events into progress, tells whoever watches each time the run changes
+// (at most every 200ms while it goes), stops it, and keeps it across a server restart.
+// The server (server.ts) only routes requests to it.
+
+import { basename, dirname, join } from "node:path";
+import { readFileSync, rmSync, writeFileSync } from "node:fs";
+import type { Options } from "./options.ts";
+import { REPO } from "./options.ts";
+import type { BoardRef } from "./boards.ts";
+import type { RunView } from "./api.ts";
+import type { Search } from "./search.ts";
+import { Session } from "./session.ts";
+import { newProgress, onEvent } from "./progress.ts";
+import { summarize } from "./summary.ts";
+import { runCap } from "./estimate.ts";
+
+/** What a run needs from its Session. The real one spends credits; tests pass a stand-in. */
+export type RunSession = Pick<Session, "run"> & { budget: { max: number; spent: number }; usage: { dollars?: number } };
+
+type Current = RunView & { abort: AbortController; session?: RunSession; reportFile?: string; kept?: { credits: number; dollars?: number } };
+
+export class LiveRun {
+  private run?: Current;
+  private nextId = 1;
+  private watchers = new Set<(view: RunView | undefined) => void>();
+  private timer?: ReturnType<typeof setTimeout>;
+  private idle = new Set<() => void>();
+
+  constructor(
+    private o: Options,
+    private newSession: (o: Options) => RunSession = (o) => new Session(o),
+  ) {}
+
+  running(): boolean {
+    return this.run?.status === "running";
+  }
+
+  /** The run as the page sees it, or undefined before the first one. */
+  view(): RunView | undefined {
+    const r = this.run;
+    if (!r) return undefined;
+    const { abort, session, reportFile, kept, ...v } = r;
+    return { ...v, credits: kept?.credits ?? session?.budget.spent ?? 0, dollars: kept?.dollars ?? session?.usage.dollars };
+  }
+
+  /** The finished run's report.md, once it has one. */
+  reportFile(): string | undefined {
+    return this.run?.reportFile;
+  }
+
+  /**
+   * Starts screening `refs` with `search` (the caller has checked both, and that nothing is running).
+   * The page always skips jobs checked in the last 14 days.
+   */
+  start(refs: BoardRef[], search: Search) {
+    const session = this.newSession({ ...this.o, maxCredits: runCap(this.o.maxCredits, this.o.capSet, refs.length, this.o.maxJobs) });
+    const run: Current = {
+      id: this.nextId++,
+      status: "running",
+      startedAt: new Date().toISOString(),
+      boards: refs.map((r) => r.name),
+      roles: search.roles,
+      levels: search.levels,
+      workplaces: search.workplaces,
+      regions: search.regions,
+      model: this.o.model,
+      progress: newProgress(),
+      credits: 0,
+      creditCap: session.budget.max,
+      abort: new AbortController(),
+      session,
+    };
+    this.run = run;
+    session
+      .run(
+        refs,
+        (e) => {
+          onEvent(run.progress, e as { kind: string });
+          this.push();
+        },
+        { signal: run.abort.signal, roles: search.roles, levels: search.levels, where: search, fresh: false },
+      )
+      .then(({ report, dir }) => {
+        run.summary = summarize(report, this.o.cacheOnly, null);
+        run.reportFile = join(REPO, dir, "report.md");
+        run.reportPath = run.reportFile;
+        run.dir = basename(dir);
+      })
+      .catch((e: Error) => {
+        run.error = e.message.split("\n")[0];
+      })
+      .finally(() => {
+        run.status = "done";
+        this.push(true);
+        for (const f of this.idle) f();
+      });
+    this.push(true);
+  }
+
+  /** Stops a running run (the report is still written). False when nothing is running. A second stop quits the process. */
+  stop(): boolean {
+    if (this.run?.status !== "running") return false;
+    if (this.run.stopping) process.exit(130);
+    this.run.stopping = true;
+    this.run.abort.abort();
+    this.push();
+    return true;
+  }
+
+  /** Called when a run finishes (the restart after a server-code edit waits for this). */
+  onIdle(f: () => void) {
+    this.idle.add(f);
+  }
+
+  /** Hears the run each time it changes. Returns the way to stop hearing it. */
+  watch(f: (view: RunView | undefined) => void): () => void {
+    this.watchers.add(f);
+    return () => this.watchers.delete(f);
+  }
+
+  /** The last run, carried across a restart so the page keeps showing its results. */
+  keep(file: string) {
+    const v = this.view();
+    if (v) writeFileSync(file, JSON.stringify(v));
+  }
+
+  /** Takes back a run kept by `keep`, and removes the file. */
+  restore(file: string) {
+    try {
+      const v = JSON.parse(readFileSync(file, "utf8")) as RunView;
+      // Runs kept before RunView had `dir` still name their folder in the report's path.
+      const dir = v.dir ?? (v.reportPath ? basename(dirname(v.reportPath)) : undefined);
+      this.run = { ...v, dir, abort: new AbortController(), reportFile: v.reportPath, kept: { credits: v.credits, dollars: v.dollars } };
+      this.nextId = (Number(v.id) || 0) + 1;
+    } catch {}
+    rmSync(file, { force: true });
+  }
+
+  private push(now = false) {
+    const flush = () => {
+      this.timer = undefined;
+      const v = this.view();
+      for (const f of this.watchers) f(v);
+    };
+    if (now) {
+      if (this.timer) clearTimeout(this.timer);
+      return flush();
+    }
+    this.timer ??= setTimeout(flush, 200);
+  }
+}
