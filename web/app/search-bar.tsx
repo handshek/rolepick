@@ -160,7 +160,7 @@ function PickBox() {
 /** Level, Workplace or Region: a bar segment that opens a menu of tick rows. Several can be ticked; none means any. */
 export function PickMenu<T extends string>({ name, options, value, onChange, summary, fromResume, className }: { name: string; options: { id: T; label: string }[]; value: T[]; onChange: (v: T[]) => void; summary: string; fromResume?: boolean; className?: string }) {
   return (
-    <DropdownMenu>
+    <DropdownMenu modal={false}>
       <DropdownMenuTrigger aria-label={`${name}: ${summary}`} data-from-resume={fromResume || undefined} className={cn("bar-segment min-w-0", className)}>
         <span className="truncate">{summary}</span>
         <Icon icon={ChevronDown} size={12} className="text-text-3" />
