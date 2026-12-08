@@ -30,8 +30,9 @@ import { DEFAULT_WHERE, lc, phrases, type Where } from "./search.ts";
 const get = (cs: VerifiedClaim[], check: VerifiedClaim["check"]) => cs.filter((c) => c.check === check);
 
 /**
- * `basis` = the claims a skip rests on (the surviving conflicts), so the second look checks the
- * quote that actually decided it and not one the rules already overruled.
+ * `basis` = the claims a skip or an apply rests on (the surviving conflicts; for an apply, the place
+ * sentences and the open quotes), so the second look checks the quotes that actually decided it and
+ * not a tag or a board's button the rules already set aside.
  * `company` = the employer's name, to recognise its own site.
  */
 export type Decision = { bucket: Bucket; reasons: string[]; basis: VerifiedClaim[] };
@@ -127,7 +128,8 @@ function decideResolved(remote: VerifiedClaim[], live: VerifiedClaim[], fit: Ver
   const explicitPlace = off || remote.some((c) => c.status === "meets" && c.kind !== "tag");
   if (explicitPlace && has(live, "meets")) {
     if (has(fit, "conflicts")) return { bucket: "maybe", reasons: [`${off ? "still open" : `${lc(phrases(where).yes)} and still open`}, but the role looks like a mismatch`, ...reasons], basis: [] };
-    return { bucket: "apply", reasons: [off ? "still open, quoted" : REASON.apply(where), ...reasons], basis: [] };
+    const basis = [...remote.filter((c) => c.status === "meets" && c.kind !== "tag"), ...live.filter((c) => c.status === "meets")];
+    return { bucket: "apply", reasons: [off ? "still open, quoted" : REASON.apply(where), ...reasons], basis };
   }
   if (!off && has(remote, "meets") && !explicitPlace) reasons.push(REASON.tagOnly(where));
   else if (!off && !has(remote, "meets")) reasons.push(REASON.unconfirmed(where));
@@ -203,8 +205,12 @@ export function parsePayUsd(text?: string): number | undefined {
     const v = Number(n);
     return u === "k" ? v * 1e3 : u === "m" ? v * 1e6 : u && u.startsWith("l") ? v * 1e5 : v;
   });
-  const top = Math.max(...nums.filter((n) => n >= 1000));
+  // Pay is a number of 1,000 or more, except hourly pay like "$23-34/hr" or "$80 - $100 an hour".
+  // A yearly figure next to "40 hours a week" stays yearly.
+  const big = nums.filter((n) => n >= 1000);
+  const hourly = !big.length && /hour|\/\s*hr?\b/.test(t);
+  const top = Math.max(...(hourly ? nums.filter((n) => n >= 5) : big));
   if (!Number.isFinite(top)) return undefined;
-  const perYear = /month|\/mo\b|monthly/.test(t) ? top * 12 : /hour|\/hr\b/.test(t) ? top * 2000 : top;
+  const perYear = hourly ? top * 2000 : /month|\/\s*mo\b/.test(t) ? top * 12 : top;
   return Math.round(perYear * FX[cur]!);
 }
