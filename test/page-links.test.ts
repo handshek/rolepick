@@ -1,12 +1,12 @@
 // The page is served at /, /saved, /runs and /runs/<time>. A relative link ("./chunk.js") in the built HTML
 // resolves against the path, so at /runs/<time> it asks for /runs/chunk.js and the page loads blank. ff3f66a fixed
-// that by building with publicPath "/" and writing the extra CSS links from the root (buildPage in src/server.ts).
+// that by building with publicPath "/" and writing the extra CSS links from the root (buildPage in src/page.ts).
 
 import { expect, test } from "bun:test";
 import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { buildPage } from "../src/server.ts";
+import { buildPage } from "../src/page.ts";
 
 test("every script and stylesheet the built page loads is linked from the root", async () => {
   const dir = mkdtempSync(join(tmpdir(), "job-screener-page-"));
