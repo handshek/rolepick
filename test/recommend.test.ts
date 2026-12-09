@@ -16,6 +16,9 @@ describe("which boards suit a search", () => {
     expect([...groupsOf(["Product designer"])]).toEqual(["Design"]);
     expect([...groupsOf(["Senior Shopify developer"])]).toEqual(["Engineering"]);
     expect([...groupsOf(["Head of growth marketing"])]).toEqual(["Marketing and sales"]);
+    expect([...groupsOf(["Senior technical recruiter"])]).toEqual(["People and finance"]);
+    expect([...groupsOf(["Hardware engineer"])]).toEqual(["Hardware"]);
+    expect([...groupsOf(["Embedded software engineer"])]).toEqual(["Engineering", "Hardware"]);
     expect([...groupsOf(["Chief vibes officer"])]).toEqual([]);
   });
 
@@ -34,9 +37,17 @@ describe("which boards suit a search", () => {
 
   test("a designer with no region: design boards first, every region board suits, engineering boards go below", () => {
     const { first, rest } = splitBoards(picked, ["Product designer"], []);
-    expect(names(first).slice(0, 4)).toEqual(["We Work Remotely · Design", "Dribbble · Design jobs", "YC startups · Design", "Get on Board · Design"]);
+    expect(names(first).slice(0, 6)).toEqual(["We Work Remotely · Design", "Dribbble · Design jobs", "YC startups · Design", "Wellfound · Product designer", "Himalayas · Product designer", "Get on Board · Design"]);
     expect(names(first)).toContain("Himalayas · Europe");
     expect(names(rest)).toContain("We Work Remotely · Front-end");
+  });
+
+  test("a recruiter: people and finance boards first; a hardware engineer: hardware boards first, no software boards", () => {
+    const recruiter = splitBoards(picked, ["Recruiter"], []);
+    expect(names(recruiter.first).slice(0, 5)).toEqual(["Remotive · Human resources", "Remotive · Finance", "Himalayas · Recruiter", "Himalayas · Accountant", "We Work Remotely · Management and finance"]);
+    const hardware = splitBoards(picked, ["Hardware engineer"], []);
+    expect(names(hardware.first).slice(0, 4)).toEqual(["Wellfound · Hardware", "Himalayas · Hardware engineer", "Built In · Remote hardware", "Open Robotics · Jobs"]);
+    expect(names(hardware.rest)).toContain("We Work Remotely · Front-end");
   });
 
   test("your own boards always come first", () => {

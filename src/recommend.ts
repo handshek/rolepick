@@ -18,6 +18,8 @@ const WORDS: [RegExp, string][] = [
   [/\b(product|program|project) (manager|owner|lead)\b/i, "Product and program"],
   [/\b(marketing|marketer|sales|seo|content|growth|account executive|business development|copywriter)\b/i, "Marketing and sales"],
   [/\b(support|success|operations|ops|community)\b/i, "Operations and support"],
+  [/\b(recruit\w*|talent|hr|human resources|payroll|accountant|accounting|bookkeep\w*|finance|financial|tax)\b/i, "People and finance"],
+  [/\b(hardware|firmware|embedded|robotics|mechanical|electrical|manufacturing|fpga|asic|pcb)\b/i, "Hardware"],
 ];
 
 /** The role groups a search's roles belong to. */
@@ -25,8 +27,14 @@ export function groupsOf(roles: string[]): Set<string> {
   const out = new Set<string>();
   for (const role of roles) {
     const g = GROUP_OF.get(role.trim().toLowerCase());
-    if (g) out.add(g);
-    else for (const [re, group] of WORDS) if (re.test(role)) out.add(group);
+    if (g) {
+      out.add(g);
+      continue;
+    }
+    const found = new Set(WORDS.filter(([re]) => re.test(role)).map(([, group]) => group));
+    // "Hardware engineer" is a hardware role: "engineer" alone doesn't make it software.
+    if (found.has("Hardware") && !/\bsoftware\b/i.test(role)) found.delete("Engineering");
+    for (const group of found) out.add(group);
   }
   return out;
 }
