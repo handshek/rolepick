@@ -14,8 +14,10 @@ export async function judge(c: Candidate, out: AgentOutput, model: LanguageModel
   const r = toResult(c, out, undefined, where);
 
   if (r.bucket === "apply") {
+    // Only the quotes the apply rests on: not a tag or a board's apply button the rules set aside.
+    const { basis } = decide(out.claims, c.job, where);
     trace({ job: c.job.url, kind: "quote_check_start" });
-    const qc = await quotesSupport(r.claims, model, usage, "meets", undefined, where);
+    const qc = await quotesSupport(basis, model, usage, "meets", undefined, where);
     trace({ job: c.job.url, kind: "quote_check", side: "meets", ...qc });
     return qc.ok ? r : toResult(c, out, { bucket: "maybe", reason: qc.problems.join("; ") }, where);
   }

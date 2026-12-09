@@ -46,6 +46,17 @@ describe("one past run", () => {
   });
 });
 
+describe("the list and the run agree", () => {
+  test("a Skip the board listed twice counts once in the list, as on the run's results page", () => {
+    const twice = { ...job("skip", "Backend"), job: { ...job("skip", "Backend").job, url: "https://acme.example.com/Backend?ref=2" } } as RunReport["results"][number];
+    const root = runs([job("apply", "Frontend"), job("skip", "Backend"), twice]);
+    const s = pastRun(root, DIR)!.summary!;
+    const [e] = listRuns(root);
+    expect([e!.apply, e!.maybe, e!.skip]).toEqual([s.apply, s.maybe, s.skip]);
+    expect(e!.skip).toBe(1);
+  });
+});
+
 describe("the list of runs", () => {
   const run = (root: string, dir: string, d: Record<string, unknown> | string) => {
     mkdirSync(join(root, dir), { recursive: true });
