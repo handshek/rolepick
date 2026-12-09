@@ -1,8 +1,9 @@
-// The top bar's two menus: saved jobs (the briefcase) and past runs (the clock). Each lists the newest few and ends
-// in a link to its page, /saved or /runs.
+// The top bar's two menus, their buttons joined in one button group: saved jobs (the briefcase) and past runs (the clock).
+// Each lists the newest few and ends in a link to its page, /saved or /runs.
 
 import type { RunEntry } from "../../src/api.ts";
 import { Button } from "@/components/quartz/ui/button";
+import { ButtonGroup } from "@/components/quartz/ui/button-group";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuGroup, DropdownMenuItem, DropdownMenuLabel, DropdownMenuLinkItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/quartz/ui/dropdown-menu";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/quartz/ui/tooltip";
 import { Briefcase, Icon, Time } from "@/components/quartz/icon";
@@ -16,19 +17,19 @@ const SHOWN = 8;
 export function NavMenus({ runs, onRuns, onJob }: { runs?: RunEntry[]; onRuns: () => void; onJob: (j: SavedJob) => void }) {
   return (
     <TooltipProvider>
-      <span className="flex items-center gap-1">
+      <ButtonGroup aria-label="Saved jobs and past runs">
         <SavedMenu onJob={onJob} />
         <RunsMenu runs={runs} onOpen={onRuns} />
-      </span>
+      </ButtonGroup>
     </TooltipProvider>
   );
 }
 
-/** The menu's icon button, named by its tooltip. */
+/** The menu's icon button, named by its tooltip. A cell of the group, so it renders straight into it, 36px wide. */
 function MenuButton({ icon, label }: { icon: typeof Time; label: string }) {
   return (
     <Tooltip>
-      <TooltipTrigger render={<DropdownMenuTrigger render={<Button variant="secondary" size="icon-sm" />} />}>
+      <TooltipTrigger render={<DropdownMenuTrigger render={<Button variant="secondary" size="icon-sm" className="w-9" />} />}>
         <Icon icon={icon} />
       </TooltipTrigger>
       <TooltipContent side="bottom">{label}</TooltipContent>

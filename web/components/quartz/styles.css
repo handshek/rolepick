@@ -287,7 +287,9 @@
 
 /* frame-shared: cells side by side with no gap (chip strip, toolbar, segmented control, pagination). Each cell draws
    its start, top and bottom edges and the last cell also its end, so no pixel is painted twice and a translucent edge
-   keeps its own alpha. Only the outer corners round. */
+   keeps its own alpha. Only the outer corners round. First and last skip what an open Base UI menu or popover puts
+   beside its trigger (a focus guard either side, and its portal's guards and aria-owns placeholder), so a trigger that
+   is a cell keeps its outer corner and edge. */
 @utility frame-shared {
   position: relative;
   border-radius: var(--radius-0);
@@ -295,9 +297,9 @@
     content: ""; position: absolute; inset: 0; pointer-events: none;
     border: 1px solid var(--frame-color, var(--line-control)); border-inline-end-width: 0; border-radius: inherit;
   }
-  &:first-child { border-start-start-radius: var(--radius-soft); border-end-start-radius: var(--radius-soft); }
-  &:last-child { border-start-end-radius: var(--radius-soft); border-end-end-radius: var(--radius-soft); }
-  &:last-child::before { border-inline-end-width: 1px; }
+  &:nth-child(1 of :not([data-base-ui-focus-guard], [aria-owns])) { border-start-start-radius: var(--radius-soft); border-end-start-radius: var(--radius-soft); }
+  &:nth-last-child(1 of :not([data-base-ui-focus-guard], [aria-owns])) { border-start-end-radius: var(--radius-soft); border-end-end-radius: var(--radius-soft); }
+  &:nth-last-child(1 of :not([data-base-ui-focus-guard], [aria-owns]))::before { border-inline-end-width: 1px; }
 }
 
 /* frame-shared-y: frame-shared for a column of cells (a vertical button group). Each cell draws its start, end and top
@@ -309,9 +311,9 @@
     content: ""; position: absolute; inset: 0; pointer-events: none;
     border: 1px solid var(--frame-color, var(--line-control)); border-block-end-width: 0; border-radius: inherit;
   }
-  &:first-child { border-start-start-radius: var(--radius-soft); border-start-end-radius: var(--radius-soft); }
-  &:last-child { border-end-start-radius: var(--radius-soft); border-end-end-radius: var(--radius-soft); }
-  &:last-child::before { border-block-end-width: 1px; }
+  &:nth-child(1 of :not([data-base-ui-focus-guard], [aria-owns])) { border-start-start-radius: var(--radius-soft); border-start-end-radius: var(--radius-soft); }
+  &:nth-last-child(1 of :not([data-base-ui-focus-guard], [aria-owns])) { border-end-start-radius: var(--radius-soft); border-end-end-radius: var(--radius-soft); }
+  &:nth-last-child(1 of :not([data-base-ui-focus-guard], [aria-owns]))::before { border-block-end-width: 1px; }
 }
 
 /* frame-ink: an ink edge on one control or cell, for hover, pressed and open (hover:frame-ink, aria-pressed:frame-ink).
