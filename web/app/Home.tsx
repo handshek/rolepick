@@ -180,6 +180,7 @@ export function Home({ state, onState, onStarted, onBack, again }: { state: Stat
               <span className="truncate">{resumeName}</span>
               <Button
                 variant="ghost"
+                // eslint-disable-next-line job-screener/control-height -- 24px: sits inside a line of small text under the bar; owner to decide, until 2027-01-31
                 size="icon-xs"
                 aria-label="Remove resume"
                 onClick={() => {
@@ -299,6 +300,7 @@ function BoardCard({ board: b, ticked, onTick, onRemove }: { board: BoardRow; ti
         <Checkbox checked={ticked} onCheckedChange={(v) => onTick(v === true)} aria-label={b.name} />
       </label>
       {b.own && (
+        // eslint-disable-next-line job-screener/control-height -- 24px: the corner remove button on a board card; owner to decide, until 2027-01-31
         <Button variant="ghost" size="icon-xs" aria-label={`Remove ${b.name}`} className="absolute top-1 end-1 opacity-0 group-hover:opacity-100 focus-visible:opacity-100 [li:hover_&]:opacity-100" onClick={onRemove}>
           <Icon icon={Close} size={12} />
         </Button>
