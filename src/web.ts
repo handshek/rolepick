@@ -13,6 +13,7 @@ import { mkdirSync, readFileSync, writeFileSync, appendFileSync, existsSync, ren
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import type { Page, SearchHit } from "./types.ts";
+import { publicFetch } from "./public-fetch.ts";
 
 /** Per-job credit counter. The run's Budget is shared by jobs running in parallel, so it can't tell them apart. */
 export type Meter = { credits: number };
@@ -133,7 +134,7 @@ export class ContextWeb implements Web {
       // A generic client name: nothing about the person running it.
       const headers: Record<string, string> = { "user-agent": "Mozilla/5.0 (compatible; job-screener)", accept: "*/*" };
       if (opts.body !== undefined) headers["content-type"] = "application/json";
-      const r = await fetch(url, { method: opts.body === undefined ? "GET" : "POST", body: opts.body, headers, redirect: "follow", signal: AbortSignal.timeout(30_000) });
+      const r = await publicFetch(url, { method: opts.body === undefined ? "GET" : "POST", body: opts.body, headers, signal: AbortSignal.timeout(30_000) });
       const body = r.ok ? (await r.text()).slice(0, opts.max ?? RAW_MAX) : "";
       this.opts.onCall?.({ kind: "raw", key: url, credits: 0, cached: false, ok: r.ok, status: r.status, ms: Date.now() - t0 });
       if (!r.ok) return null;
@@ -150,7 +151,7 @@ export class ContextWeb implements Web {
     if (this.opts.cacheOnly) return { state: "unknown" }; // a replay makes no calls
     try {
       // A plain browser name, like any visitor's; some job sites turn away unknown clients.
-      const r = await fetch(url, { headers: { "user-agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Safari/537.36", accept: "text/html,*/*" }, redirect: "follow", signal: AbortSignal.timeout(15_000) });
+      const r = await publicFetch(url, { headers: { "user-agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Safari/537.36", accept: "text/html,*/*" }, signal: AbortSignal.timeout(15_000) });
       await r.body?.cancel();
       this.opts.onCall?.({ kind: "raw", key: `link ${url}`, credits: 0, cached: false, ok: r.ok, status: r.status });
       if (r.status === 404 || r.status === 410) return { state: "dead", status: r.status };

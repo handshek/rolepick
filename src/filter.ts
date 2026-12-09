@@ -12,6 +12,7 @@ import type { Job, Candidate, Profile } from "./types.ts";
 import type { Usage } from "./llm.ts";
 import { locationScore } from "./location.ts";
 import { DEFAULT_WHERE, phrases } from "./search.ts";
+import { defang } from "./agent.ts";
 
 const Picks = z.object({
   picks: z.array(
@@ -64,7 +65,9 @@ ${lines.join("\n")}`,
 
 export async function pickJobs(jobs: Job[], profile: Profile, model: LanguageModel, usage: Usage, max: number): Promise<{ picks: Candidate[]; skipped: string }> {
   if (!jobs.length) return { picks: [], skipped: "no jobs on the board" };
-  const lines = jobs.map((j, i) => `#${i} | ${j.title} | ${j.company || "?"} | ${j.location ?? (j.from === "map" ? "not shown (title only, from the sitemap)" : "not shown")} | ${j.pay ?? ""}`.slice(0, 300));
+  // Board text on one line each, defanged like page text: a title can't add a row or speak as the app.
+  const one = (t: string) => defang(t).replace(/\s+/g, " ").trim();
+  const lines = jobs.map((j, i) => `#${i} | ${one(j.title)} | ${one(j.company) || "?"} | ${j.location != null ? one(j.location) : j.from === "map" ? "not shown (title only, from the sitemap)" : "not shown"} | ${one(j.pay ?? "")}`.slice(0, 300));
   const settled = await Promise.allSettled(Array.from({ length: PASSES }, () => onePass(lines, profile, model, usage, max)));
   const passes = settled.flatMap((s) => (s.status === "fulfilled" ? [s.value] : []));
   if (!passes.length) throw (settled[0] as PromiseRejectedResult).reason;

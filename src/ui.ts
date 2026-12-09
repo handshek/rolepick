@@ -11,7 +11,7 @@ import { createColors } from "picocolors";
 import type { Budget } from "./web.ts";
 import type { Usage } from "./llm.ts";
 import type { Bucket } from "./types.ts";
-import { badge, cut, cutReason, jobName, shortReason, type Colors } from "./format.ts";
+import { badge, cut, cutReason, jobName, noControls, shortReason, type Colors } from "./format.ts";
 
 /** Where the view draws: stderr, or a fake terminal in tests. */
 type Out = { write(s: string): unknown; isTTY?: boolean; columns?: number; rows?: number };
@@ -74,6 +74,7 @@ export class LiveView {
 
   /** Every pipeline event comes through here. */
   on(e: Ev) {
+    e = noControls(e); // titles, links and errors from the web
     const now = Date.now();
     const job = e.job ? this.jobs.get(e.job) : undefined;
     const b = this.stages.board;

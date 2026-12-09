@@ -4,6 +4,7 @@
 
 import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { publicFetch } from "./public-fetch.ts";
 
 const DIR = "data/icons";
 const MAX_BYTES = 200_000;
@@ -13,13 +14,16 @@ const TYPES = /^image\/(png|x-icon|vnd\.microsoft\.icon|gif|jpeg|webp|svg\+xml)$
 
 export type Icon = { body: Uint8Array; type: string };
 
+/** Only public addresses, redirects included (public-fetch.ts): an icon link in a page can point anywhere. */
+type Fetcher = (url: string, init?: RequestInit) => Promise<Response>;
+
 /** "www.Himalayas.app" → "himalayas.app"; anything that isn't a plain host name → undefined. */
 export function iconHost(s: string): string | undefined {
   const h = s.trim().toLowerCase().replace(/^www\./, "");
   return /^[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(h) ? h : undefined;
 }
 
-export async function boardIcon(host: string, fetcher: typeof fetch = fetch): Promise<Icon | undefined> {
+export async function boardIcon(host: string, fetcher: Fetcher = publicFetch): Promise<Icon | undefined> {
   mkdirSync(DIR, { recursive: true });
   const file = join(DIR, host);
   if (existsSync(file) && existsSync(`${file}.type`)) return { body: readFileSync(file), type: readFileSync(`${file}.type`, "utf8") };
@@ -34,8 +38,8 @@ export async function boardIcon(host: string, fetcher: typeof fetch = fetch): Pr
   return icon;
 }
 
-async function find(host: string, fetcher: typeof fetch): Promise<Icon | undefined> {
-  const get = (url: string) => fetcher(url, { signal: AbortSignal.timeout(6000), headers: { "user-agent": "Mozilla/5.0 job-screener (favicon)" }, redirect: "follow" });
+async function find(host: string, fetcher: Fetcher): Promise<Icon | undefined> {
+  const get = (url: string) => fetcher(url, { signal: AbortSignal.timeout(6000), headers: { "user-agent": "Mozilla/5.0 job-screener (favicon)" } });
   const tried = new Set<string>();
   const take = async (url: string): Promise<Icon | undefined> => {
     if (tried.has(url) || !/^https:\/\//.test(url)) return undefined;
