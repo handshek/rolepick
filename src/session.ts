@@ -53,7 +53,7 @@ export class Session {
   /**
    * Screens the boards. Every event goes to runs/<time>/trace.jsonl and to `listen`. `roles`
    * replaces the profile's roles for this run only, and `levels` its levels ([] = any level;
-   * missing keeps the profile's, as the terminal does). `where` is the Workplace × Region search;
+   * missing keeps the profile's, as the terminal does). `where` is the Workplace × Country search;
    * missing is remote from India.
    */
   async run(refs: BoardRef[], listen: Emit, opts: { signal?: AbortSignal; roles?: string[]; levels?: LevelId[]; where?: Where; fresh?: boolean } = {}): Promise<{ report: RunReport; dir: string }> {

@@ -8,6 +8,8 @@ import { join } from "node:path";
 import type { RunReport } from "../src/run.ts";
 import type { JobResult } from "../src/types.ts";
 import { isRunDir, listRuns, pastRun } from "../src/past-runs.ts";
+import { loadSaved } from "../src/boards.ts";
+import { phrases, regionsLabel } from "../src/search.ts";
 
 const DIR = "2026-12-04T10-21-44-883Z";
 const job = (bucket: JobResult["bucket"], title: string) =>
@@ -103,5 +105,35 @@ describe("the list of runs", () => {
 
   test("a first visit has none", () => {
     expect(listRuns(join(tmpdir(), "no-such-runs-dir"))).toEqual([]);
+  });
+});
+
+describe("searches and runs saved before countries", () => {
+  const run = (root: string, dir: string, d: Record<string, unknown>) => {
+    mkdirSync(join(root, dir), { recursive: true });
+    writeFileSync(join(root, dir, "run.json"), JSON.stringify(d));
+  };
+  const boards = [{ name: "A · x", url: "https://a.example.com/x" }];
+
+  test("the old region ids load and read as before: us is the United States, india India, europe and latam whole areas", () => {
+    const root = mkdtempSync(join(tmpdir(), "runs-"));
+    run(root, "2026-12-02T01", { startedAt: "2026-12-02T01:00:00Z", roles: ["Designer"], workplaces: ["remote"], regions: ["us"], boards, results: [] });
+    run(root, "2026-12-02T02", { startedAt: "2026-12-02T02:00:00Z", roles: ["Designer"], workplaces: ["remote", "hybrid"], regions: ["europe", "latam", "india", "anywhere"], boards, results: [] });
+    const [many, us] = listRuns(root);
+    expect(us!.regions).toEqual(["us"]);
+    expect(regionsLabel(us!.regions)).toBe("United States");
+    expect(phrases(us!).skip).toBe("Not remote from the US");
+    expect(many!.regions).toEqual(["anywhere", "latam", "europe", "india"]);
+    expect(regionsLabel(many!.regions)).toBe("4 places");
+    expect(regionsLabel(["europe"])).toBe("All of Europe");
+    expect(regionsLabel(["india"])).toBe("India");
+    expect(regionsLabel(["anywhere"])).toBe("Anywhere");
+    expect(regionsLabel(["de", "fr", "gb"])).toBe("3 countries");
+    expect(regionsLabel([])).toBe("Any country");
+    expect(phrases({ workplaces: ["remote"], regions: ["europe"] }).ask).toBe("Ask if they hire in Europe");
+
+    const file = join(root, "boards.json");
+    writeFileSync(file, JSON.stringify({ search: { roles: ["AI engineer"], levels: [], workplaces: ["remote"], regions: ["latam", "us", "europe", "india", "anywhere"] } }));
+    expect(loadSaved(file).search.regions).toEqual(["anywhere", "us", "latam", "europe", "india"]);
   });
 });

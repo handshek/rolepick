@@ -6,6 +6,7 @@ import { readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import type { Profile } from "./types.ts";
 import { DEFAULT_MODEL } from "./llm.ts";
+import { cleanWhere, findRegion, type Region } from "./search.ts";
 
 export type Options = {
   /** A pasted link; none means "open the board checklist". */
@@ -39,6 +40,7 @@ Examples:
   job-screener
   job-screener https://weworkremotely.com/categories/remote-front-end-programming-jobs
   job-screener --role "AI engineer"
+  job-screener --country de --country europe
   job-screener https://jobs.ashbyhq.com/openai --max-jobs 5
   job-screener https://himalayas.app/jobs/countries/india --pages 10
 
@@ -49,6 +51,8 @@ Options:
   --fresh            check again jobs already checked in the last 14 days
   --cache-only       replay pages saved by earlier runs: no Context.dev calls, 0 credits
   --role "AI engineer"  look only for this role this run (repeat for more); the rest of the profile stays
+  --country de       remote from this place this run (repeat for more): a country (us, ca, gb, de, india…, or its
+                     name), a whole area (europe, latam) or anywhere (worldwide). Default: the profile's, or India
   --profile FILE     who you are and what you want (default: the repo's profile.json)
   --model ID         default ${DEFAULT_MODEL}; an OpenRouter id like deepseek/deepseek-v4.1-flash runs there
   -h, --help         this text
@@ -89,6 +93,7 @@ export function parseOptions(argv: string[], cwd = process.cwd()): Parsed {
         model: { type: "string", default: DEFAULT_MODEL },
         profile: { type: "string" },
         role: { type: "string", multiple: true },
+        country: { type: "string", multiple: true },
         fresh: { type: "boolean", default: false },
         "cache-only": { type: "boolean", default: false },
         help: { type: "boolean", short: "h" },
@@ -131,6 +136,19 @@ export function parseOptions(argv: string[], cwd = process.cwd()): Parsed {
   const roles = ((v.role as string[] | undefined) ?? []).map((r) => r.trim()).filter(Boolean);
   if (v.role && !roles.length) return { ok: false, error: `--role needs a role, like --role "AI engineer"` };
   if (roles.length) profile = { ...profile, roles };
+  // A place from the profile ("where", old ids like "india" included) is cleaned; --country replaces its places.
+  if (profile && typeof profile === "object" && "where" in profile) profile = { ...profile, where: cleanWhere(profile.where ?? {}) };
+  const typed = ((v.country as string[] | undefined) ?? []).flatMap((c) => c.split(",")).map((c) => c.trim()).filter(Boolean);
+  if (v.country && !typed.length) return { ok: false, error: `--country needs a place, like --country de or --country europe` };
+  if (typed.length) {
+    const regions: Region[] = [];
+    for (const t of typed) {
+      const r = findRegion(t);
+      if (!r) return { ok: false, error: `--country: "${t}" isn't a place on the list. Use an id or a name, like us, gb, de, india, europe, latam or anywhere` };
+      regions.push(r);
+    }
+    profile = { ...profile, where: cleanWhere({ workplaces: profile.where?.workplaces.length ? profile.where.workplaces : ["remote"], regions }) };
+  }
   const bad = profileProblem(profile);
   if (bad) return { ok: false, error: `the profile ${file} needs ${bad}` };
 

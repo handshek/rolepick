@@ -1,11 +1,11 @@
-// Screen 1, the home page: one search bar (role, level, workplace, region, Find jobs), the resume upload under it, and
+// Screen 1, the home page: one search bar (role, level, workplace, country, Find jobs), the resume upload under it, and
 // the boards as cards to tick. Saved jobs and past runs are in the top bar's menus (Nav.tsx). Built from the Doop designs "Home · Combo, animated" and
 // "Role picker · open"; the rules are in web/DESIGN.md.
 
 import { useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import type { BoardRow, LevelId, Region, RunEntry, Search, State, TryResult, Workplace } from "../../src/api.ts";
+import type { BoardRow, LevelId, RunEntry, Search, State, TryResult, Workplace } from "../../src/api.ts";
 import { LEVELS, levelsLabel } from "../../src/levels.ts";
-import { REGIONS, WORKPLACES } from "../../src/search.ts";
+import { WORKPLACES } from "../../src/search.ts";
 import { findRole } from "../../src/role-list.ts";
 import { splitBoards } from "../../src/recommend.ts";
 import { api } from "@/lib/api.ts";
@@ -21,10 +21,9 @@ import { boardParts } from "./words.ts";
 import { BoardIcon } from "./marks.tsx";
 import { useHost } from "./results/shared.tsx";
 import { BarContext } from "./bar.ts";
-import { PickMenu, RolePicker, pickSummary } from "./search-bar.tsx";
+import { CountryPicker, PickMenu, RolePicker, pickSummary } from "./search-bar.tsx";
 
 const workplaceLabel = (w: Workplace[]) => pickSummary(w, WORKPLACES, "Any workplace", "workplaces");
-const regionLabel = (r: Region[]) => pickSummary(r, REGIONS, "Any region", "regions");
 
 /** `again` is a past run's search and boards to fill in instead of the last ones (Search again on the Runs page). */
 export function Home({ state, onState, onStarted, onBack, again }: { state: State; onState: (s: State) => void; onStarted: (s: State) => void; onBack?: () => void; again?: RunEntry }) {
@@ -190,7 +189,7 @@ export function Home({ state, onState, onStarted, onBack, again }: { state: Stat
             <span aria-hidden className="hidden h-6 w-px shrink-0 bg-line-row lg:block" />
             <PickMenu name="Workplace" options={WORKPLACES} value={search.workplaces} summary={workplaceLabel(search.workplaces)} className="lg:w-38 lg:flex-none" onChange={(v: Workplace[]) => set("workplaces", v)} />
             <span aria-hidden className="hidden h-6 w-px shrink-0 bg-line-row lg:block" />
-            <PickMenu name="Region" options={REGIONS} value={search.regions} summary={regionLabel(search.regions)} className="lg:w-36 lg:flex-none" onChange={(v: Region[]) => set("regions", v)} />
+            <CountryPicker value={search.regions} onChange={(v) => set("regions", v)} />
           </div>
 
           <Button type="submit" size="lg" disabled={!ready} pending={starting} pendingLabel="Starting" className="w-full shrink-0 lg:w-auto">

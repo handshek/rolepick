@@ -7,6 +7,7 @@ import type { LastResult } from "./boards.ts";
 import type { LevelId } from "./levels.ts";
 import type { RunEntry } from "./past-runs.ts";
 import type { Region, Search, Workplace } from "./search.ts";
+import type { BoardRegion } from "./recommend.ts";
 
 export type { LevelId, Region, RunEntry, Search, Workplace };
 export type { SummaryRow } from "./summary.ts";
@@ -20,7 +21,7 @@ export type BoardRow = {
   own: boolean;
   /** The role groups and regions it is for; none means any (src/recommend.ts). */
   fits?: string[];
-  regions?: Region[];
+  regions?: BoardRegion[];
   /** Ticked last time. */
   selected: boolean;
   /** How its jobs came out in the last run that read it. */

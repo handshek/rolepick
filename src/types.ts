@@ -10,7 +10,7 @@ export type Profile = {
   /** Free text about where they can work. Not read by the checks: `where` is (search.ts). */
   location?: string;
   pay: string;
-  /** Where they want to work: Workplace × Region. Missing = remote from India (DEFAULT_WHERE). */
+  /** Where they want to work: Workplace × Country (search.ts). Missing = remote from India (DEFAULT_WHERE). */
   where?: Where;
 };
 
