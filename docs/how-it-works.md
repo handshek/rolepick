@@ -75,7 +75,7 @@ The credit cap is 50 per run. With many boards ticked, it grows by one per board
 
 ## Where you want to work
 
-A search names a **workplace** (remote, hybrid, on-site) and a **region** (US, Europe, Latin America, India, anywhere) ([`search.ts`](../src/search.ts)). Remote plus a region means "open to people living there". Hybrid or on-site plus a region means "the office is there". All the wording the app uses, in the agent's prompt, the verdict reasons and the page, comes from one function (`phrases`), so it always describes your search the same way.
+A search names a **workplace** (remote, hybrid, on-site) and a **country** (35 common ones, All of Europe, All of Latin America, or anywhere) ([`search.ts`](../src/search.ts)). Remote plus a country means "open to people living there", and a posting open to the country's whole area ("Remote, EU" for Germany) counts. Hybrid or on-site plus a country means "the office is there". All the wording the app uses, in the agent's prompt, the verdict reasons and the page, comes from one function (`phrases`), so it always describes your search the same way.
 
 This is also where most jobs fall away. On the boards we read, most remote jobs are open to one country. A job that says only "Remote" proves nothing about India, so it can be a Maybe at best.
 

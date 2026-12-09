@@ -5,11 +5,12 @@ import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { writeAtomic } from "./web.ts";
 import { isLevel } from "./levels.ts";
-import { cleanRoles, cleanSearch, emptySearch, type Region, type Search } from "./search.ts";
+import { cleanRoles, cleanSearch, emptySearch, type Search } from "./search.ts";
+import type { BoardRegion } from "./recommend.ts";
 import { urlKey } from "./verify.ts";
 
 /** `fits` and `regions` (picked boards only): the role groups and regions a board is for; none means any (recommend.ts). */
-export type BoardRef = { name: string; url: string; note?: string; fits?: string[]; regions?: Region[] };
+export type BoardRef = { name: string; url: string; note?: string; fits?: string[]; regions?: BoardRegion[] };
 export type OwnBoard = BoardRef & { addedAt: string; jobsWhenAdded: number };
 /** How a board's jobs came out in the last run that screened it. */
 export type LastResult = { at: string; apply: number; maybe: number; skip: number };

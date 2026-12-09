@@ -116,3 +116,17 @@ test("--role picks the role for one run; levels, location and pay stay from the 
   expect(parseOptions(["--role", " "])).toEqual({ ok: false, error: '--role needs a role, like --role "AI engineer"' });
   expect(parseOptions([])).toMatchObject({ ok: true, opts: { roles: undefined } });
 });
+
+test("--country picks the place for one run: new ids, old ids and names; remote unless the profile says otherwise", () => {
+  const where = (...a: string[]) => {
+    const r = parseOptions(a);
+    return r.ok ? r.opts.profile.where : "error" in r ? r.error : "usage";
+  };
+  expect(where("--country", "de")).toEqual({ workplaces: ["remote"], regions: ["de"] });
+  expect(where("--country", "Germany,europe", "--country", "UK")).toEqual({ workplaces: ["remote"], regions: ["europe", "de", "gb"] });
+  for (const old of ["us", "europe", "latam", "india", "anywhere"] as const) expect(where("--country", old)).toEqual({ workplaces: ["remote"], regions: [old] });
+  expect(where("--country", "mars")).toContain('"mars" isn\'t a place on the list');
+  expect(where("--country", " ")).toBe("--country needs a place, like --country de or --country europe");
+  // No --country: the profile's place, or remote from India when it has none.
+  expect(where()).toBeUndefined();
+});

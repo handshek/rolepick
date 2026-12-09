@@ -31,14 +31,19 @@ there, then gets out of the way. The page does the work; it doesn't describe the
   (clock). Each menu lists the newest eight and ends in a link to its page, /saved or /runs. Then, 12px apart, the
   theme button on its own: a secondary icon button that flips light and dark (a moon to go dark, a sun to go light). On a phone, Back to results steps aside
   while Find jobs is in the bar.
-- The home search bar is Role, Level, Workplace, Region, then Find jobs. Each picker is a bar segment that opens a
+- The home search bar is Role, Level, Workplace, Country, then Find jobs. Each picker is a bar segment that opens a
   list of tick rows (the row is the control; its box is a picture of Quartz's checkbox). Role's list has a search
   row on top, then "Selected": the roles ticked when the list opened, each shown there and not again in its own
   group. Your own roles follow in "Yours", then the groups, and an Add row under a rule whenever the typed text isn't
   a role already. Selected is fixed while the list is open, so ticking never moves a row: an unticked role stays in
   Selected and a newly ticked one stays in its group until the list closes. Typing filters Selected like the rest.
-  Nothing ticked, no Selected. A segment shows the one ticked name, or a count ("2 levels"); Role shows
-  every ticked role, comma-separated, cut with an ellipsis. Nothing ticked means any, except Role, which needs one.
+  Nothing ticked, no Selected. Country is the same list without Add or Yours: a search row ("Search countries"), then
+  Selected, then Anywhere on its own with no heading, a rule, and each area under its name (North America, Latin
+  America, Europe, Asia-Pacific, Middle East and Africa), "All of Europe" and "All of Latin America" first in theirs.
+  Typing matches the start of a word in a name or another word for it ("uk", "latam"); an area's name shows the area.
+  A segment shows the one ticked name, or a count ("2 levels", "3 countries", "2 places" when a whole area is
+  ticked); Role shows every ticked role, comma-separated, cut with an ellipsis. Nothing ticked means any ("Any
+  country", not "Anywhere": Anywhere is a row of its own, remote worldwide), except Role, which needs one.
   The design is the Doop frames "Role picker · open" and "Role picker · typing, adding, empty"; the code is
   `web/app/search-bar.tsx`. Upload resume sits under the bar. Under 1024px the bar stacks, each field at full width:
   a row there would cut the pickers or leave Role no room.

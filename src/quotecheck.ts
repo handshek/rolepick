@@ -47,7 +47,7 @@ export async function quotesSupport(
   context: (c: VerifiedClaim) => string | undefined = () => undefined,
   where: Where = DEFAULT_WHERE,
 ): Promise<QuoteCheck> {
-  // With nothing ticked under Workplace or Region there's no location claim to check.
+  // With nothing ticked under Workplace or Country there's no location claim to check.
   const off = phrases(where).off;
   const key = claims.filter((c) => ((c.check === "location" && !off) || c.check === "live") && c.status === side);
   if (!key.length) return { ok: true, problems: [], supported: [] };

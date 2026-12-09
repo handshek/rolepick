@@ -4,7 +4,7 @@
 import { useMemo, useState } from "react";
 import type { RunEntry } from "../../src/api.ts";
 import { levelsLabel } from "../../src/levels.ts";
-import { REGIONS, WORKPLACES } from "../../src/search.ts";
+import { WORKPLACES, regionsLabel } from "../../src/search.ts";
 import { Button } from "@/components/quartz/ui/button";
 import { Empty, EmptyContent, EmptyHeader, EmptyTitle } from "@/components/quartz/ui/empty-state";
 import { Item, ItemActions, ItemContent, ItemDescription, ItemGroup, ItemLink, ItemMeta, ItemTitle } from "@/components/quartz/ui/item";
@@ -115,7 +115,7 @@ function RunRow({ run: r, onAgain }: { run: RunEntry; onAgain: () => void }) {
           <span className="flex flex-wrap gap-x-4">
             <span>{levelsLabel(r.levels)}</span>
             <span>{pickSummary(r.workplaces, WORKPLACES, "Any workplace", "workplaces")}</span>
-            <span>{pickSummary(r.regions, REGIONS, "Any region", "regions")}</span>
+            <span>{regionsLabel(r.regions)}</span>
             {/* Runs from before the boards were kept have none to count. */}
             {r.boards.length > 0 && (
               <span className="tabular-nums">
