@@ -10,7 +10,7 @@ import { Item, ItemContent, ItemTitle } from "@/components/quartz/ui/item";
 import { Status } from "@/components/quartz/ui/status";
 import { DataTable, TableEmpty, type ColumnDef } from "@/components/quartz/ui/table";
 import { Alert, AlertDescription, AlertTitle } from "@/components/quartz/ui/alert";
-import { PageHeader, PageHeaderActions, PageHeaderContent, PageHeaderDescription, PageHeaderRow, PageHeaderStat, PageHeaderStats, PageHeaderTitle } from "@/components/quartz/ui/page-header";
+import { PageHeader, PageHeaderActions, PageHeaderContent, PageHeaderRow, PageHeaderStat, PageHeaderStats, PageHeaderTitle } from "@/components/quartz/ui/page-header";
 import { boardParts, plainBoards, RESULT } from "./words.ts";
 import { BoardIcon, ResultIcon } from "./marks.tsx";
 import { useHost } from "./results/shared.tsx";
@@ -60,7 +60,6 @@ export function Running({ run }: { run: RunView }) {
             <PageHeaderTitle>
               Screening {run.boards.length} board{run.boards.length === 1 ? "" : "s"}
             </PageHeaderTitle>
-            <PageHeaderDescription>{run.roles?.length ? `Looking for ${run.roles.join(", ")}.` : "Looking for the roles in your profile."}</PageHeaderDescription>
           </PageHeaderContent>
           <PageHeaderActions>
             <Button

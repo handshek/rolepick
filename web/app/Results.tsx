@@ -7,7 +7,7 @@ import { cn } from "@/lib/quartz/utils";
 import { Button } from "@/components/quartz/ui/button";
 import { Panel, PanelBody, PanelHeader, PanelTitle } from "@/components/quartz/ui/panel";
 import { Alert, AlertDescription, AlertTitle } from "@/components/quartz/ui/alert";
-import { PageHeader, PageHeaderActions, PageHeaderContent, PageHeaderDescription, PageHeaderRow, PageHeaderStat, PageHeaderStats, PageHeaderTitle } from "@/components/quartz/ui/page-header";
+import { PageHeader, PageHeaderActions, PageHeaderContent, PageHeaderRow, PageHeaderStat, PageHeaderStats, PageHeaderTitle } from "@/components/quartz/ui/page-header";
 import { Icon, WarningAlt } from "@/components/quartz/icon";
 import { plainBoards } from "./words.ts";
 import type { Row } from "./results/shared.tsx";
@@ -22,7 +22,8 @@ export function Results({ run, onNew }: { run: RunView; onNew: () => void }) {
   const from = useMemo(() => fromRun(run), [run]);
   const rows: Row[] = useMemo(() => (s?.rows ?? []).map((r, i) => ({ ...r, id: String(i) })), [s]);
 
-  const title = !s ? "Results" : s.apply ? `${s.apply} job${s.apply === 1 ? "" : "s"} to apply to` : s.maybe ? `${s.maybe} job${s.maybe === 1 ? "" : "s"} to ask about` : "Nothing to apply to this time";
+  const failed = !!run.error || s?.lead?.tone === "error";
+  const title = failed ? "The run failed" : !s ? "Results" : s.apply ? `${s.apply} job${s.apply === 1 ? "" : "s"} to apply to` : s.maybe ? `${s.maybe} job${s.maybe === 1 ? "" : "s"} to ask about` : "Nothing to apply to this time";
 
   return (
     <>
@@ -30,18 +31,12 @@ export function Results({ run, onNew }: { run: RunView; onNew: () => void }) {
         <PageHeaderRow>
           <PageHeaderContent>
             <PageHeaderTitle>{title}</PageHeaderTitle>
-            {s && (
-              <PageHeaderDescription>
-                {run.roles?.length ? `Looked for ${run.roles.join(", ")}` : "Looked for the roles in your profile"}
-                {run.past ? ` on ${new Date(run.startedAt).toLocaleDateString("en-US", { month: "short", day: "numeric" })}.` : "."}
-              </PageHeaderDescription>
-            )}
           </PageHeaderContent>
           <PageHeaderActions>
             <Button variant="secondary" onClick={onNew}>New run</Button>
           </PageHeaderActions>
         </PageHeaderRow>
-        {s && (
+        {s && !failed && (
           <PageHeaderStats aria-label="This run">
             <PageHeaderStat label="To apply to" value={s.apply} />
             <PageHeaderStat label="To ask about first" value={s.maybe} />
@@ -51,15 +46,15 @@ export function Results({ run, onNew }: { run: RunView; onNew: () => void }) {
         )}
       </PageHeader>
 
-      {run.error && (
+      {/* The headline says it failed; the alert says why, once. */}
+      {failed && (
         <Alert status="fail">
-          <AlertTitle>The run failed</AlertTitle>
-          <AlertDescription>{run.error}</AlertDescription>
+          <AlertTitle>{run.error ?? s?.lead?.text}</AlertTitle>
         </Alert>
       )}
-      {s?.lead && (
-        <Alert status={s.lead.tone === "error" ? "fail" : s.lead.tone === "warn" ? "warn" : "neutral"}>
-          <AlertTitle>{s.lead.tone === "error" ? "The run failed" : s.lead.tone === "warn" ? "Stopped early" : "No jobs to show"}</AlertTitle>
+      {s?.lead && s.lead.tone !== "error" && (
+        <Alert status={s.lead.tone === "warn" ? "warn" : "neutral"}>
+          <AlertTitle>{s.lead.tone === "warn" ? "Stopped early" : "No jobs to show"}</AlertTitle>
           <AlertDescription>{s.lead.text}</AlertDescription>
         </Alert>
       )}

@@ -64,6 +64,14 @@ describe("the list of runs", () => {
   };
   const boards = [{ name: "A · x", url: "https://a.example.com/x" }];
 
+  test("a run that ended on an error is marked failed, so the list doesn't call it empty", () => {
+    const root = mkdtempSync(join(tmpdir(), "runs-"));
+    run(root, "2026-12-02T01", { startedAt: "2026-12-02T01:00:00Z", roles: ["AI engineer"], boards, results: [], error: "Your credit balance is too low" });
+    run(root, "2026-12-02T02", { startedAt: "2026-12-02T02:00:00Z", roles: ["AI engineer"], boards, results: [] });
+    const r = listRuns(root);
+    expect(r.map((x) => [x.dir, x.failed])).toEqual([["2026-12-02T02", false], ["2026-12-02T01", true]]);
+  });
+
   test("every run, newest first, the same search twice included; stopped runs marked; broken ones left out", () => {
     const root = mkdtempSync(join(tmpdir(), "runs-"));
     run(root, "2026-12-01T01", { startedAt: "2026-12-01T01:00:00Z", roles: ["AI engineer"], boards, results: [{ bucket: "apply" }, { bucket: "maybe" }, { bucket: "skip" }], creditsSpent: 7, usage: { dollars: 0.1 } });

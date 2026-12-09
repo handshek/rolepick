@@ -73,7 +73,8 @@ export function RolePicker({ value, onChange, own, onOwnChange, fromResume }: { 
       </Combobox.Trigger>
       <Combobox.Portal container={container}>
         <Combobox.Positioner className="role-positioner" align="start" sideOffset={6} collisionPadding={8}>
-          <Combobox.Popup className={cn("role-popup", overlaySurface, overlayMotion)}>
+          {/* A tap opens the list without the keyboard, which would cover half of it; tapping the search row brings it up. */}
+          <Combobox.Popup initialFocus={(type) => type !== "touch"} className={cn("role-popup", overlaySurface, overlayMotion)}>
             <div className="search-row rule-row">
               <Icon icon={Search} size={16} />
               <Combobox.Input data-control aria-label="Search roles" placeholder="Search roles" className="search-field" spellCheck={false} />

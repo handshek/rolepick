@@ -1,7 +1,7 @@
 // What outlives a run: the jobs you saved (/saved, kept in this browser) and every past run (/runs, read from runs/ on
 // disk). The top bar's menus (Nav.tsx) show the newest of each and link here.
 
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import type { RunEntry } from "../../src/api.ts";
 import { levelsLabel } from "../../src/levels.ts";
 import { REGIONS, WORKPLACES } from "../../src/search.ts";
@@ -22,7 +22,9 @@ export const when = (at: string) => new Date(at).toLocaleString("en-US", { month
 export const runRoles = (r: RunEntry) => (r.roles.length ? r.roles.join(", ") : "Your profile's roles");
 
 /** What it found, in a few words. */
-export const runResult = (r: RunEntry) => [r.apply && `${r.apply} to apply`, r.maybe && `${r.maybe} to ask`].filter(Boolean).join(", ") || "Nothing to apply to";
+export const runResult = (r: RunEntry) => (r.failed ? "Failed" : runFound(r));
+
+const runFound = (r: RunEntry) => [r.apply && `${r.apply} to apply`, r.maybe && `${r.maybe} to ask`].filter(Boolean).join(", ") || "Nothing to apply to";
 
 export function SavedPage() {
   const saved = useSavedJobs();
@@ -56,7 +58,12 @@ export function SavedPage() {
 }
 
 /** `onAgain` fills the home page's search with a run's roles, level, place and boards. */
+/** The page opens on the newest runs; one button shows the rest. */
+const FIRST = 20;
+
 export function RunsPage({ runs, onAgain }: { runs?: RunEntry[]; onAgain: (r: RunEntry) => void }) {
+  const [all, setAll] = useState(false);
+  const shown = runs && !all ? runs.slice(0, FIRST) : runs;
   return (
     <>
       <PageHeader>
@@ -69,11 +76,18 @@ export function RunsPage({ runs, onAgain }: { runs?: RunEntry[]; onAgain: (r: Ru
       {!runs ? (
         <p className="type-body text-text-3">Loading the runs.</p>
       ) : runs.length ? (
-        <ItemGroup aria-label="Past runs">
-          {runs.map((r) => (
-            <RunRow key={r.dir} run={r} onAgain={() => onAgain(r)} />
-          ))}
-        </ItemGroup>
+        <div className="flex flex-col items-start gap-4">
+          <ItemGroup aria-label="Past runs" className="w-full">
+            {shown!.map((r) => (
+              <RunRow key={r.dir} run={r} onAgain={() => onAgain(r)} />
+            ))}
+          </ItemGroup>
+          {shown!.length < runs.length && (
+            <Button variant="secondary" onClick={() => setAll(true)}>
+              Show all runs
+            </Button>
+          )}
+        </div>
       ) : (
         <Empty>
           <EmptyHeader>
@@ -108,7 +122,7 @@ function RunRow({ run: r, onAgain }: { run: RunEntry; onAgain: () => void }) {
                 {r.boards.length} board{r.boards.length === 1 ? "" : "s"}
               </span>
             )}
-            <span>{r.stopped ? `Stopped early, ${runResult(r).toLowerCase()}` : runResult(r)}</span>
+            <span>{r.stopped && !r.failed ? `Stopped early, ${runResult(r).toLowerCase()}` : runResult(r)}</span>
             {/* The row drops its time column when it is narrow (a phone); the time moves here. */}
             <span className="tabular-nums @xl/item:hidden">{when(r.at)}</span>
           </span>
