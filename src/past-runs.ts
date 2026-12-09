@@ -26,6 +26,8 @@ export type RunEntry = {
   skip: number;
   /** Stopped before it finished: the results are the jobs that finished. */
   stopped: boolean;
+  /** Ended on an error (no board could be read, the model refused…). */
+  failed: boolean;
   credits: number;
   dollars?: number;
 };
@@ -61,7 +63,7 @@ function readEntry(file: string, dir: string): RunEntry | undefined {
     const levels = Array.isArray(d.levels) ? cleanLevels(d.levels) : isLevel(d.level) ? [d.level] : [];
     const where = Array.isArray(d.workplaces) || Array.isArray(d.regions) ? cleanWhere(d) : structuredClone(DEFAULT_WHERE);
     const dollars = typeof d.usage?.dollars === "number" ? d.usage.dollars : undefined;
-    return { dir, at: d.startedAt, roles, levels, ...where, boards, apply: count("apply"), maybe: count("maybe"), skip: shownSkips(results).length, stopped: !!d.stopped, credits: Number(d.creditsSpent) || 0, dollars };
+    return { dir, at: d.startedAt, roles, levels, ...where, boards, apply: count("apply"), maybe: count("maybe"), skip: shownSkips(results).length, stopped: !!d.stopped, failed: typeof d.error === "string" && d.error.length > 0, credits: Number(d.creditsSpent) || 0, dollars };
   } catch {
     return undefined;
   }
