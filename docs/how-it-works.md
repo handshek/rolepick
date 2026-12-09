@@ -71,7 +71,7 @@ Credits are guarded harder, because they're the ones that can run away. One clas
 
 The model has a limit of its own: the Anthropic account allows only so many requests at the same moment. Reading 41 boards at once splits each page into several model calls, and the first live run with all of them sent well over a hundred at once. Half the boards failed. Now at most 6 model calls run at a time across the whole app, the rest wait their turn, and a "too busy" answer is waited out and retried ([`llm.ts`](../src/llm.ts)).
 
-The credit cap is 50 per run. With many boards ticked, it grows by one per board past 20, so reading 41 boards can't leave the checks with nothing (`runCap` in [`estimate.ts`](../src/estimate.ts)). Each board's extra pages also shrink as more boards are ticked. `--max-credits` turns the cap into a hard limit.
+The credit cap is 50 per run. With many boards ticked, it grows by one per board past 20, so reading all 73 boards can't leave the checks with nothing (`runCap` in [`estimate.ts`](../src/estimate.ts)). Each board's extra pages also shrink as more boards are ticked. `--max-credits` turns the cap into a hard limit.
 
 ## Where you want to work
 
