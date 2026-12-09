@@ -2,11 +2,12 @@
 // the boards as cards to tick. Saved jobs and past runs are in the top bar's menus (Nav.tsx). Built from the Doop designs "Home · Combo, animated" and
 // "Role picker · open"; the rules are in web/DESIGN.md.
 
-import { useContext, useEffect, useRef, useState, type ReactNode } from "react";
+import { useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { BoardRow, LevelId, Region, RunEntry, Search, State, TryResult, Workplace } from "../../src/api.ts";
 import { LEVELS, levelsLabel } from "../../src/levels.ts";
 import { REGIONS, WORKPLACES } from "../../src/search.ts";
 import { findRole } from "../../src/role-list.ts";
+import { splitBoards } from "../../src/recommend.ts";
 import { api } from "@/lib/api.ts";
 import { Button } from "@/components/quartz/ui/button";
 import { Card } from "@/components/quartz/ui/card";
@@ -27,11 +28,17 @@ const regionLabel = (r: Region[]) => pickSummary(r, REGIONS, "Any region", "regi
 
 /** `again` is a past run's search and boards to fill in instead of the last ones (Search again on the Runs page). */
 export function Home({ state, onState, onStarted, onBack, again }: { state: State; onState: (s: State) => void; onStarted: (s: State) => void; onBack?: () => void; again?: RunEntry }) {
-  const [ticked, setTicked] = useState(() => {
-    const want = again && new Set(again.boards.map((b) => b.url));
-    return new Set(state.boards.filter((b) => (want ? want.has(b.url) : b.selected)).map((b) => b.url));
-  });
   const [search, setSearch] = useState<Search>(() => (again ? { roles: again.roles, levels: again.levels, workplaces: again.workplaces, regions: again.regions } : state.search));
+  // The boards that suit the search come first. Until you tick by hand, they are the ones ticked.
+  const { first, rest } = useMemo(() => splitBoards(state.boards, search.roles, search.regions), [state.boards, search.roles, search.regions]);
+  const [byHand, setByHand] = useState(() => !!again || state.selectionByHand);
+  const [ticked, setTicked] = useState(() => {
+    if (again) return new Set(state.boards.filter((b) => again.boards.some((x) => x.url === b.url)).map((b) => b.url));
+    return new Set((state.selectionByHand ? state.boards.filter((b) => b.selected) : first).map((b) => b.url));
+  });
+  useEffect(() => {
+    if (!byHand) setTicked(new Set(first.map((b) => b.url)));
+  }, [byHand, first]);
   const [own, setOwn] = useState(state.ownRoles);
   const [fromResume, setFromResume] = useState<{ roles?: boolean; levels?: boolean }>({});
   const [resumeName, setResumeName] = useState<string>();
@@ -56,13 +63,15 @@ export function Home({ state, onState, onStarted, onBack, again }: { state: Stat
     return () => io.disconnect();
   }, []);
 
-  const tick = (url: string, on: boolean) =>
+  const tick = (url: string, on: boolean) => {
+    setByHand(true);
     setTicked((t) => {
       const next = new Set(t);
       if (on) next.add(url);
       else next.delete(url);
       return next;
     });
+  };
 
   // Your own roles are kept as soon as you add or remove one, whether or not a search runs.
   const saveOwn = async (roles: string[]) => {
@@ -75,13 +84,30 @@ export function Home({ state, onState, onStarted, onBack, again }: { state: Stat
     }
   };
 
+  const card = (b: BoardRow) => (
+    <BoardCard
+      key={b.url}
+      board={b}
+      ticked={ticked.has(b.url)}
+      onTick={(on) => tick(b.url, on)}
+      onRemove={async () => {
+        try {
+          onState(await api.removeBoard(b.url));
+          tick(b.url, false);
+        } catch (e) {
+          setError({ title: "Couldn't remove the board", text: (e as Error).message });
+        }
+      }}
+    />
+  );
+
   const ready = n > 0 && search.roles.length > 0;
   const start = async () => {
     if (!ready || starting) return;
     setStarting(true);
     setError(undefined);
     try {
-      onStarted(await api.start(state.boards.filter((b) => ticked.has(b.url)).map((b) => b.url), search));
+      onStarted(await api.start(state.boards.filter((b) => ticked.has(b.url)).map((b) => b.url), search, byHand));
     } catch (e) {
       setError({ title: "The run didn't start", text: (e as Error).message });
       setStarting(false);
@@ -215,7 +241,14 @@ export function Home({ state, onState, onStarted, onBack, again }: { state: Stat
               </span>
             </h2>
             <span className="flex gap-1">
-              <Button variant="ghost" size="sm" onClick={() => setTicked(all ? new Set() : new Set(state.boards.map((b) => b.url)))}>
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() => {
+                  setByHand(true);
+                  setTicked(all ? new Set() : new Set(state.boards.map((b) => b.url)));
+                }}
+              >
                 {all ? "Clear all" : "Tick all"}
               </Button>
               <Button variant="ghost" size="sm" aria-expanded={adding} onClick={() => setAdding((a) => !a)}>
@@ -233,24 +266,14 @@ export function Home({ state, onState, onStarted, onBack, again }: { state: Stat
               }}
             />
           )}
-          <ul aria-label="Boards" className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
-            {state.boards.map((b) => (
-              <BoardCard
-                key={b.url}
-                board={b}
-                ticked={ticked.has(b.url)}
-                onTick={(on) => tick(b.url, on)}
-                onRemove={async () => {
-                  try {
-                    onState(await api.removeBoard(b.url));
-                    tick(b.url, false);
-                  } catch (e) {
-                    setError({ title: "Couldn't remove the board", text: (e as Error).message });
-                  }
-                }}
-              />
-            ))}
-          </ul>
+          {first.length ? (
+            <>
+              <BoardList title="For your search" boards={first} card={card} />
+              <BoardList title="More boards" boards={rest} card={card} className="mt-4 border-t border-line-row pt-6" />
+            </>
+          ) : (
+            <BoardList boards={state.boards} card={card} />
+          )}
         </section>
       </div>
     </div>
@@ -284,6 +307,26 @@ function BarButton({ show, setBar, disabled, pending, onClick, onBack }: { show:
   }, [show, disabled, pending, onBack]);
   useEffect(() => () => setBar(null), []);
   return null;
+}
+
+/** A grid of board cards, under its own small heading when the boards are split by the search. */
+function BoardList({ title, boards, card, className }: { title?: string; boards: BoardRow[]; card: (b: BoardRow) => ReactNode; className?: string }) {
+  if (!boards.length) return null;
+  const grid = (
+    <ul aria-label={title ?? "Boards"} className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
+      {boards.map(card)}
+    </ul>
+  );
+  if (!title) return grid;
+  return (
+    <div className={cn("flex flex-col gap-2.5", className)}>
+      <h3 className="flex items-baseline gap-2 type-body-sm text-text-2">
+        {title}
+        <span className="text-text-3 tabular-nums">{boards.length}</span>
+      </h3>
+      {grid}
+    </div>
+  );
 }
 
 function BoardCard({ board: b, ticked, onTick, onRemove }: { board: BoardRow; ticked: boolean; onTick: (on: boolean) => void; onRemove: () => void }) {

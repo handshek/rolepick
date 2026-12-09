@@ -18,6 +18,9 @@ export type BoardRow = {
   note?: string;
   /** Added by you, not one of the picked boards: it can be removed. */
   own: boolean;
+  /** The role groups and regions it is for; none means any (src/recommend.ts). */
+  fits?: string[];
+  regions?: Region[];
   /** Ticked last time. */
   selected: boolean;
   /** How its jobs came out in the last run that read it. */
@@ -58,6 +61,8 @@ export type State = {
   roles: string[];
   /** The last search, remembered in data/boards.json. A first visit has every list empty. */
   search: { roles: string[]; levels: LevelId[]; workplaces: Workplace[]; regions: Region[] };
+  /** The boards were last ticked by hand; otherwise the page ticks the ones that suit the search. */
+  selectionByHand: boolean;
   /** Roles the person added themselves, kept for next time (data/boards.json). */
   ownRoles: string[];
   settings: { maxJobs: number; maxCredits: number; model: string; cacheOnly: boolean };
