@@ -85,7 +85,8 @@ export async function screenBoards(refs: BoardRef[], deps: Deps, o: RunOptions):
   const t0 = Date.now();
   const single = refs.length === 1;
   const usage = deps.usage ?? new Usage(deps.modelId); // passed in so a live view can show cost as it grows
-  const { web, model, profile, trace } = deps;
+  const { model, profile, trace } = deps;
+  const web = stoppable(deps.web, deps.signal);
   const report: RunReport = {
     board: single ? refs[0]!.url : refs.map((r) => r.name).join(", "),
     boards: [],
@@ -146,6 +147,7 @@ export async function screenBoards(refs: BoardRef[], deps: Deps, o: RunOptions):
     for (const j of jobs) listedOn.set(urlKey(j.url), j.boards ?? [refs[0]!.name]);
     trace({ kind: "boards", jobs: jobs.length, boards: refs.length, failed: report.boards.filter((b) => b.error).length });
 
+    if (deps.signal?.aborted) return; // stopped while the boards were read: no shortlist
     // 2. Skip jobs checked recently, then the cheap filter on the rest.
     const fresh = jobs.filter((j) => {
       const s = deps.seen.get(j.url);
@@ -162,7 +164,8 @@ export async function screenBoards(refs: BoardRef[], deps: Deps, o: RunOptions):
       if (deps.signal?.aborted) return; // no new jobs after a stop
       trace({ job: c.job.url, kind: "job_start" });
       try {
-        const out = await deepCheck(c, { web, model, usage, profile, maxTools: o.maxToolsPerJob, maxSteps: o.maxStepsPerJob, trace });
+        const out = await deepCheck(c, { web, model, usage, profile, maxTools: o.maxToolsPerJob, maxSteps: o.maxStepsPerJob, trace, signal: deps.signal });
+        if (deps.signal?.aborted) return; // stopped mid-check: no second look
         const r = await judge(c, out, model, usage, trace, where);
         if (deps.signal?.aborted) return; // finished after the stop: the report is already written
         trace({ job: c.job.url, kind: "job_done", bucket: r.bucket, reasons: r.reasons, stats: r.stats });
@@ -272,6 +275,23 @@ function poolJobs(lists: { name: string; jobs: Job[] }[], single: boolean): Job[
     }
   }
   return out;
+}
+
+/**
+ * The run's web, refusing paid calls once the run is stopped. The web server outlives a stopped run,
+ * so a board still being read or a check still going would otherwise keep spending credits.
+ */
+function stoppable(web: Web, signal?: AbortSignal): Web {
+  if (!signal) return web;
+  const paid = <A extends unknown[], R>(f: (...a: A) => Promise<R>) => (...a: A): Promise<R> => (signal.aborted ? Promise.reject(new Error("the run was stopped")) : f(...a));
+  return {
+    budget: web.budget,
+    scrape: paid(web.scrape.bind(web)),
+    search: paid(web.search.bind(web)),
+    map: paid(web.map.bind(web)),
+    fetchRaw: web.fetchRaw.bind(web),
+    linkStatus: web.linkStatus?.bind(web),
+  };
 }
 
 async function pool<T, R>(items: T[], n: number, fn: (x: T) => Promise<R>): Promise<R[]> {
