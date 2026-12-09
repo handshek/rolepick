@@ -36,7 +36,8 @@ there, then gets out of the way. The page does the work; it doesn't describe the
   already. Ticking never moves a row. A segment shows the one ticked name, or a count ("2 levels"); Role shows
   every ticked role, comma-separated, cut with an ellipsis. Nothing ticked means any, except Role, which needs one.
   The design is the Doop frames "Role picker · open" and "Role picker · typing, adding, empty"; the code is
-  `web/app/search-bar.tsx`. Upload resume sits under the bar.
+  `web/app/search-bar.tsx`. Upload resume sits under the bar. Under 1024px the bar stacks, each field at full width:
+  a row there would cut the pickers or leave Role no room.
 
 ## Surfaces
 

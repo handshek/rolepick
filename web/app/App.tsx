@@ -139,7 +139,7 @@ export function App() {
         <div className="app-bar" data-scrolled={scrolled ? "" : undefined}>
           <header className={`mx-auto flex h-(--topbar) ${width} items-center justify-between gap-3 px-(--gutter-sm) sm:px-(--gutter)`}>
             {/* On a phone the bar's actions need the room. */}
-            <a {...linkTo("/")} className={`type-label text-text-2 ${barAction ? "max-sm:hidden" : ""}`}>
+            <a {...linkTo("/")} className={`inline-flex h-(--control-sm) items-center type-label text-text-2 ${barAction ? "max-sm:hidden" : ""}`}>
               Job screener
             </a>
             <div className="ml-auto flex items-center gap-3">
@@ -159,10 +159,19 @@ export function App() {
 /** Light or dark. The page opens in your last choice, else the system's (set in index.html before the first paint). */
 function ThemeSwitch() {
   const [theme, setTheme] = useState(() => document.documentElement.dataset.theme ?? "light");
+  // A phone's status bar and browser chrome take the page's own canvas, in either theme.
+  useEffect(() => {
+    let meta = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]');
+    if (!meta) {
+      meta = document.createElement("meta");
+      meta.name = "theme-color";
+      document.head.append(meta);
+    }
+    meta.content = getComputedStyle(document.body).backgroundColor;
+  }, [theme]);
   return (
     <SegmentedControl
-      // eslint-disable-next-line job-screener/control-height -- 24px: at 28px the top bar overflows a 360px phone after a run (design-plans/home-topbar-control-height.md); owner to decide, until 2027-01-31
-      size="xs"
+      size="sm"
       aria-label="Theme"
       value={theme}
       onValueChange={(v) => {

@@ -1,6 +1,11 @@
 /* The app's own few rules on top of Quartz and Pine, served as written after them (see RAW_CSS in
    src/server.ts). No Tailwind directives here. */
 
+/* A phone: no grey flash on a tap (every control has its own pressed state), no text that grows in landscape, and
+   no wait for a second tap before a control answers. */
+html { -webkit-tap-highlight-color: transparent; -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+body.quartz :is(button, a, label, [role="button"], [role="option"], [role="menuitem"], [role="menuitemcheckbox"]) { touch-action: manipulation; }
+
 /* Success marks (Apply, a passed check) take Pine's green line; the word beside them stays ink. */
 body.quartz .mark-ok { color: var(--hue-5-line); }
 
@@ -72,7 +77,7 @@ html[data-theme="dark"] body.quartz .home-bg .spot { opacity: 0.25; }
 
 /* The Level menu's trigger in the home search bar: a 44px segment like the role field beside it. */
 body.quartz .bar-segment { display: flex; align-items: center; justify-content: space-between; gap: 8px; height: var(--control-lg); padding: 0 12px; border-radius: var(--radius-soft); font: var(--type-button); color: var(--text-1); cursor: pointer; transition: background-color 120ms ease; }
-body.quartz .bar-segment[data-popup-open] { background-color: var(--surface-pressed); }
+body.quartz .bar-segment[data-popup-open], body.quartz .bar-segment:active { background-color: var(--surface-pressed); }
 @media (hover: hover) and (pointer: fine) { body.quartz .bar-segment:hover { background-color: var(--surface-hover); } }
 
 /* The pickers' tick box (web/app/search-bar.tsx): Quartz's checkbox drawn inside a menu row, since the row is the control.

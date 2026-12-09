@@ -102,10 +102,15 @@ function RunRow({ run: r, onAgain }: { run: RunEntry; onAgain: () => void }) {
             <span>{levelsLabel(r.levels)}</span>
             <span>{pickSummary(r.workplaces, WORKPLACES, "Any workplace", "workplaces")}</span>
             <span>{pickSummary(r.regions, REGIONS, "Any region", "regions")}</span>
-            <span className="tabular-nums">
-              {r.boards.length} board{r.boards.length === 1 ? "" : "s"}
-            </span>
+            {/* Runs from before the boards were kept have none to count. */}
+            {r.boards.length > 0 && (
+              <span className="tabular-nums">
+                {r.boards.length} board{r.boards.length === 1 ? "" : "s"}
+              </span>
+            )}
             <span>{r.stopped ? `Stopped early, ${runResult(r).toLowerCase()}` : runResult(r)}</span>
+            {/* The row drops its time column when it is narrow (a phone); the time moves here. */}
+            <span className="tabular-nums @xl/item:hidden">{when(r.at)}</span>
           </span>
         </ItemDescription>
       </ItemContent>
