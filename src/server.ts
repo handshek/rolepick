@@ -117,6 +117,15 @@ export class App {
   }
 
   async handle(req: Request, dist: string, port: number): Promise<Response> {
+    const res = await this.route(req, dist, port);
+    // No other site may show this page in a frame: a see-through frame could trick a click on Find jobs,
+    // and that click comes from the page itself, so the Origin check below would let it through.
+    res.headers.set("x-frame-options", "DENY");
+    res.headers.append("content-security-policy", "frame-ancestors 'none'");
+    return res;
+  }
+
+  private async route(req: Request, dist: string, port: number): Promise<Response> {
     const url = new URL(req.url);
     // Only this page may call the API: another site (or a rebound DNS name) gets nothing.
     const host = req.headers.get("host") ?? "";
