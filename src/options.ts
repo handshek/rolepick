@@ -50,11 +50,12 @@ Options:
   --cache-only       replay pages saved by earlier runs: no Context.dev calls, 0 credits
   --role "AI engineer"  look only for this role this run (repeat for more); the rest of the profile stays
   --profile FILE     who you are and what you want (default: the repo's profile.json)
-  --model ID         default ${DEFAULT_MODEL}
+  --model ID         default ${DEFAULT_MODEL}; an OpenRouter id like deepseek/deepseek-v4.1-flash runs there
   -h, --help         this text
 
 Each run is saved in the repo's runs/ folder (report.md has every quote and link).
 Keys: ANTHROPIC_API_KEY, or ~/.config/job-screener/anthropic.key
+      OPENROUTER_API_KEY, or ~/.config/job-screener/openrouter.key (for a --model with a slash)
       CONTEXT_DEV_API_KEY, or ~/.config/context-dev/account1.key`;
 
 /** The repo folder: runs, data, the page cache and the default profile live here, wherever you run from. */

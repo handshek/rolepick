@@ -15,6 +15,7 @@ job-screener https://weworkremotely.com/categories/remote-front-end-programming-
 job-screener <board> --profile ./me.json   # a profile from the folder you're in; the default is the repo's profile.json
 bun run screen https://weworkremotely.com/categories/remote-front-end-programming-jobs   # same thing, inside the repo
 bun run screen <board> --max-jobs 5 --max-credits 20 --pages 5 --model claude-haiku-5-5
+bun run screen <board> --model deepseek/deepseek-v4.1-flash-1017   # an id with a slash runs on OpenRouter (key: OPENROUTER_API_KEY or ~/.config/job-screener/openrouter.key)
 bun run screen <board> --cache-only     # replay pages saved by earlier runs: 0 credits, model calls only
 bun run screen <board> --fresh          # recheck jobs checked in the last 14 days
 bun test                                # offline, no model, no credits
