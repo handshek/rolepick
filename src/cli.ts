@@ -14,7 +14,7 @@ import { LiveView } from "./ui.ts";
 import { parseOptions, REPO, USAGE } from "./options.ts";
 import { SAVED, Session } from "./session.ts";
 import { runCap } from "./estimate.ts";
-import { parseService, runService, SERVICE_USAGE } from "./service.ts";
+import { parseService, runService, runsAsService, SERVICE_USAGE } from "./service.ts";
 
 const args = Bun.argv.slice(2);
 if (args[0] === "service") {
@@ -128,18 +128,21 @@ async function supervise(RESTART: number) {
   process.on("SIGINT", () => {
     if (waiting) process.exit(130);
   });
-  // Only the LaunchAgent (service.ts) sets the port for the supervisor. Its log gets a time for each start,
-  // and a worker that dies ends the supervisor too: launchd starts both again, at most every 10 s.
-  const service = !!process.env.JOB_SCREENER_PORT;
+  // Only the LaunchAgent (service.ts) sets JOB_SCREENER_SERVICE. Its log gets a time for each start, and a worker
+  // that dies ends the supervisor too: launchd starts both again, at most every 10 s.
+  const service = runsAsService();
+  // Every worker after the first runs new server code, and says so.
+  let restart = false;
   if (service) console.log(`${new Date().toISOString()} Starting job-screener web on http://localhost:${process.env.JOB_SCREENER_PORT}`);
   for (;;) {
     const child = Bun.spawn([process.execPath, import.meta.path, ...args], {
       stdio: ["inherit", "inherit", "inherit"],
-      env: { ...process.env, JOB_SCREENER_WORKER: "1", ...(port ? { JOB_SCREENER_PORT: String(port) } : {}) },
+      env: { ...process.env, JOB_SCREENER_WORKER: "1", ...(port ? { JOB_SCREENER_PORT: String(port) } : {}), ...(restart ? { JOB_SCREENER_RESTART: "1" } : {}) },
       ipc: (m: { port?: number }) => {
         if (m?.port) port = m.port;
       },
     });
+    restart = true;
     const code = await child.exited;
     if (code === RESTART) continue;
     // A server that ran and then quit (Ctrl+C) ends here; so does one that never started.
