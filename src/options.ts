@@ -35,6 +35,7 @@ posting, and sorts them into Apply, Maybe and Skip, with quotes from the posting
 Usage: job-screener                 pick boards from a checklist (yours are remembered)
        job-screener <board-link>    screen one board you paste
        job-screener web             the same in a page on this computer (localhost:4317)
+       job-screener service         keep that page running from login (see service --help)
 
 Examples:
   job-screener
