@@ -3,6 +3,7 @@
 
 import { useMemo, useState, type KeyboardEvent, type MouseEvent } from "react";
 import type { Bucket, CheckId } from "../../../src/types.ts";
+import { cn } from "@/lib/quartz/utils";
 import { Button } from "@/components/quartz/ui/button";
 import { Input } from "@/components/quartz/ui/input";
 import { SegmentedControl, SegmentedControlItem } from "@/components/quartz/ui/segmented-control";
@@ -10,7 +11,7 @@ import { Table, TableBody, TableCell, TableEmpty, TableHead, TableHeader, TableR
 import { DropdownMenu, DropdownMenuContent, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuTrigger } from "@/components/quartz/ui/dropdown-menu";
 import { ChevronDown, Icon } from "@/components/quartz/icon";
 import type { SavedFrom } from "@/lib/saved.ts";
-import { BoardIcon, CheckAnswer } from "../marks.tsx";
+import { BoardIcon, CheckAnswer, CheckChip } from "../marks.tsx";
 import { boardParts } from "../words.ts";
 import { ApplyLink, Boards, boardsOf, GroupTitle, GROUPS, JobSheet, SaveButton, useHost, type Row } from "./shared.tsx";
 
@@ -42,19 +43,24 @@ export function ResultsTable({ rows, checks, from }: { rows: Row[]; checks: Chec
 
   const { view, query, board } = filter;
   const narrowed = useMemo(() => rows.filter((r) => matches(r, { query, board })), [rows, query, board]);
-  const buckets = VIEWS.find((v) => v.view === view)!.buckets;
-  const groups = GROUPS.filter((g) => buckets.includes(g.bucket))
-    .map((g) => ({ ...g, rows: narrowed.filter((r) => r.bucket === g.bucket) }))
-    .filter((g) => g.rows.length);
+  const groupsFor = (v: View) => {
+    const buckets = VIEWS.find((x) => x.view === v)!.buckets;
+    return GROUPS.filter((g) => buckets.includes(g.bucket))
+      .map((g) => ({ ...g, rows: narrowed.filter((r) => r.bucket === g.bucket) }))
+      .filter((g) => g.rows.length);
+  };
+  // "To act on" holds every Apply and Ask first job, so it or Skipped is the tallest view. Hidden copies of those two
+  // sit in the same grid cell as the table shown, so it keeps their height and the page doesn't jump between views.
+  const sizers = (["act", "skip"] as const).filter((v) => v !== view);
 
   const boards = useMemo(() => [...new Set(rows.flatMap(boardsOf))].sort((a, b) => a.localeCompare(b)), [rows]);
   const pay = rows.some((r) => r.pay);
-  const columns = 3 + checks.length + (pay ? 1 : 0);
+  const table = { checks, pay, from, query: filter.query.trim() || undefined };
 
   return (
     <div className="flex flex-col gap-3">
       <div className="flex flex-wrap items-center gap-3">
-        {/* On a phone the four views don't fit: they scroll sideways in their own box, as the table does. */}
+        {/* On a phone the four views don't fit: they scroll sideways in their own box. */}
         <div className="max-sm:max-w-full max-sm:overflow-x-auto">
           <SegmentedControl aria-label="Verdict" value={filter.view} onValueChange={(v) => setFilter({ ...filter, view: v as View })} countMax={rows.length} className="max-w-none">
             {VIEWS.map((v) => (
@@ -70,53 +76,89 @@ export function ResultsTable({ rows, checks, from }: { rows: Row[]; checks: Chec
         </div>
       </div>
 
-      <Table aria-label="Jobs">
-        <TableHeader>
-          <TableRow>
-            <TableHead>Job</TableHead>
-            <TableHead>Board</TableHead>
-            {pay && <TableHead>Pay</TableHead>}
-            {checks.map((c) => (
-              <TableHead key={c.id}>{c.title}</TableHead>
-            ))}
-            <TableHead>
-              <span className="sr-only">Save and apply</span>
-            </TableHead>
-          </TableRow>
-        </TableHeader>
-        {groups.map((g) => (
-          <TableBody key={g.bucket}>
-            <tr className="bg-well">
-              <th colSpan={columns} scope="colgroup" className="h-(--row-sm) px-4 text-start type-label font-normal text-text-1">
-                <GroupTitle bucket={g.bucket} title={g.title} count={g.rows.length} />
-              </th>
-            </tr>
-            {g.rows.map((r) => (
-              <JobRow key={r.id} row={r} checks={checks} pay={pay} from={from} open={r.id === selectedId} onOpen={() => setSelectedId(r.id)} />
-            ))}
-          </TableBody>
+      <div className="grid items-start *:col-start-1 *:row-start-1">
+        <JobsTable {...table} groups={groupsFor(view)} selectedId={selectedId} onOpen={setSelectedId} onClear={() => setFilter(firstFilter(rows))} />
+        {sizers.map((v) => (
+          <div key={v} data-sizer={v} aria-hidden="true" inert className="pointer-events-none invisible">
+            <JobsTable {...table} groups={groupsFor(v)} selectedId={null} onOpen={() => {}} onClear={() => {}} />
+          </div>
         ))}
-        {!groups.length && (
-          <TableBody>
-            <tr>
-              <td colSpan={columns}>
-                <TableEmpty
-                  title="No jobs match"
-                  query={filter.query.trim() || undefined}
-                  action={
-                    <Button variant="secondary" size="sm" onClick={() => setFilter(firstFilter(rows))}>
-                      Clear filters
-                    </Button>
-                  }
-                />
-              </td>
-            </tr>
-          </TableBody>
-        )}
-      </Table>
+      </div>
 
       <JobSheet row={selected} from={from} onClose={() => setSelectedId(null)} />
     </div>
+  );
+}
+
+type Group = (typeof GROUPS)[number] & { rows: Row[] };
+
+/**
+ * A column folded away below a width keeps its place in the table at no width, so the group rows' colSpan still
+ * matches the columns (a hidden cell would leave the span reaching past them, and empty columns would take a share
+ * of the width). Its content is hidden, never squeezed.
+ */
+const FOLD = { xl: "max-xl:w-0 max-xl:px-0 *:max-xl:hidden", md: "max-md:w-0 max-md:px-0 *:max-md:hidden" };
+
+/**
+ * One view's jobs. The layout is fixed and every column but Job has a width, so the table always fits the page
+ * and Job takes what's left. Below xl, Board and Pay fold into the Job cell; below md, the checks do too.
+ */
+function JobsTable({ groups, checks, pay, from, query, selectedId, onOpen, onClear }: { groups: Group[]; checks: CheckColumn[]; pay: boolean; from?: SavedFrom; query?: string; selectedId: string | null; onOpen: (id: string) => void; onClear: () => void }) {
+  const columns = 3 + checks.length + (pay ? 1 : 0);
+  return (
+    <Table aria-label="Jobs" className="table-fixed">
+      <TableHeader>
+        <TableRow>
+          <TableHead>Job</TableHead>
+          <TableHead className={cn("w-44", FOLD.xl)}>
+            <span>Board</span>
+          </TableHead>
+          {pay && (
+            <TableHead className={cn("w-36", FOLD.xl)}>
+              <span>Pay</span>
+            </TableHead>
+          )}
+          {checks.map((c) => (
+            // A place can be long ("Open to France, Germany or 3 more"), so the head wraps instead of widening.
+            <TableHead key={c.id} className={cn("w-28 py-1.5 whitespace-normal", FOLD.md)}>
+              <span>{c.title}</span>
+            </TableHead>
+          ))}
+          <TableHead className="w-32">
+            <span className="sr-only">Save and apply</span>
+          </TableHead>
+        </TableRow>
+      </TableHeader>
+      {groups.map((g) => (
+        <TableBody key={g.bucket}>
+          <tr className="bg-well">
+            <th colSpan={columns} scope="colgroup" className="h-(--row-sm) px-4 text-start type-label font-normal text-text-1">
+              <GroupTitle bucket={g.bucket} title={g.title} count={g.rows.length} />
+            </th>
+          </tr>
+          {g.rows.map((r) => (
+            <JobRow key={r.id} row={r} checks={checks} pay={pay} from={from} open={r.id === selectedId} onOpen={() => onOpen(r.id)} />
+          ))}
+        </TableBody>
+      ))}
+      {!groups.length && (
+        <TableBody>
+          <tr>
+            <td colSpan={columns}>
+              <TableEmpty
+                title="No jobs match"
+                query={query}
+                action={
+                  <Button variant="secondary" size="sm" onClick={onClear}>
+                    Clear filters
+                  </Button>
+                }
+              />
+            </td>
+          </tr>
+        </TableBody>
+      )}
+    </Table>
   );
 }
 
@@ -132,26 +174,52 @@ function JobRow({ row: r, checks, pay, from, open, onOpen }: { row: Row; checks:
   };
   return (
     <TableRow open={open} tabIndex={0} onClick={onClick} onKeyDown={onKeyDown} aria-label={`${r.role} at ${r.company}`} className="cursor-pointer focus-visible:focus-ring-inset">
-      <TableCell className="min-w-60 py-2.5 whitespace-normal">
-        <span className="flex flex-col gap-0.5">
-          <span className="type-label text-text-1">{r.role}</span>
-          <span className="flex flex-wrap gap-x-3 type-body-sm text-text-2">
-            <span>{r.company}</span>
+      <TableCell className="py-2.5 whitespace-normal">
+        <span className="flex min-w-0 flex-col gap-0.5">
+          <span className="type-label wrap-break-word text-text-1">{r.role}</span>
+          <span className="flex min-w-0 flex-wrap gap-x-3 type-body-sm text-text-2">
+            <span className="min-w-0 truncate">{r.company}</span>
             {r.location && (
-              <span title={r.location} className="max-w-60 truncate text-text-3">
+              <span title={r.location} className="max-w-full min-w-0 truncate text-text-3">
                 {r.location}
               </span>
             )}
           </span>
+          {/* Below xl the Board and Pay columns are hidden; they're here instead. */}
+          <span className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-0.5 pt-0.5 type-body-sm xl:hidden">
+            <Boards row={r} className="max-w-full text-text-2" />
+            {r.pay && (
+              <span title={r.pay} className="max-w-full min-w-0 truncate text-text-2 tabular-nums">
+                {r.pay}
+              </span>
+            )}
+          </span>
+          {/* Below md the check columns are hidden too. */}
+          <span className="flex flex-wrap gap-x-3 gap-y-1 pt-1 md:hidden">
+            {checks.map((c) => {
+              const check = r.checks.find((x) => x.id === c.id);
+              return check && <CheckChip key={c.id} check={check} />;
+            })}
+          </span>
         </span>
       </TableCell>
-      <TableCell className="type-body-sm">
-        <Boards row={r} className="max-w-48 text-text-2" />
+      <TableCell className={cn("type-body-sm", FOLD.xl)}>
+        <Boards row={r} className="flex max-w-full text-text-2" />
       </TableCell>
-      {pay && <TableCell className="max-w-48 truncate type-body-sm text-text-2 tabular-nums">{r.pay}</TableCell>}
+      {pay && (
+        <TableCell className={cn("type-body-sm whitespace-normal text-text-2 tabular-nums", FOLD.xl)}>
+          <span title={r.pay} className="line-clamp-2">
+            {r.pay}
+          </span>
+        </TableCell>
+      )}
       {checks.map((c) => {
         const check = r.checks.find((x) => x.id === c.id);
-        return <TableCell key={c.id}>{check && <CheckAnswer status={check.status} />}</TableCell>;
+        return (
+          <TableCell key={c.id} className={FOLD.md}>
+            {check && <CheckAnswer status={check.status} />}
+          </TableCell>
+        );
       })}
       <TableCell>
         <span className="flex items-center justify-end gap-1">
