@@ -1,5 +1,5 @@
 // Screen 3: what the run found. The jobs in one table grouped by verdict; a row opens the job in the drawer with its
-// checks, the quotes behind them, Save and Apply. The notes and the credits close the page on one line.
+// checks, the quotes behind them, Save and Apply. A Notes panel closes the page, the credits in its header.
 
 import { useMemo } from "react";
 import type { RunView } from "../../src/api.ts";
@@ -9,6 +9,8 @@ import { Button } from "@/components/quartz/ui/button";
 import { Alert, AlertDescription, AlertTitle } from "@/components/quartz/ui/alert";
 import { PageHeader, PageHeaderActions, PageHeaderContent, PageHeaderRow, PageHeaderTitle } from "@/components/quartz/ui/page-header";
 import { Add, Icon, WarningAlt } from "@/components/quartz/icon";
+import { Panel, PanelBody, PanelHeader, PanelTitle } from "@/components/quartz/ui/panel";
+import { Item } from "@/components/quartz/ui/item";
 import { plainBoards } from "./words.ts";
 import type { Row } from "./results/shared.tsx";
 import { ResultsTable, type CheckColumn } from "./results/ResultsTable.tsx";
@@ -74,23 +76,28 @@ export function Results({ run, onNew }: { run: RunView; onNew: () => void }) {
       {rows.length > 0 && <ResultsTable rows={rows} checks={checks} from={from} />}
 
       {s && (
-        <footer aria-label="This run" className="-mt-3 flex flex-wrap gap-x-6 gap-y-1 px-1 type-body-sm text-text-2">
+        <Panel aria-label="This run">
+          <PanelHeader>
+            <PanelTitle>{s.notes.length ? "Notes" : "This run"}</PanelTitle>
+            <span className="ml-auto flex shrink-0 gap-x-6 type-body-sm text-text-2 tabular-nums">
+              <span>{s.credits} credits</span>
+              {s.dollars !== undefined && <span>${s.dollars.toFixed(2)} model</span>}
+            </span>
+          </PanelHeader>
           {s.notes.length > 0 && (
-            <ul aria-label="Notes" className="contents">
-              {s.notes.map((n, i) => (
-                // A failed rule check is trouble; every other note is plain.
-                <li key={i} data-status={n.bad ? "fail" : undefined} className={cn("flex gap-1.5", n.bad && "text-fail-text")}>
-                  {n.bad && <Icon icon={WarningAlt} className="mt-0.5" />}
-                  <span>{plainBoards(pageNote(n.text), run.boards)}</span>
-                </li>
-              ))}
-            </ul>
+            <PanelBody>
+              <ul aria-label="Notes">
+                {s.notes.map((n, i) => (
+                  // A failed rule check is trouble; every other note is plain.
+                  <Item key={i} render={<li />} data-status={n.bad ? "fail" : undefined} className={cn("type-body-sm text-text-2", n.bad && "text-fail-text")}>
+                    {n.bad && <Icon icon={WarningAlt} />}
+                    <span className="min-w-0 flex-1">{plainBoards(pageNote(n.text), run.boards)}</span>
+                  </Item>
+                ))}
+              </ul>
+            </PanelBody>
           )}
-          <span className="ml-auto flex gap-x-6 tabular-nums">
-            <span>{s.credits} credits</span>
-            {s.dollars !== undefined && <span>${s.dollars.toFixed(2)} model</span>}
-          </span>
-        </footer>
+        </Panel>
       )}
     </>
   );
