@@ -1,6 +1,7 @@
 // The whole pipeline for a run: read every board → one shortlist across them → deep-check →
 // verdict → checks. Each step lives in its own file; this one only wires them together.
 
+import { tooOld } from "./posted.ts";
 import type { LanguageModel } from "ai";
 import type { Candidate, Job, JobResult, Page, Profile, TraceEvent } from "./types.ts";
 import type { Web } from "./web.ts";
@@ -50,6 +51,8 @@ export type RunReport = {
   movedTo?: string;
   jobsOnBoard: number;
   seenBefore: SeenEntry[];
+  /** Jobs left out because the board shows them posted more than MAX_AGE_DAYS ago (posted.ts). */
+  oldPosts?: number;
   skippedNote: string;
   results: (JobResult & { pages: Page[] })[];
   creditsSpent: number;
@@ -149,11 +152,13 @@ export async function screenBoards(refs: BoardRef[], deps: Deps, o: RunOptions):
     trace({ kind: "boards", jobs: jobs.length, boards: refs.length, failed: report.boards.filter((b) => b.error).length });
 
     if (deps.signal?.aborted) return; // stopped while the boards were read: no shortlist
-    // 2. Skip jobs checked recently, then the cheap filter on the rest.
+    // 2. Skip jobs checked recently and board postings too old to still be open (posted.ts), then the cheap filter on the rest.
+    const now = new Date();
     const fresh = jobs.filter((j) => {
       const s = deps.seen.get(j.url);
       if (s) report.seenBefore.push(s);
-      return !s;
+      else if (tooOld(j, now)) report.oldPosts = (report.oldPosts ?? 0) + 1;
+      return !s && !tooOld(j, now);
     });
     trace({ kind: "stage", stage: "filter", considered: fresh.length, seen: report.seenBefore.length });
     const { picks, skipped } = await pickJobs(fresh, profile, model, usage, o.maxJobs);
