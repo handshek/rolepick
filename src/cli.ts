@@ -1,6 +1,7 @@
 #!/usr/bin/env bun
 // job-screener [board-url] [--max-jobs 10] [--max-credits 50] [--pages 5] (see --help)
 // job-screener web: the same, in a page on this computer.
+// job-screener service install|uninstall|status|logs: keep the page running from login (see service.ts).
 // (or `bun run screen …` inside the repo). Runs from any folder; files stay in the repo.
 
 import { watch } from "node:fs";
@@ -13,8 +14,19 @@ import { LiveView } from "./ui.ts";
 import { parseOptions, REPO, USAGE } from "./options.ts";
 import { SAVED, Session } from "./session.ts";
 import { runCap } from "./estimate.ts";
+import { parseService, runService, SERVICE_USAGE } from "./service.ts";
 
 const args = Bun.argv.slice(2);
+if (args[0] === "service") {
+  const s = parseService(args.slice(1));
+  if (s.ok) process.exit(await runService(s.command));
+  if ("usage" in s) {
+    (s.exitCode ? console.error : console.log)(SERVICE_USAGE);
+    process.exit(s.exitCode);
+  }
+  console.error(`✖ ${s.error}`);
+  process.exit(2);
+}
 const webMode = args[0] === "web";
 const parsed = parseOptions(webMode ? args.slice(1) : args);
 if (!parsed.ok) {

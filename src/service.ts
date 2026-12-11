@@ -1,0 +1,262 @@
+// `job-screener service`: keeps `job-screener web` running as a macOS LaunchAgent, so it starts at login
+// and outlives the terminal. launchd restarts it when it dies. Keys stay in ~/.config: the plist holds
+// only paths, the port and the web flags.
+
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
+import { dirname, isAbsolute, join, resolve } from "node:path";
+import { parseOptions, REPO } from "./options.ts";
+import { Session } from "./session.ts";
+
+export const LABEL = "dev.job-screener.web";
+export const DEFAULT_PORT = 4317;
+/** launchd waits this long between starts, so a server that can't start retries slowly instead of spinning. */
+export const THROTTLE_SECONDS = 10;
+
+export const SERVICE_USAGE = `Usage: job-screener service install [--port 4317] [web options]   run the page in the background, from login
+       job-screener service status
+       job-screener service logs
+       job-screener service uninstall
+
+Web options are the ones job-screener web takes, like --model anthropic/claude-haiku-5.5.
+Keys are read from ~/.config/job-screener/ and ~/.config/context-dev/, not from the shell.`;
+
+type Install = { kind: "install"; port: number; webArgs: string[] };
+export type ServiceCommand = Install | { kind: "uninstall" } | { kind: "status" } | { kind: "logs" };
+
+export type ServiceSpec = { label: string; bun: string; repo: string; port: number; webArgs: string[]; log: string };
+
+export type ServiceState = { kind: "absent" } | { kind: "stopped"; exitCode?: string } | { kind: "running"; pid: number };
+
+/** `argv` is what follows `service`. The service runs from the repo, so a relative --profile becomes absolute here. */
+export function parseService(argv: string[], cwd = process.cwd()): { ok: true; command: ServiceCommand } | { ok: false; error: string } | { ok: false; usage: true; exitCode: 0 | 2 } {
+  const [kind, ...rest] = argv;
+  if (kind === undefined) return { ok: false, usage: true, exitCode: 2 };
+  if (kind === "-h" || kind === "--help") return { ok: false, usage: true, exitCode: 0 };
+  if (kind === "uninstall" || kind === "status" || kind === "logs") {
+    return rest.length ? { ok: false, error: `service ${kind} takes no options, got "${rest.join(" ")}"` } : { ok: true, command: { kind } };
+  }
+  if (kind !== "install") return { ok: false, error: `unknown service command "${kind}": use install, uninstall, status or logs` };
+  let port = DEFAULT_PORT;
+  const webArgs: string[] = [];
+  for (let i = 0; i < rest.length; i++) {
+    const a = rest[i]!;
+    const [flag, inline] = a.startsWith("--") && a.includes("=") ? [a.slice(0, a.indexOf("=")), a.slice(a.indexOf("=") + 1)] : [a, undefined];
+    if (flag !== "--port" && flag !== "--profile") {
+      webArgs.push(a);
+      continue;
+    }
+    const value = inline ?? rest[++i];
+    if (value === undefined) return { ok: false, error: `${flag} needs a value` };
+    if (flag === "--profile") {
+      webArgs.push("--profile", isAbsolute(value) ? value : resolve(cwd, value));
+      continue;
+    }
+    if (!/^[1-9]\d*$/.test(value) || Number(value) > 65535) return { ok: false, error: `--port must be a port number from 1 to 65535, got "${value}"` };
+    port = Number(value);
+  }
+  return { ok: true, command: { kind: "install", port, webArgs } };
+}
+
+const xml = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+
+/** The LaunchAgent. No environment is copied from the shell, so no key can end up in it. */
+export function plist(s: ServiceSpec): string {
+  const args = [s.bun, join(s.repo, "src/cli.ts"), "web", ...s.webArgs].map((a) => `    <string>${xml(a)}</string>`).join("\n");
+  return `<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>${xml(s.label)}</string>
+  <key>ProgramArguments</key>
+  <array>
+${args}
+  </array>
+  <key>WorkingDirectory</key>
+  <string>${xml(s.repo)}</string>
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>JOB_SCREENER_PORT</key>
+    <string>${s.port}</string>
+  </dict>
+  <key>RunAtLoad</key>
+  <true/>
+  <key>KeepAlive</key>
+  <dict>
+    <key>SuccessfulExit</key>
+    <false/>
+  </dict>
+  <key>ThrottleInterval</key>
+  <integer>${THROTTLE_SECONDS}</integer>
+  <key>StandardOutPath</key>
+  <string>${xml(s.log)}</string>
+  <key>StandardErrorPath</key>
+  <string>${xml(s.log)}</string>
+</dict>
+</plist>
+`;
+}
+
+export function plistPort(text: string): number | undefined {
+  const m = text.match(/<key>JOB_SCREENER_PORT<\/key>\s*<string>(\d+)<\/string>/);
+  return m ? Number(m[1]) : undefined;
+}
+
+/** Reads `launchctl print gui/<uid>/<label>`; a failed print means launchd doesn't have the job. */
+export function parseLaunchctl(text: string | undefined): ServiceState {
+  if (text === undefined) return { kind: "absent" };
+  const pid = text.match(/^\tpid = (\d+)$/m)?.[1];
+  if (/^\tstate = running$/m.test(text) && pid) return { kind: "running", pid: Number(pid) };
+  return { kind: "stopped", exitCode: text.match(/^\tlast exit code = (.+)$/m)?.[1] };
+}
+
+/** JOB_SCREENER_SERVICE_LABEL lets a test install a second service beside the real one. */
+function paths() {
+  const label = process.env.JOB_SCREENER_SERVICE_LABEL || LABEL;
+  const home = homedir();
+  const domain = `gui/${process.getuid!()}`;
+  return { label, domain, target: `${domain}/${label}`, plist: join(home, "Library/LaunchAgents", `${label}.plist`), log: join(home, "Library/Logs/job-screener", `${label}.log`) };
+}
+type Paths = ReturnType<typeof paths>;
+
+function launchctl(...args: string[]) {
+  const r = Bun.spawnSync(["launchctl", ...args], { stdout: "pipe", stderr: "pipe" });
+  return { ok: r.exitCode === 0, out: r.stdout.toString(), err: r.stderr.toString().trim() };
+}
+
+const state = (target: string) => {
+  const r = launchctl("print", target);
+  return parseLaunchctl(r.ok ? r.out : undefined);
+};
+
+async function portFree(port: number): Promise<boolean> {
+  try {
+    const s = Bun.serve({ hostname: "127.0.0.1", port, fetch: () => new Response() });
+    await s.stop(true);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+async function answers(url: string, ms: number): Promise<boolean> {
+  for (const end = Date.now() + ms; Date.now() < end; await Bun.sleep(250)) {
+    try {
+      if ((await fetch(url, { signal: AbortSignal.timeout(1000) })).ok) return true;
+    } catch {}
+  }
+  return false;
+}
+
+const display = (p: string) => p.replace(homedir(), "~");
+
+const COMMANDS: { [K in ServiceCommand["kind"]]: (p: Paths, c: Extract<ServiceCommand, { kind: K }>) => Promise<number> } = {
+  async logs(p) {
+    if (!existsSync(p.log)) {
+      console.log(`No log yet at ${display(p.log)}.`);
+      return 0;
+    }
+    process.stdout.write(readFileSync(p.log, "utf8").split("\n").slice(-200).join("\n"));
+    return 0;
+  },
+
+  async uninstall(p) {
+    const loaded = state(p.target).kind !== "absent";
+    const file = existsSync(p.plist);
+    if (!loaded && !file) {
+      console.log(`Nothing to remove: ${p.label} isn't installed.`);
+      return 0;
+    }
+    if (loaded) {
+      const r = launchctl("bootout", p.target);
+      if (!r.ok && state(p.target).kind !== "absent") {
+        console.error(`✖ launchctl couldn't stop ${p.label}: ${r.err}`);
+        return 1;
+      }
+    }
+    rmSync(p.plist, { force: true });
+    console.log(`Removed ${p.label}. Its log stays at ${display(p.log)}.`);
+    return 0;
+  },
+
+  async status(p) {
+    const s = state(p.target);
+    const port = existsSync(p.plist) ? plistPort(readFileSync(p.plist, "utf8")) : undefined;
+    const url = `http://localhost:${port ?? DEFAULT_PORT}`;
+    if (s.kind === "absent") {
+      console.log(existsSync(p.plist) ? `${p.label} is installed but not loaded: it starts at next login, or now with job-screener service install.` : `${p.label} isn't installed: job-screener service install starts it.`);
+      return 1;
+    }
+    if (s.kind === "stopped") {
+      console.log(`${p.label} is installed but not running (last exit code ${s.exitCode ?? "unknown"}). See job-screener service logs.`);
+      return 1;
+    }
+    const up = await answers(url, 2000);
+    console.log(up ? `${p.label} is running at ${url} (pid ${s.pid}). Log: ${display(p.log)}` : `${p.label} is running (pid ${s.pid}) but ${url} doesn't answer yet. See job-screener service logs.`);
+    return up ? 0 : 1;
+  },
+
+  async install(p, command) {
+    const parsed = parseOptions(command.webArgs);
+    if (!parsed.ok) {
+      console.error(`✖ ${"usage" in parsed ? "service install takes the options job-screener web takes, see --help" : parsed.error}`);
+      return 2;
+    }
+    if (parsed.opts.board) {
+      console.error("✖ service install takes no board link: pick boards on the page");
+      return 2;
+    }
+    // The service sees no shell variables, so check the keys the way it will: from the files only.
+    for (const k of ["ANTHROPIC_API_KEY", "OPENROUTER_API_KEY", "CONTEXT_DEV_API_KEY"]) delete process.env[k];
+    try {
+      new Session(parsed.opts);
+    } catch (e) {
+      console.error(`✖ The service can't see shell variables. ${(e as Error).message}`);
+      return 2;
+    }
+
+    const url = `http://localhost:${command.port}`;
+    const text = plist({ label: p.label, bun: process.execPath, repo: REPO, port: command.port, webArgs: command.webArgs, log: p.log });
+    const before = state(p.target);
+    const old = existsSync(p.plist) ? readFileSync(p.plist, "utf8") : undefined;
+    if (before.kind === "running" && old === text) {
+      console.log(`Already installed and running at ${url}.`);
+      return 0;
+    }
+    const ours = before.kind !== "absent" && old !== undefined && plistPort(old) === command.port;
+    if (!ours && !(await portFree(command.port))) {
+      console.error(`✖ Port ${command.port} is in use by another program. Stop it, or pick another with --port.`);
+      return 1;
+    }
+    if (before.kind !== "absent") launchctl("bootout", p.target);
+    mkdirSync(dirname(p.log), { recursive: true });
+    mkdirSync(dirname(p.plist), { recursive: true });
+    writeFileSync(p.plist, text);
+    // Right after a bootout launchd can refuse the label for a moment.
+    let loaded = launchctl("bootstrap", p.domain, p.plist);
+    for (let i = 0; !loaded.ok && i < 10; i++) {
+      await Bun.sleep(300);
+      loaded = launchctl("bootstrap", p.domain, p.plist);
+    }
+    if (!loaded.ok) {
+      console.error(`✖ launchctl couldn't load ${display(p.plist)}: ${loaded.err}`);
+      return 1;
+    }
+    if (!(await answers(url, 30_000))) {
+      console.error(`✖ Installed ${p.label}, but ${url} doesn't answer after 30 s. See job-screener service logs.`);
+      return 1;
+    }
+    console.log(`${old === undefined ? "Installed" : "Reinstalled"} ${p.label}: running at ${url} and starts at login. Log: ${display(p.log)}`);
+    return 0;
+  },
+};
+
+export async function runService(command: ServiceCommand): Promise<number> {
+  if (process.platform !== "darwin") {
+    console.error("✖ job-screener service needs macOS: it runs the page with launchd.");
+    return 2;
+  }
+  const run = COMMANDS[command.kind] as (p: Paths, c: ServiceCommand) => Promise<number>;
+  return run(paths(), command);
+}

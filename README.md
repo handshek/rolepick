@@ -12,6 +12,7 @@ job-screener                            # a checklist of boards: tick some, add 
 job-screener --role "AI engineer"       # the same, looking only for this role this run (levels, location, pay stay)
 job-screener --country de               # the same, remote from Germany this run (repeat it; europe, latam, anywhere work too)
 job-screener web                        # the same in a page on this computer: http://localhost:4317
+job-screener service install            # keep that page running from login, past the terminal (below)
 job-screener https://weworkremotely.com/categories/remote-front-end-programming-jobs   # or one board you paste
 job-screener <board> --profile ./me.json   # a profile from the folder you're in; the default is the repo's profile.json
 bun run screen https://weworkremotely.com/categories/remote-front-end-programming-jobs   # same thing, inside the repo
@@ -64,6 +65,19 @@ Board favicons are fetched once by the server from each board's own site (a plai
 It runs on this computer only: the server listens on 127.0.0.1 and refuses requests from other sites, since a run spends credits. The terminal and the page share the run (`src/session.ts`) and the summary (`src/summary.ts`), so they say the same things.
 
 **How the page is built.** It's React on the [Quartz](https://design.how/systems/quartz) design system from design.how, installed with shadcn (`npx shadcn@latest add https://design.how/r/quartz/theme.json`, then each component by name into `web/components/quartz/`). Screens are in `web/app/` and use only Quartz components and tokens; the Quartz rules for agents are in `.claude/skills/quartz/SKILL.md`. The palette is Quartz's **Pine** (from the Customize tab on design.how): `web/app/pine.css` holds its exact light and dark values, read from that page. Bun builds the page when the server starts and again whenever a file in `web/` changes; an open page reloads itself (its run and results live on the server, so nothing is lost). A change in `src/` restarts the server on the same port, but only when no run is going: a run in progress finishes first. `job-screener web` keeps the server as a child process for this (`cli.ts`, `watchSource` in `server.ts`). Quartz's tokens, Pine and `web/app/app.css` (a darker page behind the cards, the green for success marks, the sticky bar) are served as written after the built CSS, because Tailwind's build rewrites `color-mix()` and dropped some of it. `bun run lint:web` runs Quartz's own lint, and `bun run typecheck` checks both `src/` and `web/`.
+
+### Keep the page running
+
+`job-screener web` lives as long as its terminal: closing the window or pressing Ctrl+C ends a run. On a Mac, install it as a background service instead. It starts at login, and launchd starts it again if it dies ([`service.ts`](src/service.ts)).
+
+```sh
+job-screener service install --model anthropic/claude-haiku-5.5   # takes web's options, plus --port (default 4317)
+job-screener service status      # running, its pid and its address
+job-screener service logs        # the last 200 lines of ~/Library/Logs/job-screener/dev.job-screener.web.log
+job-screener service uninstall   # stop it and remove it
+```
+
+The service runs the checkout it was installed from, with that checkout's bun. It reads keys only from the files in `~/.config/job-screener/` and `~/.config/context-dev/`, never from the shell, and `install` checks they're there first. Running `install` again with the same options does nothing; with new options it restarts the service with them. It refuses a port another program holds. If the server can't start, launchd tries again every 10 seconds, and `service logs` says why.
 
 ## How it works
 
