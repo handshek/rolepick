@@ -1,5 +1,5 @@
 // Screen 3: what the run found. The jobs in one table grouped by verdict; a row opens the job in the drawer with its
-// checks, the quotes behind them, Save and Apply. A Notes panel closes the page, the credits in its header.
+// checks, the quotes behind them, Save and Apply. A Notes panel closes the page, with what the run cost in its header.
 
 import { useMemo } from "react";
 import type { RunView } from "../../src/api.ts";
@@ -11,7 +11,7 @@ import { PageHeader, PageHeaderActions, PageHeaderContent, PageHeaderRow, PageHe
 import { Add, Icon, WarningAlt } from "@/components/quartz/icon";
 import { Panel, PanelBody, PanelHeader, PanelTitle } from "@/components/quartz/ui/panel";
 import { Item } from "@/components/quartz/ui/item";
-import { plainBoards } from "./words.ts";
+import { modelName, plainBoards } from "./words.ts";
 import type { Row } from "./results/shared.tsx";
 import { ResultsTable, type CheckColumn } from "./results/ResultsTable.tsx";
 import { fromRun } from "@/lib/saved.ts";
@@ -78,10 +78,10 @@ export function Results({ run, onNew }: { run: RunView; onNew: () => void }) {
       {s && (
         <Panel aria-label="This run">
           <PanelHeader>
-            <PanelTitle>{s.notes.length ? "Notes" : "This run"}</PanelTitle>
-            <span className="ml-auto flex shrink-0 gap-x-6 type-body-sm text-text-2 tabular-nums">
-              <span>{s.credits} credits</span>
-              {s.dollars !== undefined && <span>${s.dollars.toFixed(2)} model</span>}
+            <PanelTitle className="shrink-0">{s.notes.length ? "Notes" : "This run"}</PanelTitle>
+            <span className="ml-auto flex min-w-0 flex-wrap justify-end gap-x-6 py-2 text-right type-body-sm text-text-2 tabular-nums">
+              <span>{s.credits} Context.dev credits</span>
+              {s.dollars !== undefined && <span>{`$${s.dollars.toFixed(2)} on ${run.model ? modelName(run.model) : "the model"}`}</span>}
             </span>
           </PanelHeader>
           {s.notes.length > 0 && (
