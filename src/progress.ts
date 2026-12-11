@@ -116,9 +116,14 @@ export function onEvent(p: Progress, e: Ev, now = Date.now()): Progress {
   return p;
 }
 
-/** The end of the checks at the pace so far: the time per finished job, over the jobs still to finish. */
+/**
+ * The end of the checks at the pace so far: the time per job finished since the checks began, over the jobs still to
+ * finish. Jobs finished before a resume began are left out of the pace.
+ */
 function paceFrom(p: Progress, now: number) {
-  const finished = p.jobs.filter((x) => x.status === "done" || x.status === "failed").length;
-  if (p.checksFrom === undefined || !finished) return;
-  p.endsAt = now + ((now - p.checksFrom) / finished) * (p.jobs.length - finished);
+  const finished = p.jobs.filter((x) => x.status === "done" || x.status === "failed");
+  const from = p.checksFrom;
+  const paced = finished.filter((x) => from !== undefined && x.at >= from).length;
+  if (from === undefined || !paced) return;
+  p.endsAt = now + ((now - from) / paced) * (p.jobs.length - finished.length);
 }

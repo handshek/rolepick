@@ -12,6 +12,7 @@ job-screener                            # a checklist of boards: tick some, add 
 job-screener --role "AI engineer"       # the same, looking only for this role this run (levels, location, pay stay)
 job-screener --country de               # the same, remote from Germany this run (repeat it; europe, latam, anywhere work too)
 job-screener web                        # the same in a page on this computer: http://localhost:4317
+job-screener service install            # keep that page running from login, past the terminal (below)
 job-screener https://weworkremotely.com/categories/remote-front-end-programming-jobs   # or one board you paste
 job-screener <board> --profile ./me.json   # a profile from the folder you're in; the default is the repo's profile.json
 bun run screen https://weworkremotely.com/categories/remote-front-end-programming-jobs   # same thing, inside the repo
@@ -54,16 +55,29 @@ All ticked boards are one run: one shortlist across them, with the same 10 check
 `job-screener web` serves the same tool as a page at http://localhost:4317 (it takes the same options, like `--cache-only` or `--max-jobs 5`). It has one screen at a time:
 
 1. **Find jobs:** a search bar like a flight search. **Role** opens a list of common roles to tick (gathered from the boards, grouped, with a search row; [`role-list.ts`](src/role-list.ts)). The roles you've ticked come first, under "Selected". Type one that isn't there and Add keeps it under "Yours" for next time. **Level** and **Workplace** are menus of tick rows; none ticked means any. **Country** is a list like Role's, with a search row: Anywhere, then each area's countries (All of Europe and All of Latin America head theirs), and the places you've ticked first under "Selected". It shows the one you ticked, or a count ("3 countries"; "places" when a whole area is among them), and "Any country" when none is ticked. Then Find jobs, which needs a role and a board. Under the bar, **Upload resume** (a PDF or text file: the model reads it once and ticks the roles and level it points to, shown in a teal wash until you change them; the file isn't kept). Jobs checked in the last 14 days are always left out. Then the boards as cards to tick, with Tick all and Add board (try a link, then add it). Nothing is ticked until a role is chosen; then the boards that suit the search come first under **For your search**, ticked (your own boards, boards made for the role's group, boards for a ticked country's region, then worldwide boards and general boards that follow their own filter; with no country ticked, no board made for one region suits), and the rest under **More boards**. Each picked board in `boards.json` may name the role groups (`fits`) and regions (`regions`: us, europe, latam, india, anywhere) it is for ([`recommend.ts`](src/recommend.ts)). A country reaches its area's boards: Germany or All of Europe gets Europe's, Mexico Latin America's; the US and India have their own; Canada, Japan and the rest get the worldwide and general boards. Ticking a board by hand keeps your selection from then on. The search is remembered for next time. The page sits in one centred column over a slowly moving pattern (see `web/DESIGN.md`).
-2. **Screening:** counts (jobs found, picked, checked, credits), a live table of the picked jobs with what each is doing, and a panel per board (reading, its job count, or couldn't read), each with an icon. **Stop run** keeps the jobs already checked, like Ctrl+C.
+2. **Screening:** counts (jobs found, picked, checked, credits), a live table of the picked jobs with what each is doing, and a panel per board (reading, its job count, or couldn't read), each with an icon. **Stop run** keeps the jobs already checked, like Ctrl+C. Closing the tab doesn't stop the run. When the page loses the server, it says "Can't reach job-screener" and keeps trying each second. If the server dies mid-run (a crash, `kill -9`, a reboot), the next start shows the run as interrupted where it stopped, with **Resume**. Resume keeps the finished checks and checks only the shortlisted jobs that never finished. It never starts on its own, and it counts as the one run that may go at a time.
 3. **Results:** counts, then the jobs as cards under three headings (Apply, Ask first, Skipped; the skipped ones fold away). A card shows the board, pay, role, company, three checks with ✓ / ? / ✗ (fits where you want to work, still open, fits your roles) and the one line that matters: the quote for an Apply, what to ask for an Ask first, the sentence that ruled out a Skip. **Findings** opens a drawer with all four checks, the quote and note behind each, the checker's summary (catches like "overnight US hours" live there) and **Apply** to the company's application page. Notes follow.
 
-The top bar stays at the top as you scroll. It holds two menus: the briefcase lists the jobs you saved (kept in this browser), the clock lists past runs, and each ends in a link to its page (/saved, /runs). Then a Light/Dark switch (it starts on the system setting and remembers your choice). On the home page, while the search bar is off screen (a phone, or scrolled down to the boards), the top bar has Find jobs too.
+The top bar stays at the top as you scroll. It holds two menus: the briefcase lists the jobs you saved (kept in this browser), the clock lists past runs (a run still going says Running and opens the run; an interrupted one opens with Resume), and each ends in a link to its page (/saved, /runs). Then a Light/Dark switch (it starts on the system setting and remembers your choice). On the home page, while the search bar is off screen (a phone, or scrolled down to the boards), the top bar has Find jobs too.
 
 Board favicons are fetched once by the server from each board's own site (a plain request, no credits, no third-party icon service), kept in `data/icons`, and served only for boards in the list ([`icons.ts`](src/icons.ts)). A board with no icon shows its first letter.
 
 It runs on this computer only: the server listens on 127.0.0.1 and refuses requests from other sites, since a run spends credits. The terminal and the page share the run (`src/session.ts`) and the summary (`src/summary.ts`), so they say the same things.
 
 **How the page is built.** It's React on the [Quartz](https://design.how/systems/quartz) design system from design.how, installed with shadcn (`npx shadcn@latest add https://design.how/r/quartz/theme.json`, then each component by name into `web/components/quartz/`). Screens are in `web/app/` and use only Quartz components and tokens; the Quartz rules for agents are in `.claude/skills/quartz/SKILL.md`. The palette is Quartz's **Pine** (from the Customize tab on design.how): `web/app/pine.css` holds its exact light and dark values, read from that page. Bun builds the page when the server starts and again whenever a file in `web/` changes; an open page reloads itself (its run and results live on the server, so nothing is lost). A change in `src/` restarts the server on the same port, but only when no run is going: a run in progress finishes first. `job-screener web` keeps the server as a child process for this (`cli.ts`, `watchSource` in `server.ts`). Quartz's tokens, Pine and `web/app/app.css` (a darker page behind the cards, the green for success marks, the sticky bar) are served as written after the built CSS, because Tailwind's build rewrites `color-mix()` and dropped some of it. `bun run lint:web` runs Quartz's own lint, and `bun run typecheck` checks both `src/` and `web/`.
+
+### Keep the page running
+
+`job-screener web` lives as long as its terminal: closing the window or pressing Ctrl+C ends a run. On a Mac, install it as a background service instead. It starts at login, and launchd starts it again if it dies ([`service.ts`](src/service.ts)).
+
+```sh
+job-screener service install --model anthropic/claude-haiku-5.5   # takes web's options, plus --port (default 4317)
+job-screener service status      # running, its pid and its address
+job-screener service logs        # the last 200 lines of ~/Library/Logs/job-screener/dev.job-screener.web.log
+job-screener service uninstall   # stop it and remove it
+```
+
+The service runs the checkout it was installed from, with that checkout's bun. It reads keys only from the files in `~/.config/job-screener/` and `~/.config/context-dev/`, never from the shell, and `install` checks they're there first. Running `install` again with the same options does nothing; with new options it restarts the service with them. It refuses a port another program holds. If the server can't start, launchd tries again every 10 seconds, and `service logs` says why.
 
 ## How it works
 
@@ -102,13 +116,16 @@ Before a job is shown as Apply or Maybe, its link is opened once (a free, direct
 
 Jobs checked in an earlier run (last 14 days) aren't checked again, but the summary lists the earlier Apply and Maybe ones with their date and link, so a rerun never looks empty. `--fresh` checks them again. Long lines wrap to the terminal; a reason cut to one line keeps the end of its quote, where the deciding words usually are. `job-screener --help` has examples and says where results and keys go.
 
-Ctrl+C once stops new jobs and writes the report with the ones already finished (they also count as checked, so they're skipped next time). Ctrl+C again quits at once.
+Ctrl+C once stops new jobs and writes the report with the ones already finished (they also count as checked, so they're skipped next time). Ctrl+C again quits at once, and the run is left interrupted: the web page can resume it.
 
 Runs, the page cache and `data/` always live in the repo folder, wherever you run the command. Each run writes `runs/<time>/`:
 - `report.md`: the readable report.
 - `shortlist.json`: the Apply and Maybe jobs, for agent 2 (people finder).
 - `trace.jsonl`: every model call, tool call, push-back and credit spent.
-- `run.json`: everything.
+- `record.json`: the boards and search, then the shortlist once it's drawn. Written at the start and again after the shortlist, each time to a temp file and renamed.
+- `checks.jsonl`: one line per finished check, as it finishes. Each finished check also goes into `data/seen.json` right away.
+- `spend.json`: credits and model use so far, rewritten after each paid call and model call, so a resume counts what checks cut off by a crash spent.
+- `run.json`: everything, written at the end. A folder with `record.json` and no `run.json` is a run still going, or, when the process that ran it is gone (its pid, start time and command no longer match), an interrupted one ([`run-record.ts`](src/run-record.ts)).
 
 Every paid Context.dev call is also logged to `data/ledger.jsonl`. Pages are cached in `.cache/web` for 24 hours. `--cache-only` replays them at any age and never calls Context.dev, so the whole agent can rerun on real pages for free (a page that isn't cached fails like a dead link).
 
@@ -210,6 +227,7 @@ Run in a pseudo-terminal at 60, 90, 100 and 110 columns, live and replayed:
 43. **One loose fit from every board.** The checklist had 11 boards, mostly frontend categories of US-leaning remote sites, and the Dec 1 run found 0 Apply and 1 Maybe. Fix: 30 more boards, each read live once before it was added (56 credits for 38 candidates; Welcome to the Jungle, aijobs.net, Hirist, Landing.jobs and JustRemote were left out). The same search on all 41 boards: 2 Apply and 4 Maybe, both Applys from India boards (Cutshort, Wellfound India).
 44. **Half the boards failed with "concurrent requests exceeded".** Every board is read at once and each page is cut into pieces read in parallel: well over a hundred model calls at the same moment. Fix: at most 6 model calls at once across the app, and a busy answer is waited out ([`llm.ts`](src/llm.ts)). 41 boards now read in 5.6 minutes, none failed (the limit is a guess at the account's; raise `MAX_CALLS_AT_ONCE` if yours allows more).
 45. **Reading many boards could spend the whole credit cap.** Up to 7 credits a board, 50 for the run. Fix: each board's extra pages come out of what's left after keeping 3 credits per check, and the default cap grows past 20 boards. The note for a board cut short this way says so, instead of "raise --pages", a flag the page doesn't have.
+46. **Most boards went red with Context.dev's "429 Organization concurrency limit exceeded".** Every ticked board is read at once, and a Context.dev plan caps how many requests the organization has in flight (2 on Free, 10 on Developer; [docs](https://docs.context.dev/optimization/rate-limits)). On Dec 11, 22 of 35 boards failed, each 429 was counted as a credit though Context.dev charges none, and the notes asked to tick fewer boards. Fix: one gate for every Context.dev call in the app, sized to the cap a 429 states; a 429 waits as long as it asks and goes again, costs 0, and never reaches the page; a read still waiting when a run stops never goes out ([`web.ts`](src/web.ts), `Gate`). A wide search reads each board's newest page and no longer asks for fewer ticks.
 
 ## Measured (2026-11-26, Haiku 5.5)
 

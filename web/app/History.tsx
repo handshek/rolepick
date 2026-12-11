@@ -21,8 +21,11 @@ export const when = (at: string) => new Date(at).toLocaleString("en-US", { month
 /** A run's roles, or what a terminal run without any searched. */
 export const runRoles = (r: RunEntry) => (r.roles.length ? r.roles.join(", ") : "Your profile's roles");
 
-/** What it found, in a few words. */
-export const runResult = (r: RunEntry) => (r.failed ? "Failed" : runFound(r));
+/** What it found, in a few words. A run still going or interrupted says so first. */
+export const runResult = (r: RunEntry) => (r.status === "running" ? "Running" : r.status === "interrupted" ? `Interrupted, ${runFound(r).toLowerCase()}` : r.failed ? "Failed" : runFound(r));
+
+/** Where a run opens: a run still going is the home page's. */
+export const runLink = (r: RunEntry) => (r.status === "running" ? "/" : runPath(r.dir));
 
 const runFound = (r: RunEntry) => [r.apply && `${r.apply} to apply`, r.maybe && `${r.maybe} to ask`].filter(Boolean).join(", ") || "Nothing to apply to";
 
@@ -109,7 +112,7 @@ function RunRow({ run: r, onAgain }: { run: RunEntry; onAgain: () => void }) {
     <Item>
       <ItemContent>
         <ItemTitle>
-          <ItemLink {...linkTo(runPath(r.dir))}>{runRoles(r)}</ItemLink>
+          <ItemLink {...linkTo(runLink(r))}>{runRoles(r)}</ItemLink>
         </ItemTitle>
         <ItemDescription>
           <span className="flex flex-wrap gap-x-4">

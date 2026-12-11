@@ -13,7 +13,7 @@ import type { BoardRow, State, TryResult } from "./api.ts";
 import { boardIcon, iconHost, iconResponse, type Icon } from "./icons.ts";
 import { cleanSearch } from "./search.ts";
 import { readResume, resumeFile } from "./resume.ts";
-import { listRuns, pastRun } from "./past-runs.ts";
+import { isRunDir, listRuns, pastRun } from "./past-runs.ts";
 import { LiveRun } from "./live-run.ts";
 import { buildIdOf, buildPage, DIST, pageFile } from "./page.ts";
 
@@ -26,6 +26,7 @@ export async function serve(o: Options, deps: { session?: Session; build?: boole
   const dist = deps.build === false ? DIST : await buildPage();
   const app = new App(o, deps.session ?? new Session(o), buildIdOf(dist));
   if (deps.watch && existsSync(KEPT_RUN)) app.run.restore(KEPT_RUN);
+  else app.run.findInterrupted();
   // A restart asks for the port the page is already open on; the old process may still hold it for a moment.
   const fixed = Number(process.env.JOB_SCREENER_PORT) || undefined;
   let server: ReturnType<typeof Bun.serve> | undefined;
@@ -45,14 +46,18 @@ export async function serve(o: Options, deps: { session?: Session; build?: boole
   const url = `http://localhost:${server.port}`;
   if (deps.watch) watchSource(app, dist, server.port!);
   if (!deps.quiet) {
-    if (fixed) process.stdout.write(" Restarted with the new server code.\n");
-    else process.stdout.write(`\n job-screener is open at ${url}\n Ctrl+C here to close it.\n\n`);
+    process.stdout.write(startMessage(url));
     process.on("SIGINT", () => {
       if (app.run.stop(true)) process.stdout.write(" Stopping the run: writing the report with the jobs already finished. Ctrl+C again to quit now.\n");
       else process.exit(0);
     });
   }
   return { server, url, app };
+}
+
+/** The first line a worker prints. A fixed port alone isn't a restart: the service and the verify scripts set one. */
+export function startMessage(url: string, env: Record<string, string | undefined> = process.env): string {
+  return env.JOB_SCREENER_RESTART === "1" ? " Restarted with the new server code.\n" : `\n job-screener is open at ${url}\n Ctrl+C here to close it.\n\n`;
 }
 
 /**
@@ -97,8 +102,6 @@ function watchSource(app: App, dist: string, port: number) {
 const KEPT_RUN = join(REPO, "data/.restart-run.json");
 
 export class App {
-  /** The run the page watches: start, stop, progress, keep across a restart. */
-  readonly run: LiveRun;
   private listeners = new Set<(data: string, event?: string) => void>();
   private icons = new Map<string, Promise<Icon | undefined>>();
 
@@ -106,9 +109,9 @@ export class App {
     private o: Options,
     private session: Session,
     private build = "",
-  ) {
-    this.run = new LiveRun(o);
-  }
+    /** The run the page watches: start, stop, resume, progress, keep across a restart. */
+    readonly run = new LiveRun(o),
+  ) {}
 
   /** A rebuilt page: every open page hears the new id and reloads. */
   newBuild(id: string) {
@@ -237,6 +240,14 @@ export class App {
       case "GET /api/runs":
         return json(listRuns(join(REPO, "runs")));
 
+      case "POST /api/run/resume": {
+        if (this.run.running()) return json({ error: "A run is already going. Stop it first." }, 409);
+        if (!isRunDir(body.dir)) return json({ error: "No such run." }, 400);
+        const why = this.run.whyNot(body.dir);
+        if (why || !this.run.resume(body.dir)) return json({ error: why ?? "That run isn't interrupted." }, 409);
+        return json(this.state());
+      }
+
       case "POST /api/run/stop":
         this.run.stop();
         return json(this.state());
@@ -290,6 +301,8 @@ export class App {
             drop();
           }
         };
+        // A page that lost the server tries again each second, so it finds a restarted one quickly.
+        ctrl.enqueue("retry: 1000\n\n");
         if (this.build) send(this.build, "build");
         send(JSON.stringify(this.run.view() ?? null));
         this.listeners.add(send);
