@@ -1,6 +1,7 @@
 // The whole pipeline for a run: read every board → one shortlist across them → deep-check →
 // verdict → checks. Each step lives in its own file; this one only wires them together.
 
+import { tooOld } from "./posted.ts";
 import type { LanguageModel } from "ai";
 import type { Candidate, Job, JobResult, Page, Profile, TraceEvent } from "./types.ts";
 import type { Web } from "./web.ts";
@@ -51,6 +52,8 @@ export type RunReport = {
   movedTo?: string;
   jobsOnBoard: number;
   seenBefore: SeenEntry[];
+  /** Jobs left out because the board shows them posted more than MAX_AGE_DAYS ago (posted.ts). */
+  oldPosts?: number;
   skippedNote: string;
   results: (JobResult & { pages: Page[] })[];
   creditsSpent: number;
@@ -159,18 +162,21 @@ export async function screenBoards(refs: BoardRef[], deps: Deps, o: RunOptions, 
     trace({ kind: "boards", jobs: jobs.length, boards: refs.length, failed: report.boards.filter((b) => b.error).length });
 
     if (deps.signal?.aborted) return; // stopped while the boards were read: no shortlist
-    // Skip jobs checked recently, then the cheap filter on the rest.
+    // Skip jobs checked recently and board postings too old to still be open (posted.ts), then the cheap filter on the rest.
     const seenBefore: SeenEntry[] = [];
+    let oldPosts = 0;
+    const now = new Date();
     const fresh = jobs.filter((j) => {
       const s = deps.seen.get(j.url);
       if (s) seenBefore.push(s);
-      return !s;
+      else if (tooOld(j, now)) oldPosts++;
+      return !s && !tooOld(j, now);
     });
     trace({ kind: "stage", stage: "filter", considered: fresh.length, seen: seenBefore.length });
     const { picks, skipped } = await pickJobs(fresh, profile, model, usage, o.maxJobs);
     trace({ kind: "filter", considered: fresh.length, picked: picks.map((p) => ({ url: p.job.url, title: p.job.title, company: p.job.company, board: p.job.boards?.[0], fit: p.fit, why: p.why })) });
     const urls = [...picks.map((p) => p.job.url), ...seenBefore.map((s) => s.url)].map(urlKey);
-    return { ...boards, seenBefore, skippedNote: skipped, picks, listedOn: Object.fromEntries(urls.flatMap((k) => (listed.has(k) ? [[k, listed.get(k)!]] : []))) };
+    return { ...boards, seenBefore, ...(oldPosts ? { oldPosts } : {}), skippedNote: skipped, picks, listedOn: Object.fromEntries(urls.flatMap((k) => (listed.has(k) ? [[k, listed.get(k)!]] : []))) };
   };
 
   const work = async () => {
