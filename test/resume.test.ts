@@ -9,7 +9,7 @@ import { join } from "node:path";
 import { Session } from "../src/session.ts";
 import { LiveRun } from "../src/live-run.ts";
 import { lastTally, readRun, startRecord } from "../src/run-record.ts";
-import { pastRun } from "../src/past-runs.ts";
+import { listRuns, pastRun } from "../src/past-runs.ts";
 import type { RunView } from "../src/api.ts";
 import { JOBS, model, o, web } from "./resume-world.ts";
 
@@ -69,13 +69,14 @@ describe("a run that crashes and resumes", () => {
     expect(Object.keys(JSON.parse(readFileSync(join(cwd, "data/seen.json"), "utf8")))).toHaveLength(2);
   });
 
-  test("after a restart the page shows it interrupted where it stopped, and /runs/<time> opens it", () => {
+  test("after a restart the page shows it interrupted where it stopped, and Past runs lists it", () => {
     const { run } = live();
     run.findInterrupted();
     const v = run.view()!;
     expect(v).toMatchObject({ status: "interrupted", dir: only(), boards: ["Acme board"], roles: ["frontend engineer"], credits: 3 });
     expect(v.progress.jobs.map((j) => j.status)).toEqual(["done", "done", "waiting", "waiting"]);
     expect(run.running()).toBe(false);
+    expect(listRuns(root())).toMatchObject([{ dir: only(), status: "interrupted", apply: 0, maybe: 2, credits: 3 }]);
     expect(pastRun(root(), only())).toMatchObject({ status: "interrupted", past: true });
   });
 
@@ -109,6 +110,7 @@ describe("a run that crashes and resumes", () => {
     expect(report.creditsSpent).toBe(5);
     expect(report.violations).toEqual([]);
     expect(readRun(join(root(), only()))?.status).toBe("finished");
+    expect(listRuns(root())).toMatchObject([{ status: "done", maybe: 4 }]);
   });
 
   test("a line a crash cut short is dropped, and the job checked again on its own line", async () => {

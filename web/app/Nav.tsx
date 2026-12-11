@@ -7,10 +7,10 @@ import { ButtonGroup } from "@/components/quartz/ui/button-group";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuGroup, DropdownMenuItem, DropdownMenuLabel, DropdownMenuLinkItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/quartz/ui/dropdown-menu";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/quartz/ui/tooltip";
 import { Briefcase, Icon, Time } from "@/components/quartz/icon";
-import { linkTo, runPath } from "@/lib/route.ts";
+import { linkTo } from "@/lib/route.ts";
 import { useSavedJobs, type SavedJob } from "@/lib/saved.ts";
 import { ResultIcon } from "./marks.tsx";
-import { runResult, runRoles, when } from "./History.tsx";
+import { runLink, runResult, runRoles, when } from "./History.tsx";
 
 const SHOWN = 8;
 
@@ -79,7 +79,7 @@ function RunsMenu({ runs, onOpen }: { runs?: RunEntry[]; onOpen: () => void }) {
             <DropdownMenuItem disabled>Loading the runs</DropdownMenuItem>
           ) : runs.length ? (
             runs.slice(0, SHOWN).map((r) => (
-              <DropdownMenuLinkItem closeOnClick key={r.dir} {...linkTo(runPath(r.dir))} className={twoLines}>
+              <DropdownMenuLinkItem closeOnClick key={r.dir} {...linkTo(runLink(r))} className={twoLines}>
                 <span className="w-full truncate">{runRoles(r)}</span>
                 <span className="flex w-full justify-between gap-3 type-body-sm text-text-2">
                   <span className="truncate">{runResult(r)}</span>
