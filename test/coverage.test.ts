@@ -65,7 +65,7 @@ describe("a board that shows only part of its list", () => {
     const { model } = boardModel(() => ({ statedTotal: 263, nextPages: [`${P}?page=2`] }));
     const r = await readBoard(P, { web, model, usage: new Usage("x"), profile, maxPages: 0, shared: true, trace: () => {} });
     expect(web.calls).toEqual([`scrape ${P}`]);
-    expect(r.shortfall).toBe("the board lists 263 jobs here; read 2. With this many boards ticked, each reads its first page; tick fewer boards, or paste a narrower link (a category or a search).");
+    expect(r.shortfall).toBe("the board lists 263 jobs here; read 2. With this many boards ticked, each reads its first page, where the newest jobs are.");
   });
 
   // Live (moaijobs): the remote page's feed was the whole site's. It added 222 on-site jobs (Tel Aviv,

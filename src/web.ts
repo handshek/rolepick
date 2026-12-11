@@ -46,6 +46,8 @@ export class BudgetError extends Error {}
 
 export class Budget {
   spent = 0;
+  /** A stopped run's budget: nothing more goes out, even a read already waiting for its turn. */
+  stopped = false;
   /** Called after every change to `spent`. */
   onChange?: () => void;
   constructor(readonly max: number) {
@@ -69,16 +71,68 @@ export class Budget {
     this.spent += actual - 1;
     this.onChange?.();
   }
+  stop() {
+    this.stopped = true;
+  }
 }
+
+/**
+ * How many Context.dev requests are in flight at once. The plan caps it for the whole organization (Free 2,
+ * Developer 10, Pro 100; docs.context.dev/optimization/rate-limits) and answers 429 over it. One gate for the
+ * process, so the boards and the checks of a run, and a pasted board's first read, all wait their turn in it.
+ * A 429 states the cap, and the gate takes that size.
+ */
+export class Gate {
+  private running = 0;
+  private waiting: (() => void)[] = [];
+  constructor(public size: number) {}
+
+  async run<T>(fn: () => Promise<T>): Promise<T> {
+    while (this.running >= this.size) await new Promise<void>((go) => this.waiting.push(go));
+    this.running++;
+    try {
+      return await fn();
+    } finally {
+      this.running--;
+      this.waiting.shift()?.();
+    }
+  }
+
+  resize(n: number) {
+    if (!Number.isInteger(n) || n < 1) return;
+    this.size = n;
+    for (let free = n - this.running; free > 0 && this.waiting.length; free--) this.waiting.shift()!();
+  }
+}
+
+/** The account's cap until a 429 says otherwise. */
+export const contextDevGate = new Gate(5);
+
+/** How long a read keeps waiting out 429s before it gives up. */
+const BUSY_FOR = 5 * 60_000;
+
+/** A 429 from Context.dev: the wait it asks for, in ms, and the cap it states. Undefined for any other error. */
+function busyAnswer(e: unknown): { wait: number; limit?: number } | undefined {
+  const err = e as { status?: number; headers?: { get?: (k: string) => string | null }; message?: string };
+  if (err?.status !== 429) return undefined;
+  const header = (k: string) => err.headers?.get?.(k) ?? undefined;
+  const limit = Number(header("x-ratelimit-limit") ?? /(\d+) requests can run at once/.exec(err.message ?? "")?.[1]) || undefined;
+  const after = Number(header("retry-after"));
+  const reset = Number(header("x-ratelimit-reset"));
+  const wait = Number.isFinite(after) && header("retry-after") !== undefined ? after * 1000 : Number.isFinite(reset) && reset > 0 ? reset * 1000 - Date.now() : 1000;
+  return { wait: Math.min(Math.max(wait, 0), 30_000), limit: header("x-ratelimit-mode") === "concurrency" || /at once/.test(err.message ?? "") ? limit : undefined };
+}
+
+type ContextClient = Pick<ContextDev, "web">;
 
 const DAY = 24 * 60 * 60 * 1000;
 const RAW_MAX = 8_000_000; // chars; We Work Remotely's category feed is 2 MB
 
 export class ContextWeb implements Web {
-  private _client?: ContextDev;
+  private _client?: ContextClient;
   /** Made on the first paid call, so a --cache-only replay needs no key. */
-  private get client(): ContextDev {
-    return (this._client ??= new ContextDev({ apiKey: this.opts.apiKey ?? loadContextKey(), timeout: 120_000, maxRetries: 1 }));
+  private get client(): ContextClient {
+    return (this._client ??= this.opts.client ?? new ContextDev({ apiKey: this.opts.apiKey ?? loadContextKey(), timeout: 120_000, maxRetries: 1 }));
   }
   /** Remaining balance as last reported by Context.dev (free to read; comes with every response). */
   balance?: number;
@@ -95,6 +149,10 @@ export class ContextWeb implements Web {
       onCall?: (e: Record<string, unknown>) => void;
       /** Serve only from the local cache (any age) and never call Context.dev: free replays of real pages. */
       cacheOnly?: boolean;
+      /** Tests: a Context.dev of their own, a gate of their own, and a shorter wait for a 429 to clear. */
+      client?: ContextClient;
+      gate?: Gate;
+      busyFor?: number;
     } = {},
   ) {}
 
@@ -189,27 +247,50 @@ export class ContextWeb implements Web {
       throw new Error(error);
     }
     this.budget.reserve();
-    this.opts.onStart?.({ kind, key });
-    const t0 = Date.now();
+    const gate = this.opts.gate ?? contextDevGate;
+    const giveUp = Date.now() + (this.opts.busyFor ?? BUSY_FOR);
+    let t0 = 0;
     // A failed request may still be charged (a 404 page costs 1), so count 1 on failure.
     let credits = 1;
     let error: string | undefined;
     try {
-      const { credits: c, value } = await fetcher();
-      credits = c;
-      writeAtomic(file, JSON.stringify({ at: Date.now(), value }));
-      return value;
+      // Each try waits for a free place in the gate. A 429 (another process on the same account, or a cap lower
+      // than the gate thought) costs nothing: wait as long as it asks, and go again.
+      for (;;) {
+        try {
+          const { credits: c, value } = await gate.run(async () => {
+            if (this.budget.stopped) throw Object.assign(new Error("the run was stopped"), { unsent: true });
+            if (!t0) {
+              t0 = Date.now();
+              this.opts.onStart?.({ kind, key });
+            }
+            return fetcher();
+          });
+          credits = c;
+          writeAtomic(file, JSON.stringify({ at: Date.now(), value }));
+          return value;
+        } catch (e) {
+          const busy = busyAnswer(e);
+          if (!busy) throw e;
+          if (busy.limit) gate.resize(busy.limit);
+          if (Date.now() + busy.wait > giveUp) throw Object.assign(new Error("Context.dev stayed busy, so this page wasn't read."), { status: 429 });
+          await Bun.sleep(busy.wait + Math.random() * 250);
+        }
+      }
     } catch (e) {
       error = (e as Error).message;
-      // A rejected key is refused before any work, so nothing was charged.
-      if ((e as { status?: number }).status === 401) credits = 0;
+      // Nothing is charged for a request never sent, a rejected key, or a 429 (docs.context.dev/account/credits).
+      const status = (e as { status?: number }).status;
+      if ((e as { unsent?: boolean }).unsent || status === 401 || status === 429) credits = 0;
       throw e;
     } finally {
       this.budget.settle(credits);
       if (meter) meter.credits += credits;
-      const line = { ts: new Date().toISOString(), kind, key, credits, ms: Date.now() - t0, balance: this.balance, ...(error ? { error } : {}) };
-      appendFileSync(this.opts.ledger ?? "data/ledger.jsonl", JSON.stringify(line) + "\n");
-      this.opts.onCall?.({ ...line, cached: false, ok: !error });
+      if (t0) {
+        const line = { ts: new Date().toISOString(), kind, key, credits, ms: Date.now() - t0, balance: this.balance, ...(error ? { error } : {}) };
+        appendFileSync(this.opts.ledger ?? "data/ledger.jsonl", JSON.stringify(line) + "\n");
+        this.opts.onCall?.({ ...line, cached: false, ok: !error });
+      }
     }
   }
 }
