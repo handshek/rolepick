@@ -23,10 +23,12 @@ const summary = (rows: SummaryRow[]): Summary => ({
 });
 const view = (rows: SummaryRow[]): RunView => ({ id: 1, status: "done", startedAt: "2026-12-04T10:00:00.000Z", boards: ["RemoteOK · Frontend"], workplaces: ["remote"], regions: ["india"], model: "anthropic/claude-haiku-5.5", progress: newProgress(), credits: 29, creditCap: 50, summary: summary(rows) });
 const text = (html: string) => html.replace(/<!-- -->/g, "").replace(/<[^>]+>/g, " ").replace(/&#x27;/g, "'").replace(/\s+/g, " ");
+/** The page a person sees: the hidden copies that only hold the table's height taken out (see "switching views"). */
+const shown = (html: string) => html.replace(/<div[^>]*data-sizer[^>]*>[\s\S]*?<\/table>/g, "");
 const cells = (html: string, tag: "th" | "tr") => [...html.matchAll(new RegExp(`<${tag}[^>]*>(.*?)</${tag}>`, "g"))].map((m) => text(m[1]!).trim());
 
 test("the table groups the jobs to act on under Apply and Ask first, skipped ones behind their own view", () => {
-  const html = renderToString(<Results run={view([row("apply", "Frontend Engineer", "$60K–$85K"), row("maybe", "Product Engineer"), row("skip", "Designer")])} onNew={() => {}} />);
+  const html = shown(renderToString(<Results run={view([row("apply", "Frontend Engineer", "$60K–$85K"), row("maybe", "Product Engineer"), row("skip", "Designer")])} onNew={() => {}} />));
   expect(cells(html, "th")).toEqual(["Job", "Board", "Pay", "Open to India", "Still open", "Fits roles", "Save and apply", "Apply 1", "Ask first 1"]);
   const page = text(html);
   expect(page).toContain("Frontend Engineer Acme Remote, India");
@@ -38,9 +40,40 @@ test("the table groups the jobs to act on under Apply and Ask first, skipped one
 });
 
 test("a run with only skipped jobs opens on Skipped, and no Pay column when no job has pay", () => {
-  const html = renderToString(<Results run={view([row("skip", "Designer")])} onNew={() => {}} />);
+  const html = shown(renderToString(<Results run={view([row("skip", "Designer")])} onNew={() => {}} />));
   expect(cells(html, "th")).toEqual(["Job", "Board", "Open to India", "Still open", "Fits roles", "Save and apply", "Skipped 1"]);
   expect(text(html)).toContain("Designer");
+});
+
+// The owner saw the table scroll sideways at 1440 and on a phone, and the page jump when a view was shorter.
+test("the table never scrolls sideways: fixed layout, a set width on every column but Job", () => {
+  const html = shown(renderToString(<Results run={view([row("apply", "Frontend Engineer", "$60K–$85K"), row("maybe", "Product Engineer")])} onNew={() => {}} />));
+  expect(html, "the table needs table-fixed, or a long cell widens it past the page").toMatch(/<table[^>]*class="[^"]*\btable-fixed\b/);
+  const heads = [...html.matchAll(/<th[^>]*scope="col"[^>]*>/g)].map((m) => m[0]);
+  expect(heads.length).toBe(7);
+  for (const h of heads.slice(1)) expect(h, "give every column but Job a width (w-*) so Job takes what's left").toMatch(/class="[^"]*\bw-\d/);
+});
+
+test("Board and Pay fold under the job below xl, and the checks fold under it on a phone", () => {
+  const html = shown(renderToString(<Results run={view([row("apply", "Frontend Engineer", "$60K–$85K")])} onNew={() => {}} />));
+  const heads = [...html.matchAll(/<th[^>]*scope="col"[^>]*>(.*?)<\/th>/g)];
+  const head = (name: string) => heads.find((m) => text(m[1]!).trim() === name)![0];
+  // Folded columns keep their place at no width: a hidden cell would leave the group rows' colSpan reaching past the columns.
+  for (const name of ["Board", "Pay"]) expect(head(name)).toMatch(/max-xl:w-0/);
+  for (const name of ["Open to India", "Still open", "Fits roles"]) expect(head(name)).toMatch(/max-md:w-0/);
+  expect(html).not.toMatch(/<t[hd][^>]*class="(?:[^"]* )?max-(xl|md):hidden/);
+  const job = html.match(/<td[^>]*>(.*?)<\/td>/)![1]!;
+  expect(job).toMatch(/xl:hidden.*RemoteOK.*\$60K–\$85K/);
+  expect(job).toMatch(/md:hidden.*location.*live.*role_fit/);
+});
+
+test("switching views doesn't move the page: hidden copies of the tallest views hold the table's height", () => {
+  const sizers = (html: string) => [...html.matchAll(/<div[^>]*data-sizer="([a-z]+)"[^>]*>/g)].map((m) => [m[1], m[0]] as const);
+  const both = sizers(renderToString(<Results run={view([row("apply", "Frontend Engineer"), row("skip", "Designer")])} onNew={() => {}} />));
+  // "To act on" holds every Apply and Ask first job, so it and Skipped are the tallest views; the one shown needs no copy.
+  expect(both.map(([v]) => v)).toEqual(["skip"]);
+  for (const [, tag] of both) expect(tag).toMatch(/aria-hidden="true".*inert|inert.*aria-hidden="true"/);
+  expect(sizers(renderToString(<Results run={view([row("skip", "Designer")])} onNew={() => {}} />)).map(([v]) => v)).toEqual(["act"]);
 });
 
 test("New run is the page's primary button", () => {
