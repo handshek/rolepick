@@ -41,3 +41,17 @@ export const sentence = (s: string) => {
   const t = s.charAt(0).toUpperCase() + s.slice(1);
   return /[.!?"]$/.test(t) ? t : `${t}.`;
 };
+
+/** The models src/llm.ts prices, by the id a run records. Another id shows as it is, without its provider. */
+const MODEL_NAMES: Record<string, string> = {
+  "claude-haiku-5-5": "Claude Haiku 5.5",
+  "claude-sonnet-5-5": "Claude Sonnet 5.5",
+  "claude-opus-5-5": "Claude Opus 5.5",
+  "anthropic/claude-haiku-5.5": "Claude Haiku 5.5",
+  "openai/gpt-6-luna": "GPT-6 Luna",
+  "deepseek/deepseek-v4.1-flash": "DeepSeek V4.1 Flash",
+  "deepseek/deepseek-v4.1-flash-1017": "DeepSeek V4.1 Flash",
+};
+
+/** "anthropic/claude-haiku-5.5" → "Claude Haiku 5.5" */
+export const modelName = (id: string) => MODEL_NAMES[id] ?? id.slice(id.lastIndexOf("/") + 1);
