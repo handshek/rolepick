@@ -226,7 +226,7 @@ export async function readBoard(boardUrl: string, d: BoardDeps): Promise<BoardRe
     !missing(jobs.length)
       ? undefined
       : d.shared
-        ? `${head} With this many boards ticked, each reads ${d.maxPages ? `${d.maxPages + 1} pages` : "its first page"}; tick fewer boards, or paste a narrower link (a category or a search).`
+        ? `${head} With this many boards ticked, each reads ${d.maxPages ? `its first ${d.maxPages + 1} pages` : "its first page"}, where the newest jobs are.`
         : pagesLeft() && pagesRead >= d.maxPages
         ? `${head} More pages were left unread (the limit is --pages ${d.maxPages}, 1 credit each); raise it, or paste a narrower link (a category or a search).`
         : `${head} The rest only show in a browser (scrolling, a button or a sign-in), so paste a narrower link (a category or a search) to reach them.`;
