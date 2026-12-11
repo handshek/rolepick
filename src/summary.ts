@@ -2,6 +2,7 @@
 // The terminal table (report.ts) and the web page (server.ts) both draw from this, so they say the
 // same thing in the same words.
 
+import { MAX_AGE_DAYS } from "./posted.ts";
 import type { RunReport } from "./run.ts";
 import type { Bucket, CheckId, JobResult, VerifiedClaim } from "./types.ts";
 import { cleanTitle, shortReason } from "./format.ts";
@@ -69,13 +70,15 @@ export function summarize(r: RunReport, cacheOnly = false, recheck: { add: strin
   const skips = shownSkips(r.results);
 
   // 1. The lead: what happened, when it isn't simply "here are the counts".
-  const considered = Math.max(0, r.jobsOnBoard - r.seenBefore.length);
+  const old = r.oldPosts ?? 0;
+  const considered = Math.max(0, r.jobsOnBoard - r.seenBefore.length - old);
   const here = many ? "on these boards" : "here";
   let lead: Summary["lead"];
   if (r.error) lead = { tone: "error", text: r.error };
   else if (r.stopped) lead = { tone: "warn", text: `Stopped early. Kept the ${plural(r.results.length, "job")} that finished.` };
   else if (!r.results.length) {
     if (r.jobsOnBoard === 0 && !many) lead = { tone: "plain", text: "No jobs were found on this page. It may need a sign-in, build its list in the browser, or not be a job list. Paste a page that lists jobs, like a category or a search." };
+    else if (!considered && old) lead = { tone: "plain", text: `Nothing new: every job ${here} not checked before was posted more than ${MAX_AGE_DAYS} days ago.` };
     else if (!considered && r.seenBefore.length) lead = { tone: "plain", text: `Nothing new: all ${r.jobsOnBoard} jobs ${here} were checked in an earlier run.${recheck ? ` ${recheck.add}` : ""}` };
     else lead = { tone: "plain", text: `Nothing to apply to. None of the ${considered} new jobs fit your roles. ${firstSentence(r.skippedNote)}`.trimEnd() };
   }
@@ -106,6 +109,7 @@ export function summarize(r: RunReport, cacheOnly = false, recheck: { add: strin
   const notes: Summary["notes"] = [];
   // Few checked out of many: say why the rest weren't picked (the shortlist's own words).
   if (r.results.length && !r.stopped && considered > r.results.length && r.skippedNote) notes.push({ text: `Not picked (${considered - r.results.length} of ${considered}): ${firstSentence(r.skippedNote).replace(/^[A-Z]/, (ch) => ch.toLowerCase())}` });
+  if (old && considered) notes.push({ text: `Left out ${plural(old, "job")} posted more than ${MAX_AGE_DAYS} days ago.` });
   const trouble = boards.filter((b) => b.error || b.movedTo || (!b.jobs && many));
   if (many && trouble.length) notes.push({ text: `${plural(trouble.length, "board")} had trouble: ${trouble.map((b) => `${b.name} (${b.error ? "couldn't read it" : b.movedTo ? "its link moved" : "no jobs found"})`).join(", ")}.` });
   // A board cut to fewer pages because many boards share the credits (pagesPerBoard) is counted, not listed.

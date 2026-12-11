@@ -91,6 +91,9 @@ describe("verdict", () => {
     const label = { ...vc("location", "meets"), kind: "explicit" as const, quote: "Hires remotely in Everywhere" };
     expect(decide([label, vc("live", "meets")]).bucket).toBe("maybe");
     expect(decide([{ ...label, quote: "Remote only • Everywhere, all countries welcome" }, vc("live", "meets")]).bucket).toBe("maybe");
+    // Live, Dec 11 (EQLand on Wellfound): two of its fields quoted as one run of 8 words, no separator, called explicit.
+    expect(decide([{ ...label, quote: "Hires remotely in Everywhere Remote Work Policy Remote only" }, vc("live", "meets")]).bucket).toBe("maybe");
+    expect(decide([{ ...label, quote: "Remote Work Policy Remote only Hires remotely in Everywhere" }, vc("live", "meets")]).bucket).toBe("maybe");
     expect(decide([{ ...label, quote: "We hire remotely from anywhere in the world, including India." }, vc("live", "meets")]).bucket).toBe("apply");
   });
   test("where a quote was found matters (interrogate review: board text alone could make Apply)", () => {
