@@ -79,6 +79,13 @@ export function App() {
     setSetup(true);
     navigate("/");
   };
+  const started = (s: State) => {
+    setState(s);
+    setRun(s.run ?? null);
+    setSetup(false);
+    setAgain(undefined);
+    navigate("/");
+  };
 
   let screen: ReactNode;
   let home = false;
@@ -107,12 +114,14 @@ export function App() {
         <AlertTitle>Couldn't open that run</AlertTitle>
         <AlertDescription>{past.error}</AlertDescription>
       </Alert>
+    ) : past?.view?.status === "interrupted" ? (
+      <Running run={past.view} onResumed={started} />
     ) : past?.view ? (
       <Results run={past.view} onNew={toHome} />
     ) : (
       <p className="type-body text-text-3">Loading the run.</p>
     );
-  else if (run && !setup) screen = run.status === "running" ? <Running run={run} /> : <Results run={run} onNew={() => setSetup(true)} />;
+  else if (run && !setup) screen = run.status === "done" ? <Results run={run} onNew={() => setSetup(true)} /> : <Running run={run} onResumed={started} />;
   else {
     home = true;
     screen = (
@@ -121,13 +130,8 @@ export function App() {
         state={state}
         again={again}
         onState={setState}
-        back={run ? { label: run.status === "running" ? "Back to the run" : "Back to results", go: () => setSetup(false) } : undefined}
-        onStarted={(s) => {
-          setState(s);
-          setRun(s.run ?? null);
-          setSetup(false);
-          setAgain(undefined);
-        }}
+        back={run ? { label: run.status === "done" ? "Back to results" : "Back to the run", go: () => setSetup(false) } : undefined}
+        onStarted={started}
       />
     );
   }

@@ -1,22 +1,26 @@
 // The one run the web page watches. It starts the run on its own Session (with the run's credit
 // cap), folds the pipeline's events into progress, tells whoever watches each time the run changes
-// (at most every 200ms while it goes), stops it, and keeps it across a server restart.
-// The server (server.ts) only routes requests to it.
+// (at most every 200ms while it goes), stops it, and keeps it across a server restart. After a crash
+// it shows the interrupted run, and resumes it on request. The server (server.ts) only routes requests to it.
 
-import { basename, dirname, join } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 import { readFileSync, rmSync, writeFileSync } from "node:fs";
 import type { Options } from "./options.ts";
 import { REPO } from "./options.ts";
 import type { BoardRef } from "./boards.ts";
 import type { RunView } from "./api.ts";
+import type { RunReport } from "./run.ts";
+import type { TraceEvent } from "./types.ts";
 import type { Search } from "./search.ts";
 import { Session } from "./session.ts";
 import { newProgress, onEvent } from "./progress.ts";
 import { summarize } from "./summary.ts";
 import { runCap } from "./estimate.ts";
+import { readRun } from "./run-record.ts";
+import { lastInterrupted, unfinishedView } from "./past-runs.ts";
 
 /** What a run needs from its Session. The real one spends credits; tests pass a stand-in. */
-export type RunSession = Pick<Session, "run"> & { budget: { max: number; spent: number }; usage: { dollars?: number } };
+export type RunSession = Pick<Session, "run" | "resume"> & { budget: { max: number; spent: number }; usage: { dollars?: number } };
 
 type Current = RunView & { abort: AbortController; session?: RunSession; reportFile?: string; kept?: { credits: number; dollars?: number } };
 
@@ -30,6 +34,8 @@ export class LiveRun {
   constructor(
     private o: Options,
     private newSession: (o: Options) => RunSession = (o) => new Session(o),
+    /** Where runs keep their folders. */
+    private root = join(REPO, "runs"),
   ) {}
 
   running(): boolean {
@@ -55,35 +61,49 @@ export class LiveRun {
    */
   start(refs: BoardRef[], search: Search) {
     const session = this.newSession({ ...this.o, maxCredits: runCap(this.o.maxCredits, this.o.capSet, refs.length, this.o.maxJobs) });
-    const run: Current = {
-      id: this.nextId++,
-      status: "running",
-      startedAt: new Date().toISOString(),
-      boards: refs.map((r) => r.name),
-      roles: search.roles,
-      levels: search.levels,
-      workplaces: search.workplaces,
-      regions: search.regions,
-      model: this.o.model,
-      progress: newProgress(),
-      credits: 0,
-      creditCap: session.budget.max,
-      abort: new AbortController(),
-      session,
+    const run = this.begin(session, { startedAt: new Date().toISOString(), boards: refs.map((r) => r.name), ...search, model: this.o.model, progress: newProgress() });
+    this.follow(run, session.run(refs, this.listen(run), { signal: run.abort.signal, roles: search.roles, levels: search.levels, where: search, fresh: false }));
+  }
+
+  /**
+   * Picks up the interrupted run in runs/<dir>: its finished checks stay, and only the rest are checked. False
+   * when a run is going or that run isn't interrupted, so a second Resume starts nothing.
+   */
+  resume(dir: string): boolean {
+    if (this.running()) return false;
+    const disk = readRun(join(this.root, dir));
+    if (disk?.status !== "interrupted") return false;
+    const session = this.newSession({ ...this.o, maxCredits: disk.record.creditCap });
+    const run = this.begin(session, unfinishedView(disk));
+    this.follow(run, session.resume(join(this.root, dir), this.listen(run), { signal: run.abort.signal }));
+    return true;
+  }
+
+  /** At start: the newest run, when it was interrupted, so the page offers to resume it. */
+  findInterrupted() {
+    const disk = lastInterrupted(this.root);
+    if (!disk) return;
+    const v = unfinishedView(disk);
+    this.run = { ...v, id: this.nextId++, abort: new AbortController(), kept: { credits: v.credits, dollars: v.dollars } };
+  }
+
+  private begin(session: RunSession, v: Omit<RunView, "id" | "status" | "credits" | "creditCap">): Current {
+    this.run = { ...v, id: this.nextId++, status: "running", credits: 0, creditCap: session.budget.max, abort: new AbortController(), session };
+    return this.run;
+  }
+
+  private listen(run: Current) {
+    return (e: Omit<TraceEvent, "t">) => {
+      onEvent(run.progress, e as { kind: string });
+      this.push();
     };
-    this.run = run;
-    session
-      .run(
-        refs,
-        (e) => {
-          onEvent(run.progress, e as { kind: string });
-          this.push();
-        },
-        { signal: run.abort.signal, roles: search.roles, levels: search.levels, where: search, fresh: false },
-      )
+  }
+
+  private follow(run: Current, going: Promise<{ report: RunReport; dir: string }>) {
+    going
       .then(({ report, dir }) => {
         run.summary = summarize(report, this.o.cacheOnly, null);
-        run.reportFile = join(REPO, dir, "report.md");
+        run.reportFile = resolve(REPO, dir, "report.md");
         run.reportPath = run.reportFile;
         run.dir = basename(dir);
       })
@@ -125,10 +145,10 @@ export class LiveRun {
     return () => this.watchers.delete(f);
   }
 
-  /** The last run, carried across a restart so the page keeps showing its results. */
+  /** The last run, carried across a restart so the page keeps showing its results. An interrupted one is found again on disk. */
   keep(file: string) {
     const v = this.view();
-    if (v) writeFileSync(file, JSON.stringify(v));
+    if (v && v.status !== "interrupted") writeFileSync(file, JSON.stringify(v));
   }
 
   /** Takes back a run kept by `keep`, and removes the file. */
