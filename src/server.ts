@@ -13,7 +13,7 @@ import type { BoardRow, State, TryResult } from "./api.ts";
 import { boardIcon, iconHost, iconResponse, type Icon } from "./icons.ts";
 import { cleanSearch } from "./search.ts";
 import { readResume, resumeFile } from "./resume.ts";
-import { listRuns, pastRun } from "./past-runs.ts";
+import { isRunDir, listRuns, pastRun } from "./past-runs.ts";
 import { LiveRun } from "./live-run.ts";
 import { buildIdOf, buildPage, DIST, pageFile } from "./page.ts";
 
@@ -26,6 +26,7 @@ export async function serve(o: Options, deps: { session?: Session; build?: boole
   const dist = deps.build === false ? DIST : await buildPage();
   const app = new App(o, deps.session ?? new Session(o), buildIdOf(dist));
   if (deps.watch && existsSync(KEPT_RUN)) app.run.restore(KEPT_RUN);
+  else app.run.findInterrupted();
   // A restart asks for the port the page is already open on; the old process may still hold it for a moment.
   const fixed = Number(process.env.JOB_SCREENER_PORT) || undefined;
   let server: ReturnType<typeof Bun.serve> | undefined;
@@ -97,8 +98,6 @@ function watchSource(app: App, dist: string, port: number) {
 const KEPT_RUN = join(REPO, "data/.restart-run.json");
 
 export class App {
-  /** The run the page watches: start, stop, progress, keep across a restart. */
-  readonly run: LiveRun;
   private listeners = new Set<(data: string, event?: string) => void>();
   private icons = new Map<string, Promise<Icon | undefined>>();
 
@@ -106,9 +105,9 @@ export class App {
     private o: Options,
     private session: Session,
     private build = "",
-  ) {
-    this.run = new LiveRun(o);
-  }
+    /** The run the page watches: start, stop, resume, progress, keep across a restart. */
+    readonly run = new LiveRun(o),
+  ) {}
 
   /** A rebuilt page: every open page hears the new id and reloads. */
   newBuild(id: string) {
@@ -236,6 +235,13 @@ export class App {
 
       case "GET /api/runs":
         return json(listRuns(join(REPO, "runs")));
+
+      case "POST /api/run/resume": {
+        if (this.run.running()) return json({ error: "A run is already going. Stop it first." }, 409);
+        if (!isRunDir(body.dir)) return json({ error: "No such run." }, 400);
+        if (!this.run.resume(body.dir)) return json({ error: "That run isn't interrupted." }, 409);
+        return json(this.state());
+      }
 
       case "POST /api/run/stop":
         this.run.stop();

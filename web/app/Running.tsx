@@ -1,7 +1,8 @@
 // Screen 2: the run as it goes, on the same container as the top bar. The three stages on one strip, then each picked job as it is checked, then the boards.
+// A run the server stopped mid-way (a crash, a restart) shows here too, where it stopped, with Resume.
 
 import { useState } from "react";
-import type { RunView } from "../../src/api.ts";
+import type { RunView, State } from "../../src/api.ts";
 import type { BoardProgress, JobProgress, Progress as RunProgress } from "../../src/progress.ts";
 import { api } from "@/lib/api.ts";
 import { Button } from "@/components/quartz/ui/button";
@@ -9,7 +10,7 @@ import { Panel, PanelBody, PanelHeader, PanelMeta, PanelTitle } from "@/componen
 import { Item, ItemContent, ItemDescription } from "@/components/quartz/ui/item";
 import { Status } from "@/components/quartz/ui/status";
 import { Progress } from "@/components/quartz/ui/progress";
-import { Alert, AlertDescription, AlertTitle } from "@/components/quartz/ui/alert";
+import { Alert, AlertAction, AlertDescription, AlertTitle } from "@/components/quartz/ui/alert";
 import { PageHeader, PageHeaderActions, PageHeaderContent, PageHeaderRow, PageHeaderTitle } from "@/components/quartz/ui/page-header";
 import { boardParts, plainBoards, RESULT } from "./words.ts";
 import { BoardIcon, ResultIcon } from "./marks.tsx";
@@ -63,15 +64,18 @@ export function feedOf(jobs: JobProgress[]) {
 
 function title(run: RunView): string {
   const p = run.progress;
+  if (run.status === "interrupted")
+    return p.step === "checks" ? `${count(p.jobs.filter(finished).length)} of ${plural(p.jobs.length, "job")} checked` : `${count(p.boards.filter(read).length)} of ${plural(run.boards.length, "board")} read`;
   if (p.step === "boards") return `Reading ${plural(run.boards.length, "board")}`;
   if (p.step === "shortlist") return `Reading ${plural(p.shortlist?.considered ?? 0, "title")}`;
   return `Checking ${plural(p.jobs.length, "job")}`;
 }
 
-export function Running({ run }: { run: RunView }) {
+export function Running({ run, onResumed }: { run: RunView; onResumed: (s: State) => void }) {
   const p = run.progress;
   const [stopping, setStopping] = useState(false);
   const isStopping = stopping || !!run.stopping;
+  const interrupted = run.status === "interrupted";
 
   return (
     <div className="flex flex-col gap-6">
@@ -80,21 +84,25 @@ export function Running({ run }: { run: RunView }) {
           <PageHeaderContent>
             <PageHeaderTitle>{title(run)}</PageHeaderTitle>
           </PageHeaderContent>
-          <PageHeaderActions>
-            <Button
-              variant="secondary"
-              pending={isStopping}
-              pendingLabel="Stopping"
-              onClick={() => {
-                setStopping(true);
-                api.stop().catch(() => setStopping(false));
-              }}
-            >
-              Stop run
-            </Button>
-          </PageHeaderActions>
+          {!interrupted && (
+            <PageHeaderActions>
+              <Button
+                variant="secondary"
+                pending={isStopping}
+                pendingLabel="Stopping"
+                onClick={() => {
+                  setStopping(true);
+                  api.stop().catch(() => setStopping(false));
+                }}
+              >
+                Stop run
+              </Button>
+            </PageHeaderActions>
+          )}
         </PageHeaderRow>
       </PageHeader>
+
+      {interrupted && run.dir && <Interrupted dir={run.dir} onResumed={onResumed} />}
 
       <StageStrip run={run} />
 
@@ -117,7 +125,35 @@ export function Running({ run }: { run: RunView }) {
   );
 }
 
+function Interrupted({ dir, onResumed }: { dir: string; onResumed: (s: State) => void }) {
+  const [resuming, setResuming] = useState(false);
+  const [error, setError] = useState<string>();
+  return (
+    <Alert status="warn">
+      <AlertTitle>Run interrupted</AlertTitle>
+      {error && <AlertDescription>{error}</AlertDescription>}
+      <AlertAction>
+        <Button
+          pending={resuming}
+          pendingLabel="Resuming"
+          onClick={() => {
+            setResuming(true);
+            setError(undefined);
+            api.resumeRun(dir).then(onResumed, (e: Error) => {
+              setResuming(false);
+              setError(e.message);
+            });
+          }}
+        >
+          Resume
+        </Button>
+      </AlertAction>
+    </Alert>
+  );
+}
+
 function StageStrip({ run }: { run: RunView }) {
+  const still = run.status === "interrupted";
   const left = timeLeft(run.progress, Date.now());
   return (
     <section aria-label="Progress" className="grid grid-cols-1 gap-px bg-line-row frame sm:grid-cols-[1fr_1fr_1.3fr_auto]">
@@ -125,9 +161,9 @@ function StageStrip({ run }: { run: RunView }) {
         <div key={s.id} className="flex min-w-0 flex-col justify-center gap-3 bg-page px-4 py-3.5">
           <div className="flex items-center justify-between gap-3">
             <span className="type-label">{s.label}</span>
-            <StageWord stage={s} />
+            <StageWord stage={s} still={still} />
           </div>
-          <Progress aria-label={s.label} value={s.total === null ? null : s.done} max={s.total || 1} className={s.state === "done" ? "[--accent-line:var(--hue-5-line)]" : undefined} />
+          <Progress aria-label={s.label} value={s.total === null ? (still ? 0 : null) : s.done} max={s.total || 1} className={s.state === "done" ? "[--accent-line:var(--hue-5-line)]" : undefined} />
         </div>
       ))}
       <div className="flex min-w-0 flex-col justify-center gap-1 bg-page px-4 py-3 type-body-sm data sm:min-w-40">
@@ -140,8 +176,9 @@ function StageStrip({ run }: { run: RunView }) {
   );
 }
 
-function StageWord({ stage }: { stage: Stage }) {
-  if (stage.state === "running") return <Status status="running">{stage.word}</Status>;
+/** `still`: the run isn't going, so the stage it stopped in doesn't animate. */
+function StageWord({ stage, still }: { stage: Stage; still: boolean }) {
+  if (stage.state === "running") return still ? <span className="type-body-sm text-text-2 data">{stage.word}</span> : <Status status="running">{stage.word}</Status>;
   if (stage.state === "done")
     return (
       <span className="inline-flex items-center gap-1.5 type-body-sm text-text-2 data">

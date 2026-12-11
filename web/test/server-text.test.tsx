@@ -49,7 +49,7 @@ test("Running shows the server's warnings and board errors without a middle dot"
   onEvent(p, { kind: "warning", message: `${WWR}: the board lists 263 jobs here; read 90.` });
   expect(p.warnings.join(" ")).toContain(" · "); // the data does carry the dot; the page must not show it
 
-  const text = pageText(renderToString(<Running run={view({ progress: p })} />));
+  const text = pageText(renderToString(<Running run={view({ progress: p })} onResumed={() => {}} />));
   expect(text).toContain("Couldn't read, Himalayas (Open to India): HTTP 503");
   expect(banned(text)).toEqual([]);
 });
