@@ -43,8 +43,14 @@ export type Decision = { bucket: Bucket; reasons: string[]; basis: VerifiedClaim
  * Apply) the app decides: four words or fewer, or a "•"/"·"/"|" separator, is a label.
  */
 export function isLabel(quote = ""): boolean {
-  return /[•·|]/.test(quote) || quote.split(/\s+/).filter((w) => /[\p{L}\p{N}]/u.test(w)).length <= 4;
+  return /[•·|]/.test(quote) || BOARD_FIELD.test(quote) || quote.split(/\s+/).filter((w) => /[\p{L}\p{N}]/u.test(w)).length <= 4;
 }
+
+/**
+ * A board's own field names. A quote that starts with one is the field, however long: the model ran two of
+ * Wellfound's together ("Hires remotely in Everywhere Remote Work Policy Remote only") and called it explicit.
+ */
+const BOARD_FIELD = /^\s*(hires remotely in|remote work policy)\b/i;
 
 /**
  * `job` says where the quotes came from: `listingUrl` is the board page (its text is the board's

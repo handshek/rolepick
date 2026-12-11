@@ -46,6 +46,8 @@ export type Drawn = {
   movedTo?: string;
   jobsOnBoard: number;
   seenBefore: SeenEntry[];
+  /** Board postings left out as too old (posted.ts). */
+  oldPosts?: number;
   skippedNote: string;
   picks: Candidate[];
   /** The boards that listed each pick and each seen job, by urlKey: each board's counts at the end. */

@@ -18,19 +18,19 @@ const B = "https://board.example.com/job/frontend-engineer-beta-2";
 const C = "https://board.example.com/job/data-scientist-gamma-3";
 const boardMd = `# Jobs\n- [**Frontend Engineer** Acme Remote, Anywhere $120K](${A})\n- [**Frontend Engineer** Beta Remote](${B})\n- [**Data Scientist** Gamma NYC](${C})`;
 
-function world(opts: { quoteCheckSays: boolean }) {
+function world(opts: { quoteCheckSays: boolean; betaPosted?: string }) {
   const web = new FakeWeb({
     [BOARD]: boardMd,
     [A]: "Frontend Engineer at Acme. We are remote-first and hire anywhere in the world, including India. Applications are open. Salary $100K - $120K.",
     [B]: "Frontend Engineer at Beta. Remote, but you must be authorized to work in the United States. Applications are open.",
   });
-  const { model } = scriptedModel((system, all) => {
+  const { model, seen: prompts } = scriptedModel((system, all) => {
     if (system.includes("You read job-board pages"))
       return [
         json({
           jobs: [
             { title: "Frontend Engineer", company: "Acme", location: "Remote, Anywhere", pay: "$120K", posted: null, url: A },
-            { title: "Frontend Engineer", company: "Beta", location: "Remote", pay: null, posted: null, url: B },
+            { title: "Frontend Engineer", company: "Beta", location: "Remote", pay: null, posted: opts.betaPosted ?? null, url: B },
             { title: "Data Scientist", company: "Gamma", location: "NYC", pay: null, posted: null, url: C },
             { title: "Ghost Job", company: "Nowhere", location: null, pay: null, posted: null, url: "https://board.example.com/job/invented-9" },
           ],
@@ -58,7 +58,7 @@ function world(opts: { quoteCheckSays: boolean }) {
           { check: "live", status: "meets", quote: "Applications are open", note: "" },
         ] })];
   });
-  return { web, model };
+  return { web, model, prompts };
 }
 
 const opts = { maxJobs: 5, maxPages: 3, maxToolsPerJob: 4, maxStepsPerJob: 6, concurrency: 1 };
@@ -145,6 +145,19 @@ describe("screenBoard", () => {
     const r2 = await screenBoard(BOARD, { ...w2, modelId: "x", profile, seen, trace: () => {} }, opts);
     expect(r2.seenBefore.length).toBe(2);
     expect(w2.web.calls).toEqual([`scrape ${BOARD}`]);
+  });
+
+  test("a board's posting from years ago never reaches the shortlist, and the notes say so (live: Wellfound, 4 years old)", async () => {
+    rmSync(seenFile, { force: true });
+    const w = world({ quoteCheckSays: true, betaPosted: "4 years ago" });
+    const r = await screenBoard(BOARD, { web: w.web, model: w.model, modelId: "x", profile, seen: new Seen(seenFile), trace: () => {} }, opts);
+    expect(r.oldPosts).toBe(1);
+    const shortlist = w.prompts.find((p) => p.includes("You shortlist jobs"));
+    expect(shortlist).toContain("Acme");
+    expect(shortlist).not.toContain("Beta");
+    expect(r.results.map((x) => x.job.company)).toEqual(["Acme"]);
+    const { summarize } = await import("../src/summary.ts");
+    expect(summarize(r).notes.map((n) => n.text)).toContain("Left out 1 job posted more than 60 days ago.");
   });
 
   test("rule checks catch an apply without verified evidence", () => {
