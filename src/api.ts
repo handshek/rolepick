@@ -30,7 +30,8 @@ export type BoardRow = {
 
 export type RunView = {
   id: number;
-  status: "running" | "done";
+  /** interrupted: the server stopped mid-run (a crash, a restart), and the run can be resumed. */
+  status: "running" | "done" | "interrupted";
   startedAt: string;
   boards: string[];
   roles?: string[];

@@ -95,7 +95,7 @@ export function summarize(r: RunReport, cacheOnly = false, recheck: { add: strin
       // The site: "moaijobs" from "moaijobs · Remote AI", "weworkremotely.com" from your own board's link name.
       boards: x.job.boards ?? [],
       board: [...new Set((x.job.boards ?? []).map((b) => b.split(" · ")[0]!.split("/")[0]!))].join(", "),
-      pay: (x.job.pay || payQuote(x) || "").replace(/^\p{Extended_Pictographic}\s*/u, "").replace(/\s*[-–]\s*/g, "–").replace(/ per year| a year|\/year/i, "").replace(/\s*•.*$/, ""),
+      pay: (x.job.pay || payQuote(x) || "").replace(/^\p{Extended_Pictographic}\s*/u, "").replace(/\s*[-–]\s*/g, "–").replace(/ per year| a year|\/year/i, "").replace(/\s*[·•|]\s*/g, ", "), // dots made commas, as in place()
       url: cleanUrl(x.job.applyUrl ?? x.job.url),
       step: nextStep(x, cacheOnly, where),
       reasons: x.reasons,
@@ -112,10 +112,9 @@ export function summarize(r: RunReport, cacheOnly = false, recheck: { add: strin
   if (old && considered) notes.push({ text: `Left out ${plural(old, "job")} posted more than ${MAX_AGE_DAYS} days ago.` });
   const trouble = boards.filter((b) => b.error || b.movedTo || (!b.jobs && many));
   if (many && trouble.length) notes.push({ text: `${plural(trouble.length, "board")} had trouble: ${trouble.map((b) => `${b.name} (${b.error ? "couldn't read it" : b.movedTo ? "its link moved" : "no jobs found"})`).join(", ")}.` });
-  // A board cut to fewer pages because many boards share the credits (pagesPerBoard) is counted, not listed.
+  // A board cut to its newest pages because many boards share the credits (pagesPerBoard) is how a wide search
+  // works, not something to fix, so it gets no note. The report keeps each board's line.
   const isShared = (b: { shortfall?: string }) => !!b.shortfall?.includes("With this many boards ticked");
-  const shared = many ? boards.filter(isShared).length : 0;
-  if (shared) notes.push({ text: `Not every job was read on ${plural(shared, "board")}: with ${boards.length} boards ticked, each reads fewer pages. Tick fewer to read more of each.` });
   const partial = many ? boards.filter((b) => b.shortfall && !isShared(b)).map((b) => b.name) : r.shortfall ? ["the board"] : [];
   if (partial.length) notes.push({ text: `Not every job was read on ${partial.join(", ")}: a narrower link reaches more.` });
   const earlier = r.seenBefore.filter((s) => s.bucket !== "skip");
