@@ -48,6 +48,8 @@ export class Budget {
   spent = 0;
   /** A stopped run's budget: nothing more goes out, even a read already waiting for its turn. */
   stopped = false;
+  /** Called after every change to `spent`. */
+  onChange?: () => void;
   constructor(readonly max: number) {
     // NaN would make every `spent + 1 > max` check false: no cap at all.
     if (!Number.isInteger(max) || max < 0) throw new Error(`credit cap must be a whole number of 0 or more, got ${max}`);
@@ -62,10 +64,12 @@ export class Budget {
   reserve() {
     if (this.spent + 1 > this.max) throw new BudgetError(`credit cap reached (${this.spent}/${this.max})`);
     this.spent += 1;
+    this.onChange?.();
   }
   /** After the call: correct the reservation to what Context.dev actually charged. */
   settle(actual: number) {
     this.spent += actual - 1;
+    this.onChange?.();
   }
   stop() {
     this.stopped = true;

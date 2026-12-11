@@ -34,6 +34,10 @@ Reading one shortlisted job's posting to settle where you can work from and whet
 **Apply / Maybe / Skip**:
 The result of a check. Apply: both settled in your favour, with quotes. Maybe: something is still open, named in "to check". Skip: a quote rules it out.
 
+**Interrupted run**:
+A run whose server died before it finished (a crash, a kill, a reboot). Its finished checks are kept. **Resume** picks it up: the same shortlist, checking only the jobs whose check never finished. It never resumes on its own.
+_Avoid_: crashed run, failed run (a failed run ended on an error)
+
 **Seen job**:
 A job checked in an earlier run (last 14 days). It isn't checked again, but its earlier result is shown.
 

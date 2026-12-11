@@ -45,6 +45,7 @@ function standIn() {
           fail = failed;
         });
       }) as RunSession["run"],
+      resume: (() => new Promise(() => {})) as RunSession["resume"],
     };
     return s;
   };
