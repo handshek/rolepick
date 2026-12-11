@@ -76,8 +76,9 @@ export function ResultsTable({ rows, checks, from }: { rows: Row[]; checks: Chec
         </div>
       </div>
 
-      <div className="grid items-start *:col-start-1 *:row-start-1">
-        <JobsTable {...table} groups={groupsFor(view)} selectedId={selectedId} onOpen={setSelectedId} onClear={() => setFilter(firstFilter(rows))} />
+      {/* The frame shown stretches to the cell, so its edge stays put too, not only what's under it. */}
+      <div className="grid *:col-start-1 *:row-start-1">
+        <JobsTable {...table} fill groups={groupsFor(view)} selectedId={selectedId} onOpen={setSelectedId} onClear={() => setFilter(firstFilter(rows))} />
         {sizers.map((v) => (
           <div key={v} data-sizer={v} aria-hidden="true" inert className="pointer-events-none invisible">
             <JobsTable {...table} groups={groupsFor(v)} selectedId={null} onOpen={() => {}} onClear={() => {}} />
@@ -103,10 +104,10 @@ const FOLD = { xl: "max-xl:w-0 max-xl:px-0 *:max-xl:hidden", md: "max-md:w-0 max
  * One view's jobs. The layout is fixed and every column but Job has a width, so the table always fits the page
  * and Job takes what's left. Below xl, Board and Pay fold into the Job cell; below md, the checks do too.
  */
-function JobsTable({ groups, checks, pay, from, query, selectedId, onOpen, onClear }: { groups: Group[]; checks: CheckColumn[]; pay: boolean; from?: SavedFrom; query?: string; selectedId: string | null; onOpen: (id: string) => void; onClear: () => void }) {
+function JobsTable({ groups, checks, pay, from, query, fill, selectedId, onOpen, onClear }: { groups: Group[]; checks: CheckColumn[]; pay: boolean; from?: SavedFrom; query?: string; fill?: boolean; selectedId: string | null; onOpen: (id: string) => void; onClear: () => void }) {
   const columns = 3 + checks.length + (pay ? 1 : 0);
   return (
-    <Table aria-label="Jobs" className="table-fixed">
+    <Table aria-label="Jobs" className="table-fixed" frameClassName={fill ? "h-full" : undefined}>
       <TableHeader>
         <TableRow>
           <TableHead>Job</TableHead>

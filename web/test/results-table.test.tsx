@@ -74,6 +74,9 @@ test("switching views doesn't move the page: hidden copies of the tallest views 
   expect(both.map(([v]) => v)).toEqual(["skip"]);
   for (const [, tag] of both) expect(tag).toMatch(/aria-hidden="true".*inert|inert.*aria-hidden="true"/);
   expect(sizers(renderToString(<Results run={view([row("skip", "Designer")])} onNew={() => {}} />)).map(([v]) => v)).toEqual(["act"]);
+  // The frame shown fills the cell, so its own edge doesn't move either (the owner saw the frame shrink).
+  const html = shown(renderToString(<Results run={view([row("apply", "Frontend Engineer"), row("skip", "Designer")])} onNew={() => {}} />));
+  expect(html).toMatch(/data-slot="table-frame"[^>]*class="[^"]*\bh-full\b/);
 });
 
 test("New run is the page's primary button", () => {
