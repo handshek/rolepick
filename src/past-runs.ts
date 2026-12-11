@@ -1,6 +1,6 @@
 // Past runs, read back from runs/<time>: the list the clock menu and the Runs page show, and one run's results
-// rebuilt with the same summarize() the live page uses. A finished run is read from its run.json; an interrupted
-// one from its record (run-record.ts). The folders are the record; nothing is copied.
+// rebuilt with the same summarize() the live page uses. A finished run is read from its run.json; one still running
+// or interrupted from its record (run-record.ts). The folders are the record; nothing is copied.
 
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { basename, join } from "node:path";
@@ -17,6 +17,8 @@ import { cleanWhere, DEFAULT_WHERE, type Region, type Workplace } from "./search
 export type RunEntry = {
   /** Its folder under runs/, to open its results. */
   dir: string;
+  /** Still going (here or in another process), interrupted by a crash, or done. */
+  status: "running" | "interrupted" | "done";
   at: string;
   /** The roles it searched; empty for a terminal run that used the profile's roles. */
   roles: string[];
@@ -38,13 +40,14 @@ export type RunEntry = {
 /** A run's folder name, as makeRunDir writes it ("2026-12-04T10-21-44-883Z", maybe "-2"). Nothing else reaches the disk. */
 export const isRunDir = (s: unknown): s is string => typeof s === "string" && /^\d{4}-\d\d-\d\dT[\w-]+$/.test(s);
 
-/** Every run on disk, newest first. Broken or unfinished folders are left out. */
-export function listRuns(root = "runs"): RunEntry[] {
+/** Every run on disk, newest first. Broken folders, and those from before runs kept a record, are left out. */
+export function listRuns(root = "runs", isAlive = alive): RunEntry[] {
   if (!existsSync(root)) return [];
   const out: RunEntry[] = [];
   for (const dir of readdirSync(root).sort().reverse()) {
     if (!isRunDir(dir)) continue;
-    const r = readEntry(join(root, dir, "run.json"), dir);
+    const run = readRun(join(root, dir), isAlive);
+    const r = !run ? undefined : run.status === "finished" ? readEntry(join(root, dir, "run.json"), dir) : unfinishedEntry(run);
     if (r) out.push(r);
   }
   return out;
@@ -61,6 +64,14 @@ export function lastInterrupted(root = "runs", isAlive = alive): Unfinished | un
 }
 
 type Unfinished = Exclude<RunOnDisk, { status: "finished" }>;
+
+function unfinishedEntry(run: Unfinished): RunEntry {
+  const { record } = run;
+  const results = run.checks.map((c) => c.result);
+  const count = (b: string) => results.filter((x) => x.bucket === b).length;
+  const { credits, dollars } = spent(run);
+  return { dir: basename(run.dir), status: run.status, at: record.startedAt, roles: record.roles ?? [], levels: record.levels ?? [], ...record.where, boards: record.boards.map(({ name, url }) => ({ name, url })), apply: count("apply"), maybe: count("maybe"), skip: shownSkips(results).length, stopped: false, failed: false, credits, dollars };
+}
 
 function spent(run: Unfinished): { credits: number; dollars?: number } {
   const tally = lastTally(run);
@@ -125,7 +136,7 @@ function readEntry(file: string, dir: string): RunEntry | undefined {
     const levels = Array.isArray(d.levels) ? cleanLevels(d.levels) : isLevel(d.level) ? [d.level] : [];
     const where = Array.isArray(d.workplaces) || Array.isArray(d.regions) ? cleanWhere(d) : structuredClone(DEFAULT_WHERE);
     const dollars = typeof d.usage?.dollars === "number" ? d.usage.dollars : undefined;
-    return { dir, at: d.startedAt, roles, levels, ...where, boards, apply: count("apply"), maybe: count("maybe"), skip: shownSkips(results).length, stopped: !!d.stopped, failed: typeof d.error === "string" && d.error.length > 0, credits: Number(d.creditsSpent) || 0, dollars };
+    return { dir, status: "done", at: d.startedAt, roles, levels, ...where, boards, apply: count("apply"), maybe: count("maybe"), skip: shownSkips(results).length, stopped: !!d.stopped, failed: typeof d.error === "string" && d.error.length > 0, credits: Number(d.creditsSpent) || 0, dollars };
   } catch {
     return undefined;
   }
