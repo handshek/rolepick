@@ -39,10 +39,12 @@ async function base64(file: File): Promise<string> {
   return btoa(s);
 }
 
-/** The run as it changes. Returns a function that stops listening. */
-export function watchRun(on: (run: RunView | null) => void): () => void {
+/** The run as it changes, and whether the server is out of reach (the browser keeps trying). Returns a function that stops listening. */
+export function watchRun(on: (run: RunView | null) => void, lost: (lost: boolean) => void): () => void {
   const es = new EventSource("/api/run/events");
   es.onmessage = (m) => on(JSON.parse(m.data));
+  es.onerror = () => lost(true);
+  es.onopen = () => lost(false);
   // The server rebuilds the page when web/ changes (and says so here, also after it restarts).
   const mine = document.querySelector('meta[name="build"]')?.getAttribute("content");
   es.addEventListener("build", (m) => {

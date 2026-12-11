@@ -24,6 +24,7 @@ export function App() {
   const [run, setRun] = useState<RunView | null>(null);
   const [setup, setSetup] = useState(false);
   const [loadError, setLoadError] = useState<string>();
+  const [lost, setLost] = useState(false);
   const [barAction, setBarAction] = useState<ReactNode>(null);
   const [scrolled, setScrolled] = useState(false);
   // Every past run (the clock menu, /runs), fetched on load, when a run finishes and when the menu opens.
@@ -52,7 +53,7 @@ export function App() {
     );
     // Saves the server kept before they moved to localStorage come over once per browser.
     if (needsImport()) api.savedBefore().then(importOld, () => {});
-    return watchRun(setRun);
+    return watchRun(setRun, setLost);
   }, []);
 
   // A finished run changes each board's last result, and adds a run to the list.
@@ -162,7 +163,14 @@ export function App() {
             </div>
           </header>
         </div>
-        <main className="mx-auto flex w-full max-w-(--container) flex-col gap-6 px-(--gutter-sm) pt-2 pb-10 sm:px-(--gutter)">{screen}</main>
+        <main className="mx-auto flex w-full max-w-(--container) flex-col gap-6 px-(--gutter-sm) pt-2 pb-10 sm:px-(--gutter)">
+          {lost && !loadError && (
+            <Alert status="fail">
+              <AlertTitle>Can't reach job-screener</AlertTitle>
+            </Alert>
+          )}
+          {screen}
+        </main>
         <JobSheet row={openJob && { ...openJob.job, id: openJob.url }} from={openJob?.from} onClose={() => setOpenJob(undefined)} />
       </HostsContext.Provider>
     </BarContext.Provider>

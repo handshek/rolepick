@@ -296,6 +296,8 @@ export class App {
             drop();
           }
         };
+        // A page that lost the server tries again each second, so it finds a restarted one quickly.
+        ctrl.enqueue("retry: 1000\n\n");
         if (this.build) send(this.build, "build");
         send(JSON.stringify(this.run.view() ?? null));
         this.listeners.add(send);
