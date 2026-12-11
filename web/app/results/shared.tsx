@@ -8,7 +8,7 @@ import { Button } from "@/components/quartz/ui/button";
 import { Sheet, SheetBody, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetTitle } from "@/components/quartz/ui/sheet";
 import { Bookmark, Icon } from "@/components/quartz/icon";
 import { BoardIcon, CheckIcon, ResultIcon } from "../marks.tsx";
-import { boardParts } from "../words.ts";
+import { boardParts, RESULT } from "../words.ts";
 import { isSaved, saveJob, unsaveJob, useSavedJobs, type SavedFrom } from "@/lib/saved.ts";
 
 export type Row = SummaryRow & { id: string };
@@ -80,11 +80,7 @@ export function JobSheet({ row: open, from, onClose }: { row?: Row; from?: Saved
   );
 }
 
-export const GROUPS: { bucket: Bucket; title: string }[] = [
-  { bucket: "apply", title: "Apply" },
-  { bucket: "maybe", title: "Ask first" },
-  { bucket: "skip", title: "Skipped" },
-];
+export const GROUPS: { bucket: Bucket; title: string }[] = (["apply", "maybe", "skip"] as const).map((bucket) => ({ bucket, title: RESULT[bucket].word }));
 
 export const groupsOf = (rows: Row[]) => GROUPS.map((g) => ({ ...g, rows: rows.filter((r) => r.bucket === g.bucket) })).filter((g) => g.rows.length);
 
@@ -98,9 +94,12 @@ export function GroupTitle({ bucket, title, count }: { bucket: Bucket; title: st
   );
 }
 
+/** The boards' full names; a row saved before they were kept has only the site. */
+export const boardsOf = (r: Row) => (r.boards.length ? r.boards : r.board ? [r.board] : []);
+
 /** The board(s) that listed it, each with its favicon. */
 export function Boards({ row, className }: { row: Row; className?: string }) {
-  const names = row.boards.length ? row.boards : row.board ? [row.board] : [];
+  const names = boardsOf(row);
   return (
     <span className={cn("inline-flex min-w-0 items-center gap-1.5 text-text-3", className)}>
       {names.slice(0, 3).map((n) => (
@@ -143,17 +142,17 @@ export function JobDetail({ row, showApply = true }: { row: Row; showApply?: boo
       <div className="flex flex-col gap-1.5">
         <span className="inline-flex items-center gap-2 type-label">
           <ResultIcon bucket={row.bucket} />
-          {row.bucket === "apply" ? "Apply" : row.bucket === "maybe" ? "Ask first" : "Skipped"}
+          {RESULT[row.bucket].word}
         </span>
         {row.toCheck && <p className="type-body text-text-1">{row.toCheck}</p>}
       </div>
-      <ul aria-label="Checks" className="flex flex-col">
+      <ul aria-label="Checks" className="flex flex-col gap-5">
         {row.checks.map((c) => (
-          <li key={c.id} className="flex gap-3 py-2.5 rule-row first:pt-0 last:shadow-none">
+          <li key={c.id} className="flex gap-3">
             <CheckIcon status={c.status} className="mt-0.5" />
-            <div className="flex min-w-0 flex-col gap-1">
+            <div className="flex min-w-0 flex-1 flex-col gap-2">
               <span className="type-label">{c.label}</span>
-              {c.quote && c.id !== "pay" && <q className="type-body-sm text-text-1 italic">{c.quote}</q>}
+              {c.quote && c.id !== "pay" && <blockquote className="rounded-inner bg-well px-3 py-2 type-body-sm text-text-1">{c.quote}</blockquote>}
               {c.note && <span className="type-body-sm text-text-2">{c.note}</span>}
             </div>
           </li>

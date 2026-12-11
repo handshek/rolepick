@@ -63,9 +63,9 @@ shown as the owner would see it), but the run's results were not seen. Report it
 The handles the web driver relies on, for when a screen changes: boards `ul[aria-label="Boards"]`, board checkbox
 `[role=checkbox][aria-label="<board name>"]`, search `form[aria-label="Search"]` and its submit button (Find jobs),
 top-bar menus `header [aria-haspopup=menu]` (first saved jobs, second past runs), menu links `a[href="/saved"]` and
-`a[href="/runs"]`, run list `[aria-label="Past runs"] a[href^="/runs/"]`, results stats `[aria-label="This run"]`,
-running stats `[aria-label="Progress"]`, job cards `[aria-label="<role> at <company>"]`, the Findings button, the drawer
-`[role=dialog]` with its Save `button[aria-pressed]`, theme radios named Light and Dark. Each feature file in
+`a[href="/runs"]`, run list `[aria-label="Past runs"] a[href^="/runs/"]`, results footer `[aria-label="This run"]`,
+running stats `[aria-label="Progress"]`, job rows `tr[aria-label="<role> at <company>"]` (a click opens the drawer; the
+open row has `aria-current`), saved job cards `[aria-label="<role> at <company>"]`, the drawer `[role=dialog]` with its Save `button[aria-pressed]`, theme radios named Light and Dark. Each feature file in
 `features/` has the full recipe.
 
 ## Evidence
