@@ -114,8 +114,7 @@ All in `scripts/`, all executable, all derive paths from the checkout they run i
 
 - The page keeps an event stream open (`/api/run/events`). Never wait for network idle; wait for a selector.
 - `/` shows the server's last run once one ran. The driver presses New run to get back to the search.
-- A fixed `JOB_SCREENER_PORT` makes the server log `Restarted with the new server code.` on its first start. Ignore
-  the log for readiness; `/api/state` is the signal.
+- Readiness is `/api/state` answering, not the log: the page is built before the server listens.
 - Base UI names a board checkbox from its card label, not from `aria-label`; match the attribute, not the ARIA name.
 - The top-bar menu buttons have no accessible name until hover (the tooltip names them). The driver finds them by
   `aria-haspopup` order and confirms the menu's label.

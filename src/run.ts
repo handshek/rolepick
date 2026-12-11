@@ -19,6 +19,7 @@ import type { LevelId } from "./levels.ts";
 import { pagesPerBoard } from "./estimate.ts";
 import { DEFAULT_WHERE, type Region, type Workplace } from "./search.ts";
 import { whyOf } from "./summary.ts";
+import type { CheckedJob, Drawn } from "./run-record.ts";
 
 export type RunOptions = { maxJobs: number; maxPages: number; maxToolsPerJob: number; maxStepsPerJob: number; concurrency: number };
 
@@ -74,7 +75,12 @@ export type RunReport = {
   level?: LevelId;
 };
 
-type Deps = { web: Web; model: LanguageModel; modelId: string; profile: Profile; seen: Seen; trace: (e: Omit<TraceEvent, "t">) => void; usage?: Usage; signal?: AbortSignal };
+/** `keep`: hears the shortlist once it is drawn and each check as it finishes, to write them down (run-record.ts). */
+type Deps = { web: Web; model: LanguageModel; modelId: string; profile: Profile; seen: Seen; trace: (e: Omit<TraceEvent, "t">) => void; usage?: Usage; signal?: AbortSignal; keep?: Keep };
+type Keep = { drawn(d: Drawn): void; checked(r: CheckedJob, error?: string): void };
+
+/** A run picked up again (Resume): its shortlist, if it had drawn one, and the checks that finished. */
+export type Resumed = { startedAt: string; drawn?: Drawn; checks: { result: CheckedJob; error?: string }[] };
 
 /** One pasted link. */
 export function screenBoard(board: string, deps: Deps, o: RunOptions): Promise<RunReport> {
@@ -85,7 +91,7 @@ export function screenBoard(board: string, deps: Deps, o: RunOptions): Promise<R
  * Several boards, one run: each is read (at once), their jobs pooled, and one shortlist drawn
  * from all of them. A job two boards list is one job. A board that fails doesn't stop the others.
  */
-export async function screenBoards(refs: BoardRef[], deps: Deps, o: RunOptions): Promise<RunReport> {
+export async function screenBoards(refs: BoardRef[], deps: Deps, o: RunOptions, resumed?: Resumed): Promise<RunReport> {
   const t0 = Date.now();
   const single = refs.length === 1;
   const usage = deps.usage ?? new Usage(deps.modelId); // passed in so a live view can show cost as it grows
@@ -94,7 +100,7 @@ export async function screenBoards(refs: BoardRef[], deps: Deps, o: RunOptions):
   const report: RunReport = {
     board: single ? refs[0]!.url : refs.map((r) => r.name).join(", "),
     boards: [],
-    startedAt: new Date().toISOString(),
+    startedAt: resumed?.startedAt ?? new Date().toISOString(),
     model: deps.modelId,
     strategy: [],
     jobsOnBoard: 0,
@@ -118,8 +124,8 @@ export async function screenBoards(refs: BoardRef[], deps: Deps, o: RunOptions):
     if (deps.signal?.aborted) res("stopped");
     deps.signal?.addEventListener("abort", () => res("stopped"), { once: true });
   });
-  const work = async () => {
-    // 1. Read the boards (workflow), all at once.
+  // 1 + 2. Read the boards, then draw one shortlist from all of them. Undefined: stopped before the shortlist.
+  const draw = async (): Promise<Drawn | undefined> => {
     trace({ kind: "stage", stage: "board", boards: refs.map((r) => r.name) });
     const pages = pagesPerBoard(refs.length, o.maxPages, o.maxJobs, web.budget.max);
     // A hard cap too small for every board: read the first ones and leave the rest the checks' credits.
@@ -130,7 +136,6 @@ export async function screenBoards(refs: BoardRef[], deps: Deps, o: RunOptions):
         try {
           if (i >= readable) throw new Error(`not read: the credit cap (${web.budget.max}) leaves room for ${readable} boards and the checks`);
           const b = await readBoard(ref.url, { web, model, usage, profile, maxPages: pages, shared: pages < o.maxPages, trace });
-          b.jobs.forEach((j) => boardUrls.add(j.url));
           trace({ kind: "board", board: ref.name, jobs: b.jobs.length, strategy: b.strategy, statedTotal: b.statedTotal, shortfall: b.shortfall });
           return { ref, b, run: { name: ref.name, url: ref.url, jobs: b.jobs.length, strategy: b.strategy, shortfall: b.shortfall, movedTo: b.movedTo, unreadPages: b.unreadPages } as BoardRun };
         } catch (e) {
@@ -145,43 +150,73 @@ export async function screenBoards(refs: BoardRef[], deps: Deps, o: RunOptions):
     report.boards = read.map((r) => r.run);
     if (read.every((r) => r.run.error)) throw new Error(`couldn't read any of the ${refs.length} boards: ${read[0]!.run.error}`);
     const jobs = poolJobs(read.flatMap((r) => (r.b ? [{ name: r.ref.name, jobs: r.b.jobs }] : [])), single);
-    report.strategy = single ? read[0]!.run.strategy : report.boards.map((b) => `${b.name}: ${b.error ? `failed (${b.error})` : b.strategy.join(" → ")}`);
-    if (single) Object.assign(report, { unreadPages: read[0]!.run.unreadPages, shortfall: read[0]!.run.shortfall, movedTo: read[0]!.run.movedTo });
-    report.jobsOnBoard = jobs.length;
-    for (const j of jobs) listedOn.set(urlKey(j.url), j.boards ?? [refs[0]!.name]);
+    const listed = new Map(jobs.map((j) => [urlKey(j.url), j.boards ?? [refs[0]!.name]]));
+    const one = read[0]!.run;
+    const boards = {
+      boards: report.boards,
+      strategy: single ? one.strategy : report.boards.map((b) => `${b.name}: ${b.error ? `failed (${b.error})` : b.strategy.join(" → ")}`),
+      ...(single ? { unreadPages: one.unreadPages, shortfall: one.shortfall, movedTo: one.movedTo } : {}),
+      jobsOnBoard: jobs.length,
+    };
+    Object.assign(report, boards);
     trace({ kind: "boards", jobs: jobs.length, boards: refs.length, failed: report.boards.filter((b) => b.error).length });
 
     if (deps.signal?.aborted) return; // stopped while the boards were read: no shortlist
-    // 2. Skip jobs checked recently and board postings too old to still be open (posted.ts), then the cheap filter on the rest.
+    // Skip jobs checked recently and board postings too old to still be open (posted.ts), then the cheap filter on the rest.
+    const seenBefore: SeenEntry[] = [];
+    let oldPosts = 0;
     const now = new Date();
     const fresh = jobs.filter((j) => {
       const s = deps.seen.get(j.url);
-      if (s) report.seenBefore.push(s);
-      else if (tooOld(j, now)) report.oldPosts = (report.oldPosts ?? 0) + 1;
+      if (s) seenBefore.push(s);
+      else if (tooOld(j, now)) oldPosts++;
       return !s && !tooOld(j, now);
     });
-    trace({ kind: "stage", stage: "filter", considered: fresh.length, seen: report.seenBefore.length });
+    trace({ kind: "stage", stage: "filter", considered: fresh.length, seen: seenBefore.length });
     const { picks, skipped } = await pickJobs(fresh, profile, model, usage, o.maxJobs);
-    report.skippedNote = skipped;
     trace({ kind: "filter", considered: fresh.length, picked: picks.map((p) => ({ url: p.job.url, title: p.job.title, company: p.job.company, board: p.job.boards?.[0], fit: p.fit, why: p.why })) });
+    const urls = [...picks.map((p) => p.job.url), ...seenBefore.map((s) => s.url)].map(urlKey);
+    return { ...boards, seenBefore, ...(oldPosts ? { oldPosts } : {}), skippedNote: skipped, picks, listedOn: Object.fromEntries(urls.flatMap((k) => (listed.has(k) ? [[k, listed.get(k)!]] : []))) };
+  };
+
+  const work = async () => {
+    const drawn = resumed?.drawn ?? (await draw());
+    if (!drawn) return;
+    if (!resumed?.drawn) deps.keep?.drawn(drawn);
+    const { picks, listedOn: listed, ...told } = drawn;
+    Object.assign(report, told);
+    for (const [k, b] of Object.entries(listed)) listedOn.set(k, b);
+    for (const p of picks) boardUrls.add(p.job.url);
+    const kept = resumed?.checks.map((c) => c.result) ?? [];
+    finished.push(...kept);
+    const checked = new Set(kept.map((r) => urlKey(r.job.url)));
+    const done = (r: CheckedJob, error?: string) => {
+      finished.push(r);
+      deps.keep?.checked(r, error);
+    };
 
     // 3 + 4. Deep-check each pick (the agent), then the verdict (code) and a second look at its quotes.
-    await pool(picks, o.concurrency, async (c: Candidate) => {
-      if (deps.signal?.aborted) return; // no new jobs after a stop
-      trace({ job: c.job.url, kind: "job_start" });
-      try {
-        const out = await deepCheck(c, { web, model, usage, profile, maxTools: o.maxToolsPerJob, maxSteps: o.maxStepsPerJob, trace, signal: deps.signal });
-        if (deps.signal?.aborted) return; // stopped mid-check: no second look
-        const r = await judge(c, out, model, usage, trace, where);
-        if (deps.signal?.aborted) return; // finished after the stop: the report is already written
-        trace({ job: c.job.url, kind: "job_done", bucket: r.bucket, why: whyOf(r, where), reasons: r.reasons, stats: r.stats });
-        finished.push({ ...r, pages: out.pages });
-      } catch (e) {
-        if (deps.signal?.aborted) return;
-        trace({ job: c.job.url, kind: "job_error", error: (e as Error).message });
-        finished.push({ ...toResult(c, { claims: [], summary: `Check failed: ${(e as Error).message}`, pages: [], snippets: [], stats: { toolCalls: 0, modelCalls: 0, credits: 0, ms: 0, finished: false, challenged: false } }, undefined, where), pages: [] });
-      }
-    });
+    await pool(
+      picks.filter((p) => !checked.has(urlKey(p.job.url))),
+      o.concurrency,
+      async (c: Candidate) => {
+        if (deps.signal?.aborted) return; // no new jobs after a stop
+        trace({ job: c.job.url, kind: "job_start" });
+        try {
+          const out = await deepCheck(c, { web, model, usage, profile, maxTools: o.maxToolsPerJob, maxSteps: o.maxStepsPerJob, trace, signal: deps.signal });
+          if (deps.signal?.aborted) return; // stopped mid-check: no second look
+          const r = await judge(c, out, model, usage, trace, where);
+          if (deps.signal?.aborted) return; // finished after the stop: the report is already written
+          trace({ job: c.job.url, kind: "job_done", bucket: r.bucket, why: whyOf(r, where), reasons: r.reasons, stats: r.stats });
+          done({ ...r, pages: out.pages });
+        } catch (e) {
+          if (deps.signal?.aborted) return;
+          const error = (e as Error).message;
+          trace({ job: c.job.url, kind: "job_error", error });
+          done({ ...toResult(c, { claims: [], summary: `Check failed: ${error}`, pages: [], snippets: [], stats: { toolCalls: 0, modelCalls: 0, credits: 0, ms: 0, finished: false, challenged: false } }, undefined, where), pages: [] }, error);
+        }
+      },
+    );
   };
   try {
     const w = work();
@@ -289,6 +324,9 @@ function poolJobs(lists: { name: string; jobs: Job[] }[], single: boolean): Job[
  */
 function stoppable(web: Web, signal?: AbortSignal): Web {
   if (!signal) return web;
+  // A read already waiting for its turn at Context.dev (web.ts, Gate) checks the budget when its turn comes.
+  if (signal.aborted) web.budget.stop();
+  else signal.addEventListener("abort", () => web.budget.stop(), { once: true });
   const paid = <A extends unknown[], R>(f: (...a: A) => Promise<R>) => (...a: A): Promise<R> => (signal.aborted ? Promise.reject(new Error("the run was stopped")) : f(...a));
   return {
     budget: web.budget,

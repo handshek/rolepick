@@ -57,7 +57,7 @@ test("the stream puts the job being checked first, then the finished ones newest
 });
 
 test("the page shows each check's verdict with its quote, what a check is doing, who waits, and the failed board in its row", () => {
-  const page = text(renderToString(<Running run={view(midRun())} />));
+  const page = text(renderToString(<Running run={view(midRun())} onResumed={() => {}} />));
   expect(page).toContain("Checking 6 jobs");
   expect(page).toContain("14 of 50 Context.dev credits");
   expect(page).toContain("Checking AI Engineer Brightseed Reading careers.brightseed.ai");
@@ -74,9 +74,26 @@ test("before anything is picked the page shows the boards being read and no empt
   const p = newProgress();
   onEvent(p, { kind: "stage", stage: "board", boards: [WWR, HIMALAYAS] });
   onEvent(p, { kind: "board_start", board: WWR });
-  const html = renderToString(<Running run={view(p)} />);
+  const html = renderToString(<Running run={view(p)} onResumed={() => {}} />);
   expect(text(html)).toContain("Reading 2 boards");
   expect(text(html)).toContain("We Work Remotely Front-end Reading");
   expect(text(html)).toContain("Himalayas Open to India Waiting");
   expect(html).not.toContain('<ul aria-label="Checks"');
+});
+
+test("an interrupted run shows where it stopped, with Resume and no Stop", () => {
+  const html = renderToString(<Running run={{ ...view(midRun()), status: "interrupted", dir: "2026-12-11T10-00-00-000Z" }} onResumed={() => {}} />);
+  expect(text(html)).toContain("3 of 6 jobs checked");
+  expect(text(html)).toContain("Run interrupted Resume");
+  expect(text(html)).not.toContain("Stop run");
+});
+
+test("after a resume, time left is paced by the checks done since, not the ones kept from before", () => {
+  const p = newProgress();
+  onEvent(p, { kind: "filter", picked: ["a", "b", "c", "d"].map((url) => ({ url, title: "Engineer", company: "Acme" })) }, 100_000);
+  onEvent(p, { kind: "job_done", job: "a", bucket: "maybe", why: "" }, 0);
+  onEvent(p, { kind: "job_done", job: "b", bucket: "maybe", why: "" }, 0);
+  expect(p.endsAt).toBeUndefined();
+  onEvent(p, { kind: "job_done", job: "c", bucket: "maybe", why: "" }, 160_000);
+  expect(p.endsAt).toBe(220_000);
 });

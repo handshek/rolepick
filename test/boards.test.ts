@@ -302,10 +302,11 @@ describe("the results: what to do, first (live: 'an extremely overwhelming amoun
     expect(out).toMatch(/^ • From earlier runs: 1 to ask about \(Nov 27\)/m);
   });
 
-  test("boards cut short because many are ticked are counted in one note, not listed", () => {
-    const shared = "the board lists 263 jobs here; read 20. With this many boards ticked, each reads its first page; tick fewer boards, or paste a narrower link (a category or a search).";
+  test("boards cut to their newest page because many are ticked get no note asking for fewer ticks", () => {
+    const shared = "the board lists 263 jobs here; read 20. With this many boards ticked, each reads its first page, where the newest jobs are.";
     const out = terminal({ ...base, boards: [{ ...base.boards![0]!, shortfall: shared }, { ...base.boards![1]!, shortfall: shared }], jobsOnBoard: 40, results: [result("skip", "BE")] });
-    expect(out.replace(/\n {3}/g, " ")).toMatch(/^ • Not every job was read on 2 boards: with 2 boards ticked, each reads fewer pages\. Tick fewer to read more of each\.$/m);
+    // Reading each board's newest page is how a wide search works, not something to fix: no note asks for fewer ticks.
+    expect(out).not.toMatch(/[Tt]ick fewer|Not every job was read/);
     expect(out).not.toMatch(/Not every job was read on Board/);
   });
 

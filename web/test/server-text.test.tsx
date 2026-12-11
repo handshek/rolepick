@@ -49,7 +49,7 @@ test("Running shows the server's warnings and board errors without a middle dot"
   onEvent(p, { kind: "warning", message: `${WWR}: the board lists 263 jobs here; read 90.` });
   expect(p.warnings.join(" ")).toContain(" · "); // the data does carry the dot; the page must not show it
 
-  const text = pageText(renderToString(<Running run={view({ progress: p })} />));
+  const text = pageText(renderToString(<Running run={view({ progress: p })} onResumed={() => {}} />));
   expect(text).toContain("Couldn't read, Himalayas (Open to India): HTTP 503");
   expect(banned(text)).toEqual([]);
 });
@@ -65,14 +65,17 @@ test("Results shows the server's notes without a middle dot or a pointer to the 
     ],
     startedAt: "2026-12-04T10:00:00.000Z", model: "m", strategy: [], jobsOnBoard: 90, skippedNote: "",
     seenBefore: [{ at: "2026-12-01T10:00:00.000Z", bucket: "apply", title: "Earlier", company: "Beta", url: "https://beta.example.com/1", reasons: [] }],
-    results: [job("apply", "Frontend Engineer"), job("skip", "Designer")],
+    results: [job("apply", "Frontend Engineer"), job("skip", "Designer"), job("maybe", "Pay Engineer")],
     creditsSpent: 3, creditCap: 50, usage: { calls: 0, input: 0, output: 0 }, ms: 61_000, violations: [],
   };
+  // Wellfound's pay carries the dot too, from the board ("₹30,000 – ₹80,000 · No equity").
+  report.results[2]!.job.pay = "₹30,000 – ₹80,000 · No equity";
   const summary = summarize(report, false, null); // as src/server.ts calls it for the page
   expect(summary.notes.map((n) => n.text).join(" ")).toMatch(/ · .*report|report.* · /); // the notes do carry both
 
   const text = pageText(renderToString(<Results run={view({ status: "done", summary })} onNew={() => {}} />));
   expect(text).toContain("had trouble");
   expect(text).toContain("Worldwide, Remote Office"); // a board's location text, its dot and emoji dropped in summary.ts
+  expect(text).toContain("₹30,000–₹80,000, No equity"); // pay's dot made a comma in summary.ts, as the location's is
   expect(banned(text)).toEqual([]);
 });
