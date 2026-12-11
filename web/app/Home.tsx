@@ -26,7 +26,8 @@ import { CountryPicker, PickMenu, RolePicker, pickSummary } from "./search-bar.t
 const workplaceLabel = (w: Workplace[]) => pickSummary(w, WORKPLACES, "Any workplace", "workplaces");
 
 /** `again` is a past run's search and boards to fill in instead of the last ones (Search again on the Runs page). */
-export function Home({ state, onState, onStarted, onBack, again }: { state: State; onState: (s: State) => void; onStarted: (s: State) => void; onBack?: () => void; again?: RunEntry }) {
+/** `back` returns to the run this page was opened from, named by where it lands ("Back to results"). */
+export function Home({ state, onState, onStarted, back, again }: { state: State; onState: (s: State) => void; onStarted: (s: State) => void; back?: Back; again?: RunEntry }) {
   const [search, setSearch] = useState<Search>(() => (again ? { roles: again.roles, levels: again.levels, workplaces: again.workplaces, regions: again.regions } : state.search));
   // The boards that suit the search come first. Until you tick by hand, they are the ones ticked.
   const { first, rest } = useMemo(() => splitBoards(state.boards, search.roles, search.regions), [state.boards, search.roles, search.regions]);
@@ -145,7 +146,7 @@ export function Home({ state, onState, onStarted, onBack, again }: { state: Stat
         ))}
       </div>
 
-      <BarButton show={barHidden} setBar={setBar} disabled={!ready} pending={starting} onClick={start} onBack={onBack} />
+      <BarButton show={barHidden} setBar={setBar} disabled={!ready} pending={starting} onClick={start} back={back} />
 
       <div className="relative mx-auto flex w-full max-w-220 flex-col pt-14 pb-16 sm:pt-20">
         <h1 className="home-rise text-center type-heading-lg text-balance sm:type-display">Find jobs worth applying to</h1>
@@ -280,20 +281,22 @@ export function Home({ state, onState, onStarted, onBack, again }: { state: Stat
 }
 
 
+export type Back = { label: string; go: () => void };
+
 /** Find jobs (and Back to results) again in the top bar, while the search bar is off screen. Renders nothing here. */
-function BarButton({ show, setBar, disabled, pending, onClick, onBack }: { show: boolean; setBar: (n: ReactNode) => void; disabled: boolean; pending: boolean; onClick: () => void; onBack?: () => void }) {
+function BarButton({ show, setBar, disabled, pending, onClick, back }: { show: boolean; setBar: (n: ReactNode) => void; disabled: boolean; pending: boolean; onClick: () => void; back?: Back }) {
   // Always the latest start, so the bar's button sends the search as typed now.
   const latest = useRef(onClick);
   latest.current = onClick;
   useEffect(() => {
     // Null when there's nothing to show, so the bar knows when it holds actions.
-    if (!onBack && !show) return setBar(null);
+    if (!back && !show) return setBar(null);
     setBar(
       <>
         {/* On a phone both don't fit beside the menus: Back steps aside while Find jobs is here (and the clock menu has the run). */}
-        {onBack && (
-          <Button variant="ghost" size="sm" onClick={onBack} className={show ? "max-sm:hidden" : undefined}>
-            Back to results
+        {back && (
+          <Button variant="ghost" size="sm" onClick={back.go} className={show ? "max-sm:hidden" : undefined}>
+            {back.label}
           </Button>
         )}
         {show && (
@@ -303,7 +306,7 @@ function BarButton({ show, setBar, disabled, pending, onClick, onBack }: { show:
         )}
       </>,
     );
-  }, [show, disabled, pending, onBack]);
+  }, [show, disabled, pending, back]);
   useEffect(() => () => setBar(null), []);
   return null;
 }
