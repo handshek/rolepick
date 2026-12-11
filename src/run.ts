@@ -284,6 +284,9 @@ function poolJobs(lists: { name: string; jobs: Job[] }[], single: boolean): Job[
  */
 function stoppable(web: Web, signal?: AbortSignal): Web {
   if (!signal) return web;
+  // A read already waiting for its turn at Context.dev (web.ts, Gate) checks the budget when its turn comes.
+  if (signal.aborted) web.budget.stop();
+  else signal.addEventListener("abort", () => web.budget.stop(), { once: true });
   const paid = <A extends unknown[], R>(f: (...a: A) => Promise<R>) => (...a: A): Promise<R> => (signal.aborted ? Promise.reject(new Error("the run was stopped")) : f(...a));
   return {
     budget: web.budget,
