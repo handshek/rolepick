@@ -181,6 +181,18 @@ export function nextStep(x: Pick<JobResult, "bucket" | "toCheck" | "reasons">, c
   return "Read the posting";
 }
 
+/** The one line that says why a job landed where it did: the quote it rests on, or what to ask. */
+export function whyOf(x: Pick<JobResult, "bucket" | "toCheck" | "reasons" | "claims">, where: Where = DEFAULT_WHERE): string {
+  if (x.bucket === "maybe" && x.toCheck) return x.toCheck.replace(/\s*\(".*?"\)/g, "").replace(/; the posting's own text doesn't\./, ", not the posting.");
+  const checks = checksOf(x, where);
+  if (x.bucket === "skip") {
+    const no = checks.find((c) => c.status === "no");
+    return no?.quote ? `${no.label}: “${no.quote}”` : nextStep(x, false, where);
+  }
+  const yes = checks.find((c) => c.id === "location");
+  return yes?.quote ? `“${yes.quote}”` : "Fits where you want to work and still open, both quoted.";
+}
+
 export const firstSentence = (s: string) => s.match(/^.*?[.!?](\s|$)/)?.[0]?.trim() ?? s;
 export const clock = (ms: number) => `${Math.floor(ms / 60000)}:${String(Math.floor((ms / 1000) % 60)).padStart(2, "0")}`;
 

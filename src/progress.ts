@@ -4,8 +4,16 @@
 import type { Bucket } from "./types.ts";
 import { cleanTitle } from "./format.ts";
 
-export type BoardProgress = { name: string; status: "waiting" | "reading" | "done" | "failed"; jobs?: number };
-export type JobProgress = { url: string; company: string; role: string; status: "waiting" | "checking" | "done" | "failed"; activity: string; bucket?: Bucket };
+export type BoardProgress = { name: string } & ({ status: "waiting" | "reading" } | { status: "done"; jobs: number } | { status: "failed"; error: string });
+
+/** A picked job. `board`: the first board that listed it (missing on a run of one board). */
+export type JobProgress = { url: string; company: string; role: string; board?: string } & (
+  | { status: "waiting" }
+  | { status: "checking"; activity: string }
+  /** `why`: the one line behind the verdict, usually the quote it rests on. `at`: when it finished. */
+  | { status: "done"; bucket: Bucket; why: string; at: number }
+  | { status: "failed"; error: string; at: number }
+);
 
 export type Progress = {
   step: "boards" | "shortlist" | "checks" | "finished";
@@ -15,6 +23,9 @@ export type Progress = {
   /** The shortlist: how many titles it read, how many it picked, how many were checked before. */
   shortlist?: { considered: number; picked?: number; seen: number };
   jobs: JobProgress[];
+  /** When the checks began, and when they should end at the pace so far (ms since the epoch). */
+  checksFrom?: number;
+  endsAt?: number;
   warnings: string[];
   error?: string;
 };
@@ -33,59 +44,67 @@ const host = (u: unknown) => {
 const firstLine = (e: unknown) => String(e ?? "").split("\n")[0]!;
 
 /** Folds one event into `p` (in place) and returns it. Events it doesn't know leave it as it was. */
-export function onEvent(p: Progress, e: Ev): Progress {
-  const job = e.job ? p.jobs.find((j) => j.url === e.job) : undefined;
-  const board = e.board !== undefined ? p.boards.find((b) => b.name === String(e.board)) : undefined;
+export function onEvent(p: Progress, e: Ev, now = Date.now()): Progress {
+  const j = e.job ? p.jobs.findIndex((x) => x.url === e.job) : -1;
+  const job = p.jobs[j];
+  const setJob = (next: JobProgress) => (p.jobs[j] = next);
+  const b = e.board !== undefined ? p.boards.findIndex((x) => x.name === String(e.board)) : -1;
+  const setBoard = (next: BoardProgress) => b >= 0 && (p.boards[b] = next);
+  const base = job && { url: job.url, company: job.company, role: job.role, board: job.board };
+  // A late event for a finished job leaves its verdict as it is.
+  const doing = (activity: string) => base && (job.status === "waiting" || job.status === "checking") && setJob({ ...base, status: "checking", activity });
   switch (e.kind) {
     case "stage":
       if (e.stage === "board") p.boards = ((e.boards as string[] | undefined) ?? []).map((name) => ({ name, status: "waiting" }));
       if (e.stage === "filter") Object.assign(p, { step: "shortlist", shortlist: { considered: Number(e.considered) || 0, seen: Number(e.seen) || 0 } });
       break;
     case "board_start":
-      if (board) board.status = "reading";
+      setBoard({ name: String(e.board), status: "reading" });
       break;
     case "board":
-      if (board) Object.assign(board, { status: "done", jobs: Number(e.jobs) || 0 });
+      setBoard({ name: String(e.board), status: "done", jobs: Number(e.jobs) || 0 });
       break;
     case "board_error":
-      if (board) board.status = "failed";
-      p.warnings.push(`${e.board}: couldn't read it (${firstLine(e.error)}). The other boards carry on.`);
+      setBoard({ name: String(e.board), status: "failed", error: firstLine(e.error) });
       break;
     case "boards":
       p.found = Number(e.jobs) || 0;
       break;
     case "filter": {
-      const picked = (e.picked as { url: string; title: string; company: string }[] | undefined) ?? [];
+      const picked = (e.picked as { url: string; title: string; company: string; board?: string }[] | undefined) ?? [];
       p.shortlist = { ...(p.shortlist ?? { considered: 0, seen: 0 }), picked: picked.length };
-      p.jobs = picked.map((j) => ({ url: j.url, company: j.company.replace(/\s*\(YC [A-Z]\d+\)/i, "") || "?", role: j.company ? cleanTitle(j.title, j.company) : j.title, status: "waiting", activity: "" }));
+      p.jobs = picked.map((x) => ({ url: x.url, company: x.company.replace(/\s*\(YC [A-Z]\d+\)/i, "") || "?", role: x.company ? cleanTitle(x.title, x.company) : x.title, board: x.board, status: "waiting" }));
       p.step = "checks";
+      p.checksFrom = now;
       break;
     }
     case "job_start":
-      if (job) Object.assign(job, { status: "checking", activity: "Starting" });
+      doing("Starting");
       break;
     case "thinking":
-      if (job) job.activity = "Thinking";
+      doing("Thinking");
       break;
     case "tool_start":
-      if (job) job.activity = e.tool === "search" ? "Searching the web" : `Reading ${host(e.url)}`;
+      doing(e.tool === "search" ? "Searching the web" : `Reading ${host(e.url)}`);
       break;
     case "challenge":
-      if (job) job.activity = "Looking again";
+      doing("Looking again");
       break;
     case "verified":
     case "quote_check_start":
-      if (job) job.activity = "Checking quotes";
+      doing("Checking quotes");
       break;
     case "job_done":
-      if (job) Object.assign(job, { status: "done", activity: "", bucket: e.bucket as Bucket });
+      if (base) setJob({ ...base, status: "done", bucket: e.bucket as Bucket, why: String(e.why ?? ""), at: now });
+      paceFrom(p, now);
       break;
     case "dead_link":
       // Checked after every job is done: a dead posting becomes a Skip.
-      if (job) job.bucket = "skip";
+      if (base && job.status === "done") setJob({ ...base, status: "done", bucket: "skip", why: "Dead link", at: job.at });
       break;
     case "job_error":
-      if (job) Object.assign(job, { status: "failed", activity: firstLine(e.error) });
+      if (base) setJob({ ...base, status: "failed", error: firstLine(e.error), at: now });
+      paceFrom(p, now);
       break;
     case "warning":
       p.warnings.push(String(e.message));
@@ -95,4 +114,11 @@ export function onEvent(p: Progress, e: Ev): Progress {
       break;
   }
   return p;
+}
+
+/** The end of the checks at the pace so far: the time per finished job, over the jobs still to finish. */
+function paceFrom(p: Progress, now: number) {
+  const finished = p.jobs.filter((x) => x.status === "done" || x.status === "failed").length;
+  if (p.checksFrom === undefined || !finished) return;
+  p.endsAt = now + ((now - p.checksFrom) / finished) * (p.jobs.length - finished);
 }

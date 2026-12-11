@@ -17,6 +17,7 @@ import { urlKey } from "./verify.ts";
 import type { LevelId } from "./levels.ts";
 import { pagesPerBoard } from "./estimate.ts";
 import { DEFAULT_WHERE, type Region, type Workplace } from "./search.ts";
+import { whyOf } from "./summary.ts";
 
 export type RunOptions = { maxJobs: number; maxPages: number; maxToolsPerJob: number; maxStepsPerJob: number; concurrency: number };
 
@@ -157,7 +158,7 @@ export async function screenBoards(refs: BoardRef[], deps: Deps, o: RunOptions):
     trace({ kind: "stage", stage: "filter", considered: fresh.length, seen: report.seenBefore.length });
     const { picks, skipped } = await pickJobs(fresh, profile, model, usage, o.maxJobs);
     report.skippedNote = skipped;
-    trace({ kind: "filter", considered: fresh.length, picked: picks.map((p) => ({ url: p.job.url, title: p.job.title, company: p.job.company, fit: p.fit, why: p.why })) });
+    trace({ kind: "filter", considered: fresh.length, picked: picks.map((p) => ({ url: p.job.url, title: p.job.title, company: p.job.company, board: p.job.boards?.[0], fit: p.fit, why: p.why })) });
 
     // 3 + 4. Deep-check each pick (the agent), then the verdict (code) and a second look at its quotes.
     await pool(picks, o.concurrency, async (c: Candidate) => {
@@ -168,7 +169,7 @@ export async function screenBoards(refs: BoardRef[], deps: Deps, o: RunOptions):
         if (deps.signal?.aborted) return; // stopped mid-check: no second look
         const r = await judge(c, out, model, usage, trace, where);
         if (deps.signal?.aborted) return; // finished after the stop: the report is already written
-        trace({ job: c.job.url, kind: "job_done", bucket: r.bucket, reasons: r.reasons, stats: r.stats });
+        trace({ job: c.job.url, kind: "job_done", bucket: r.bucket, why: whyOf(r, where), reasons: r.reasons, stats: r.stats });
         finished.push({ ...r, pages: out.pages });
       } catch (e) {
         if (deps.signal?.aborted) return;

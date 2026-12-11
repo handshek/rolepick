@@ -2,7 +2,7 @@
 
 Home is the search bar (roles, Level, Workplace, Region, Find jobs, Upload resume) and the boards (a card per board
 with a checkbox, `Boards N of M`, Tick all or Clear all, Add board). Find jobs starts a run: the running screen shows
-Progress stats, Checks, Boards and Shortlist panels, then the results or `The run failed` with the reason.
+the stage strip (Boards, Shortlist, Checks), the Checks stream and the Boards panel, then the results or `The run failed` with the reason.
 
 ## Sub-features
 
