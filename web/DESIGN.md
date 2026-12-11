@@ -24,8 +24,11 @@ there, then gets out of the way. The page does the work; it doesn't describe the
 
 - Controls are Quartz heights: 28px small, 32px default, 44px large. Nothing taller. A search bar is
   44px controls inside a 4px inset, 52px in all.
-- Type does the hierarchy: one display headline per page, then body. No extra weights.
-- Width: the run and the results use `--container`. The home page, top bar included, is one centred 880px column.
+- Type does the hierarchy: at most one display headline per page, then body. No extra weights.
+- Width: each screen has one width for the top bar and the content under it, never two. The run, the results and
+  the lists use `--container`, bar included. The home page, top bar included, is one centred 880px column.
+- Titles: the home headline is the page's one display line. The run, the results and the lists use
+  `PageHeader size="sm"`, so the title sits with the text under it.
 - Top bar: the name (a link home), the screen's own actions, then one secondary button group of two icon buttons,
   28px tall and 36px wide, each named by its tooltip and opening a menu: saved jobs (briefcase) and past runs
   (clock). Each menu lists the newest eight and ends in a link to its page, /saved or /runs. Then, 12px apart, the

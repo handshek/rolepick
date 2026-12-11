@@ -77,6 +77,17 @@ describe("screenBoard", () => {
     expect(r.creditsSpent).toBe(3); // board + 2 job pages
   });
 
+  test("each finished job tells the page its verdict and the line behind it as soon as it's done", async () => {
+    rmSync(seenFile, { force: true });
+    const { web, model } = world({ quoteCheckSays: true });
+    const events: Record<string, unknown>[] = [];
+    await screenBoard(BOARD, { web, model, modelId: "x", profile, seen: new Seen(seenFile), trace: (e) => events.push(e) }, opts);
+    expect(events.filter((e) => e.kind === "job_done").map((e) => [e.bucket, e.why])).toEqual([
+      ["apply", "“hire anywhere in the world, including India”"],
+      ["skip", "Not open to India: “must be authorized to work in the United States”"],
+    ]);
+  });
+
   test("second look says no → apply AND skip are both demoted to maybe", async () => {
     const { web, model } = world({ quoteCheckSays: false });
     const r = await screenBoard(BOARD, { web, model, modelId: "x", profile, seen: new Seen("/tmp/job-screener-none.json"), trace: () => {} }, opts);
