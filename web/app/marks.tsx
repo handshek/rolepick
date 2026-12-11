@@ -55,3 +55,13 @@ export function CheckChip({ check, className }: { check: Check; className?: stri
     </span>
   );
 }
+
+export function CheckAnswer({ status }: { status: Check["status"] }) {
+  const c = CHECK_ICON[status];
+  return (
+    <span className={cn("inline-flex items-center gap-1.5 type-body-sm", status === "unclear" ? "text-text-3" : "text-text-2")}>
+      <Icon icon={c.icon} size={16} className={c.className} />
+      {c.word}
+    </span>
+  );
+}
