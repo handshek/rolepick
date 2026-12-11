@@ -128,6 +128,10 @@ async function supervise(RESTART: number) {
   process.on("SIGINT", () => {
     if (waiting) process.exit(130);
   });
+  // Only the LaunchAgent (service.ts) sets the port for the supervisor. Its log gets a time for each start,
+  // and a worker that dies ends the supervisor too: launchd starts both again, at most every 10 s.
+  const service = !!process.env.JOB_SCREENER_PORT;
+  if (service) console.log(`${new Date().toISOString()} Starting job-screener web on http://localhost:${process.env.JOB_SCREENER_PORT}`);
   for (;;) {
     const child = Bun.spawn([process.execPath, import.meta.path, ...args], {
       stdio: ["inherit", "inherit", "inherit"],
@@ -139,7 +143,7 @@ async function supervise(RESTART: number) {
     const code = await child.exited;
     if (code === RESTART) continue;
     // A server that ran and then quit (Ctrl+C) ends here; so does one that never started.
-    if (!port || code === 0 || code === 130 || child.signalCode) process.exit(code ?? 1);
+    if (service || !port || code === 0 || code === 130 || child.signalCode) process.exit(code ?? 1);
     // A restart into code that doesn't start (an edit half done): wait for the next change and try again.
     console.error("\nThe new server code didn't start. Waiting for the next change in src/ (Ctrl+C quits).");
     waiting = true;
