@@ -5,7 +5,7 @@ import { describe, expect, test } from "bun:test";
 import type { RunReport } from "../src/run.ts";
 import type { JobResult } from "../src/types.ts";
 import { newProgress, onEvent } from "../src/progress.ts";
-import { checksOf, summarize } from "../src/summary.ts";
+import { checksOf, summarize, whyOf } from "../src/summary.ts";
 import { iconHost, iconLinks } from "../src/icons.ts";
 import { App } from "../src/server.ts";
 import type { Session } from "../src/session.ts";
@@ -24,27 +24,37 @@ describe("progress from events", () => {
     onEvent(p, { kind: "stage", stage: "board", boards: ["A", "B"] });
     onEvent(p, { kind: "board_start", board: "A" });
     onEvent(p, { kind: "board", board: "A", jobs: 12 });
-    onEvent(p, { kind: "board_error", board: "B", error: "404\nmore" });
+    onEvent(p, { kind: "board_error", board: "B", error: "HTTP 503\nmore" });
     onEvent(p, { kind: "boards", jobs: 12 });
-    expect(p.boards).toEqual([{ name: "A", status: "done", jobs: 12 }, { name: "B", status: "failed" }]);
+    // A board that couldn't be read keeps its error in its own row, not in the warnings.
+    expect(p.boards).toEqual([{ name: "A", status: "done", jobs: 12 }, { name: "B", status: "failed", error: "HTTP 503" }]);
+    expect(p.warnings).toEqual([]);
     expect(p.found).toBe(12);
-    expect(p.warnings[0]).toBe("B: couldn't read it (404). The other boards carry on.");
 
     onEvent(p, { kind: "stage", stage: "filter", considered: 12, seen: 2 });
     expect(p.step).toBe("shortlist");
-    onEvent(p, { kind: "filter", picked: [{ url: "u1", title: "Acme (YC W25) is hiring a Frontend Engineer", company: "Acme (YC W25)" }, { url: "u2", title: "Designer", company: "Beta" }] });
-    expect(p.shortlist).toEqual({ considered: 12, seen: 2, picked: 2 });
-    expect(p.jobs[0]).toMatchObject({ company: "Acme", role: "Frontend Engineer", status: "waiting" });
+    onEvent(p, { kind: "filter", picked: [{ url: "u1", title: "Acme (YC W25) is hiring a Frontend Engineer", company: "Acme (YC W25)", board: "A" }, { url: "u2", title: "Designer", company: "Beta" }, { url: "u3", title: "Writer", company: "Gamma" }] }, 1_000);
+    expect(p.shortlist).toEqual({ considered: 12, seen: 2, picked: 3 });
+    expect(p.jobs[0]).toEqual({ url: "u1", company: "Acme", role: "Frontend Engineer", board: "A", status: "waiting" });
+    expect(p.checksFrom).toBe(1_000);
 
     onEvent(p, { kind: "job_start", job: "u1" });
     onEvent(p, { kind: "tool_start", job: "u1", tool: "read_page", url: "https://jobs.ashbyhq.com/acme/1" });
     expect(p.jobs[0]).toMatchObject({ status: "checking", activity: "Reading jobs.ashbyhq.com" });
-    onEvent(p, { kind: "job_done", job: "u1", bucket: "apply" });
-    onEvent(p, { kind: "job_error", job: "u2", error: "boom" });
-    expect(p.jobs.map((j) => [j.status, j.bucket])).toEqual([["done", "apply"], ["failed", undefined]]);
+    onEvent(p, { kind: "job_done", job: "u1", bucket: "apply", why: "“Remote across India.”" }, 61_000);
+    // One of three done in a minute: two more minutes to go.
+    expect(p.endsAt).toBe(181_000);
+    onEvent(p, { kind: "job_error", job: "u2", error: "page took too long\nstack" }, 91_000);
+    expect(p.jobs.slice(0, 2)).toEqual([
+      { url: "u1", company: "Acme", role: "Frontend Engineer", board: "A", status: "done", bucket: "apply", why: "“Remote across India.”", at: 61_000 },
+      { url: "u2", company: "Beta", role: "Designer", board: undefined, status: "failed", error: "page took too long", at: 91_000 },
+    ]);
+    // A late event for a finished job leaves its verdict alone.
+    onEvent(p, { kind: "thinking", job: "u1" });
+    expect(p.jobs[0]!.status).toBe("done");
     // The dead-link check runs after the jobs: an Apply whose link is dead becomes a Skip.
     onEvent(p, { kind: "dead_link", job: "u1", status: 404 });
-    expect(p.jobs[0]!.bucket).toBe("skip");
+    expect(p.jobs[0]).toMatchObject({ status: "done", bucket: "skip", why: "Dead link" });
   });
   test("events it doesn't know change nothing", () => {
     const p = onEvent(newProgress(), { kind: "web", call: "scrape" });
@@ -152,6 +162,15 @@ describe("each check in plain words", () => {
     expect(tagOnly[3]!.label).toBe("Pay not listed");
     const skip = checksOf({ bucket: "skip", reasons: ['not remote from India: "Fully remote within the United States."'], claims: [claim("location", "meets", "Anywhere in the World", { kind: "tag" }), claim("location", "conflicts", "Fully remote within the United States.")] });
     expect(skip[0]).toMatchObject({ status: "no", label: "Not open to India", quote: "Fully remote within the United States." });
+  });
+  test("the one line behind a verdict: an Apply's quote, a Skip's reason and quote, a Maybe's question", () => {
+    const apply = whyOf({ bucket: "apply", reasons: [], claims: [claim("location", "meets", "Remote across India, any state."), claim("live", "meets", "Apply now")] });
+    expect(apply).toBe("“Remote across India, any state.”");
+    const skip = whyOf({ bucket: "skip", reasons: ['not remote from India: "Must be based in the US or Canada."'], claims: [claim("location", "conflicts", "Must be based in the US or Canada.")] });
+    expect(skip).toBe("Not open to India: “Must be based in the US or Canada.”");
+    const maybe = whyOf({ bucket: "maybe", toCheck: 'The posting never says whether you can work from India ("Remote"). Ask if they hire in India.', reasons: [], claims: [] });
+    expect(maybe).toBe("The posting never says whether you can work from India. Ask if they hire in India.");
+    expect(whyOf({ bucket: "skip", reasons: ["closed: the posting's link is dead (HTTP 404)"], claims: [] })).toBe("Dead link");
   });
   test("the location check's label names the search", () => {
     const apply = { bucket: "apply" as const, reasons: [], claims: [claim("location", "meets", "On-site in our San Francisco, CA office."), claim("live", "meets", "Apply Now")] };

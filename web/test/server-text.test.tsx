@@ -40,17 +40,17 @@ function banned(text: string): string[] {
 
 const view = (extra: Partial<RunView>): RunView => ({ id: 1, status: "running", startedAt: "2026-12-04T10:00:00.000Z", boards: [HIMALAYAS, WWR], roles: ["Frontend engineer"], progress: newProgress(), credits: 3, creditCap: 50, ...extra });
 
-test("Running shows the server's warnings without a middle dot", () => {
+test("Running shows the server's warnings and board errors without a middle dot", () => {
   const p = newProgress();
   onEvent(p, { kind: "stage", stage: "board", boards: [HIMALAYAS, WWR] });
   onEvent(p, { kind: "board_start", board: WWR });
   onEvent(p, { kind: "board", board: WWR, jobs: 90 });
-  onEvent(p, { kind: "board_error", board: HIMALAYAS, error: "HTTP 503" });
+  onEvent(p, { kind: "board_error", board: HIMALAYAS, error: `${HIMALAYAS}: HTTP 503` });
   onEvent(p, { kind: "warning", message: `${WWR}: the board lists 263 jobs here; read 90.` });
   expect(p.warnings.join(" ")).toContain(" · "); // the data does carry the dot; the page must not show it
 
   const text = pageText(renderToString(<Running run={view({ progress: p })} />));
-  expect(text).toContain("couldn't read it");
+  expect(text).toContain("Couldn't read, Himalayas (Open to India): HTTP 503");
   expect(banned(text)).toEqual([]);
 });
 
