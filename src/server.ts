@@ -46,14 +46,18 @@ export async function serve(o: Options, deps: { session?: Session; build?: boole
   const url = `http://localhost:${server.port}`;
   if (deps.watch) watchSource(app, dist, server.port!);
   if (!deps.quiet) {
-    if (fixed) process.stdout.write(" Restarted with the new server code.\n");
-    else process.stdout.write(`\n job-screener is open at ${url}\n Ctrl+C here to close it.\n\n`);
+    process.stdout.write(startMessage(url));
     process.on("SIGINT", () => {
       if (app.run.stop(true)) process.stdout.write(" Stopping the run: writing the report with the jobs already finished. Ctrl+C again to quit now.\n");
       else process.exit(0);
     });
   }
   return { server, url, app };
+}
+
+/** The first line a worker prints. A fixed port alone isn't a restart: the service and the verify scripts set one. */
+export function startMessage(url: string, env: Record<string, string | undefined> = process.env): string {
+  return env.JOB_SCREENER_RESTART === "1" ? " Restarted with the new server code.\n" : `\n job-screener is open at ${url}\n Ctrl+C here to close it.\n\n`;
 }
 
 /**
