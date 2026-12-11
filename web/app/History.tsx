@@ -32,7 +32,7 @@ export function SavedPage() {
   const from = useMemo(() => new Map(saved.map((j) => [j.url, j.from])), [saved]);
   return (
     <>
-      <PageHeader>
+      <PageHeader size="sm">
         <PageHeaderRow>
           <PageHeaderContent>
             <PageHeaderTitle>Saved jobs</PageHeaderTitle>
@@ -66,7 +66,7 @@ export function RunsPage({ runs, onAgain }: { runs?: RunEntry[]; onAgain: (r: Ru
   const shown = runs && !all ? runs.slice(0, FIRST) : runs;
   return (
     <>
-      <PageHeader>
+      <PageHeader size="sm">
         <PageHeaderRow>
           <PageHeaderContent>
             <PageHeaderTitle>Past runs</PageHeaderTitle>

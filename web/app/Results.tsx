@@ -38,7 +38,7 @@ export function Results({ run, onNew }: { run: RunView; onNew: () => void }) {
 
   return (
     <>
-      <PageHeader>
+      <PageHeader size="sm">
         <PageHeaderRow>
           <PageHeaderContent>
             <PageHeaderTitle>{title}</PageHeaderTitle>
