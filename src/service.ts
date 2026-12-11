@@ -79,6 +79,8 @@ ${args}
   <dict>
     <key>JOB_SCREENER_PORT</key>
     <string>${s.port}</string>
+    <key>JOB_SCREENER_SERVICE</key>
+    <string>1</string>
   </dict>
   <key>RunAtLoad</key>
   <true/>
@@ -97,6 +99,9 @@ ${args}
 </plist>
 `;
 }
+
+/** Only the LaunchAgent sets JOB_SCREENER_SERVICE. A port set in a terminal is only a port. */
+export const runsAsService = (env: Record<string, string | undefined> = process.env) => env.JOB_SCREENER_SERVICE === "1";
 
 export function plistPort(text: string): number | undefined {
   const m = text.match(/<key>JOB_SCREENER_PORT<\/key>\s*<string>(\d+)<\/string>/);

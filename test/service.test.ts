@@ -58,6 +58,8 @@ describe("the LaunchAgent", () => {
   <dict>
     <key>JOB_SCREENER_PORT</key>
     <string>4317</string>
+    <key>JOB_SCREENER_SERVICE</key>
+    <string>1</string>
   </dict>
   <key>RunAtLoad</key>
   <true/>
