@@ -92,7 +92,7 @@ export function summarize(r: RunReport, cacheOnly = false, recheck: { add: strin
       // The site: "moaijobs" from "moaijobs · Remote AI", "weworkremotely.com" from your own board's link name.
       boards: x.job.boards ?? [],
       board: [...new Set((x.job.boards ?? []).map((b) => b.split(" · ")[0]!.split("/")[0]!))].join(", "),
-      pay: (x.job.pay || payQuote(x) || "").replace(/^\p{Extended_Pictographic}\s*/u, "").replace(/\s*[-–]\s*/g, "–").replace(/ per year| a year|\/year/i, "").replace(/\s*•.*$/, ""),
+      pay: (x.job.pay || payQuote(x) || "").replace(/^\p{Extended_Pictographic}\s*/u, "").replace(/\s*[-–]\s*/g, "–").replace(/ per year| a year|\/year/i, "").replace(/\s*[·•|]\s*/g, ", "), // dots made commas, as in place()
       url: cleanUrl(x.job.applyUrl ?? x.job.url),
       step: nextStep(x, cacheOnly, where),
       reasons: x.reasons,
