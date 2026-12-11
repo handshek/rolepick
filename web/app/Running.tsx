@@ -1,4 +1,4 @@
-// Screen 2: the run as it goes. The three stages on one strip, then each picked job as it is checked, then the boards.
+// Screen 2: the run as it goes, on the same container as the top bar. The three stages on one strip, then each picked job as it is checked, then the boards.
 
 import { useState } from "react";
 import type { RunView } from "../../src/api.ts";
@@ -74,8 +74,8 @@ export function Running({ run }: { run: RunView }) {
   const isStopping = stopping || !!run.stopping;
 
   return (
-    <div className="mx-auto flex w-full max-w-220 flex-col gap-6">
-      <PageHeader>
+    <div className="flex flex-col gap-6">
+      <PageHeader size="sm">
         <PageHeaderRow>
           <PageHeaderContent>
             <PageHeaderTitle>{title(run)}</PageHeaderTitle>
