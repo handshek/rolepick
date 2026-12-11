@@ -33,7 +33,7 @@ test("the table groups the jobs to act on under Apply and Ask first, skipped one
   expect(page).not.toContain("Designer");
   // Each count sits beside the widest count (3, reserved and invisible) so the segments never move.
   expect(page).toContain("To act on 3 2 Apply 3 1 Ask first 3 1 Skipped 3 1");
-  expect(page).toContain("Not picked (3 of 5): senior roles. 29 credits $0.52 model");
+  expect(page).toContain("Notes 29 credits $0.52 model Not picked (3 of 5): senior roles.");
 });
 
 test("a run with only skipped jobs opens on Skipped, and no Pay column when no job has pay", () => {
