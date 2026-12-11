@@ -11,7 +11,7 @@ import { Budget, ContextWeb, loadContextKey, type Web } from "./web.ts";
 import { makeModel, Usage } from "./llm.ts";
 import { Seen } from "./seen.ts";
 import { screenBoards, type Resumed, type RunReport } from "./run.ts";
-import { lastTally, saveCheck, saveDrawn, startRecord, takeOver, type RunAsk, type Tally } from "./run-record.ts";
+import { lastTally, saveCheck, saveDrawn, saveSpend, startRecord, takeOver, type RunAsk, type Tally } from "./run-record.ts";
 import { readBoard } from "./board.ts";
 import { loadSaved, saveSaved, type BoardRef } from "./boards.ts";
 import { urlKey } from "./verify.ts";
@@ -79,6 +79,7 @@ export class Session {
       fresh: opts.fresh ?? o.fresh,
       model: o.model,
       creditCap: this.budget.max,
+      cacheOnly: o.cacheOnly,
     };
     startRecord(dir, ask);
     return this.screen(dir, ask, listen, opts.signal);
@@ -113,6 +114,8 @@ export class Session {
     const seen = new Seen("data/seen.json", 14, { ignorePast: ask.fresh, dryRun: o.cacheOnly });
     if (seen.warning) this.sink({ kind: "warning", message: seen.warning });
     const tally = (): Tally => ({ credits: this.budget.spent, calls: this.usage.calls, input: this.usage.input, output: this.usage.output });
+    // Spend is kept as it happens, so a crash with checks in flight doesn't forget what they spent.
+    this.budget.onChange = this.usage.onChange = () => saveSpend(dir, tally());
     const report = await screenBoards(
       ask.boards,
       {

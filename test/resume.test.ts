@@ -3,12 +3,12 @@
 // real SIGKILL of a child process (crash-child.ts) running the run on a fake web and a scripted model.
 
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { appendFileSync, mkdtempSync, readdirSync, readFileSync } from "node:fs";
+import { appendFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Session } from "../src/session.ts";
 import { LiveRun } from "../src/live-run.ts";
-import { readRun } from "../src/run-record.ts";
+import { lastTally, readRun, startRecord } from "../src/run-record.ts";
 import { listRuns, pastRun } from "../src/past-runs.ts";
 import type { RunView } from "../src/api.ts";
 import { JOBS, model, o, web } from "./resume-world.ts";
@@ -137,5 +137,84 @@ describe("a run that crashes and resumes", () => {
         return [];
       }
     })).toEqual(JOBS);
+  });
+});
+
+describe("who owns a run, and what Resume keeps", () => {
+  const record = (dir: string) => JSON.parse(readFileSync(join(root(), dir, "record.json"), "utf8"));
+  const setPid = (dir: string, pid: number) => writeFileSync(join(root(), dir, "record.json"), JSON.stringify({ ...record(dir), pid }));
+
+  test("a crashed run whose pid another process now holds is interrupted, and Resume takes it", async () => {
+    cwd = mkdtempSync(join(tmpdir(), "resume-"));
+    process.chdir(cwd);
+    await crashAt(JOBS[2]);
+    const dir = only();
+    // After a reboot the old pid can be a root process (kill says EPERM), any other process (even one started in
+    // the same second as the run), or the new server.
+    const other = Bun.spawn(["sleep", "30"]);
+    for (const pid of [1, process.ppid, other.pid, process.pid]) {
+      setPid(dir, pid);
+      expect([pid, readRun(join(root(), dir))?.status]).toEqual([pid, "interrupted"]);
+    }
+    other.kill();
+    const { run } = live();
+    const end = finished(run);
+    expect(run.resume(dir)).toBe(true);
+    expect((await end).status).toBe("done");
+  });
+
+  test("a run going in this process reads running", () => {
+    const dir = join(cwd, "runs", "going");
+    mkdirSync(dir, { recursive: true });
+    startRecord(dir, { startedAt: new Date().toISOString(), boards: [], where: { workplaces: [], regions: [] }, fresh: false, model: o.model, creditCap: 5, cacheOnly: false });
+    expect(readRun(dir)?.status).toBe("running");
+  });
+
+  test("Resume keeps the run's model, and refuses a server whose cache mode differs from the run's", async () => {
+    cwd = mkdtempSync(join(tmpdir(), "resume-"));
+    process.chdir(cwd);
+    await crashAt(JOBS[2]);
+    const dir = only();
+    expect(record(dir)).toMatchObject({ model: o.model, cacheOnly: false });
+
+    const replay = new LiveRun({ ...o, cacheOnly: true }, () => {
+      throw new Error("no session for a refused resume");
+    }, root());
+    expect(replay.whyNot(dir)).toBe("This run read live pages. Resume it from job-screener web without --cache-only.");
+    expect(replay.resume(dir)).toBe(false);
+
+    const given: string[] = [];
+    const other = new LiveRun({ ...o, model: "deepseek/deepseek-v4.1-flash" }, (opts) => {
+      given.push(opts.model);
+      return new Session(opts, { model: model().model, web });
+    }, root());
+    const end = finished(other);
+    expect(other.resume(dir)).toBe(true);
+    const v = await end;
+    expect(given).toEqual([o.model]);
+    expect(v.model).toBe(o.model);
+    expect(JSON.parse(readFileSync(join(root(), dir, "run.json"), "utf8")).model).toBe(o.model);
+  });
+
+  test("credits spent by checks still going at a crash count when the run resumes", async () => {
+    cwd = mkdtempSync(join(tmpdir(), "resume-"));
+    process.chdir(cwd);
+    const child = Bun.spawn([process.execPath, join(import.meta.dir, "crash-spend-child.ts"), cwd], { stdout: "pipe", stderr: "inherit" });
+    let out = "";
+    const reader = child.stdout.getReader();
+    while (!/hanging \d+/.test(out)) {
+      const { value, done } = await reader.read();
+      if (done) throw new Error(`the child ended before it hung: ${out}`);
+      out += new TextDecoder().decode(value);
+    }
+    child.kill("SIGKILL");
+    await child.exited;
+    const spent = Number(/hanging (\d+)/.exec(out)![1]);
+    // The board page, then each of the four postings.
+    expect(spent).toBe(5);
+    const disk = readRun(join(root(), only()));
+    if (disk?.status !== "interrupted") throw new Error("not interrupted");
+    expect(disk.checks).toHaveLength(1);
+    expect(lastTally(disk)?.credits).toBe(spent);
   });
 });

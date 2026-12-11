@@ -239,7 +239,8 @@ export class App {
       case "POST /api/run/resume": {
         if (this.run.running()) return json({ error: "A run is already going. Stop it first." }, 409);
         if (!isRunDir(body.dir)) return json({ error: "No such run." }, 400);
-        if (!this.run.resume(body.dir)) return json({ error: "That run isn't interrupted." }, 409);
+        const why = this.run.whyNot(body.dir);
+        if (why || !this.run.resume(body.dir)) return json({ error: why ?? "That run isn't interrupted." }, 409);
         return json(this.state());
       }
 
