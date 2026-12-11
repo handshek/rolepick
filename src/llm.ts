@@ -100,11 +100,14 @@ export class Usage {
   input = 0;
   output = 0;
   calls = 0;
+  /** Called after every model call is counted. */
+  onChange?: () => void;
   constructor(readonly modelId: string) {}
   add(u: LanguageModelUsage | undefined) {
     this.calls++;
     this.input += u?.inputTokens ?? 0;
     this.output += u?.outputTokens ?? 0;
+    this.onChange?.();
   }
   get dollars(): number | undefined {
     const p = PRICES[this.modelId];

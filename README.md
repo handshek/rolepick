@@ -110,7 +110,8 @@ Runs, the page cache and `data/` always live in the repo folder, wherever you ru
 - `trace.jsonl`: every model call, tool call, push-back and credit spent.
 - `record.json`: the boards and search, then the shortlist once it's drawn. Written at the start and again after the shortlist, each time to a temp file and renamed.
 - `checks.jsonl`: one line per finished check, as it finishes. Each finished check also goes into `data/seen.json` right away.
-- `run.json`: everything, written at the end. A folder with `record.json` and no `run.json` is a run still going, or, when the process that ran it is gone, an interrupted one ([`run-record.ts`](src/run-record.ts)).
+- `spend.json`: credits and model use so far, rewritten after each paid call and model call, so a resume counts what checks cut off by a crash spent.
+- `run.json`: everything, written at the end. A folder with `record.json` and no `run.json` is a run still going, or, when the process that ran it is gone (its pid, start time and command no longer match), an interrupted one ([`run-record.ts`](src/run-record.ts)).
 
 Every paid Context.dev call is also logged to `data/ledger.jsonl`. Pages are cached in `.cache/web` for 24 hours. `--cache-only` replays them at any age and never calls Context.dev, so the whole agent can rerun on real pages for free (a page that isn't cached fails like a dead link).
 
