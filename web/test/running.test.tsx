@@ -59,7 +59,7 @@ test("the stream puts the job being checked first, then the finished ones newest
 test("the page shows each check's verdict with its quote, what a check is doing, who waits, and the failed board in its row", () => {
   const page = text(renderToString(<Running run={view(midRun())} />));
   expect(page).toContain("Checking 6 jobs");
-  expect(page).toContain("14 of 50 credits");
+  expect(page).toContain("14 of 50 Context.dev credits");
   expect(page).toContain("Checking AI Engineer Brightseed Reading careers.brightseed.ai");
   expect(page).toContain("Apply Senior Frontend Engineer Kestrel Labs “Remote across India, any state.”");
   expect(page).toContain("Skipped Full-stack Engineer Orbitform Not open to India: “Must be based in the US or Canada.”");

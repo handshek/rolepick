@@ -133,7 +133,7 @@ function StageStrip({ run }: { run: RunView }) {
       <div className="flex min-w-0 flex-col justify-center gap-1 bg-page px-4 py-3 type-body-sm data sm:min-w-40">
         {left && <span>{left}</span>}
         <span className="text-text-2">
-          {run.credits} of {run.creditCap} credits
+          {run.credits} of {run.creditCap} Context.dev credits
         </span>
       </div>
     </section>
