@@ -75,6 +75,8 @@ body.quartz .home-rise[data-delay="4"] { animation-delay: 150ms; }
 /* Light ink on the dark canvas reads stronger than dark ink on the light one, so the pattern steps down in dark. */
 html[data-theme="dark"] body.quartz .home-bg .tile { opacity: 0.06; }
 html[data-theme="dark"] body.quartz .home-bg .spot { opacity: 0.25; }
+/* Many board favicons are black and vanish on the dark canvas: there each sits on a small light chip, the icon's size kept. */
+html[data-theme="dark"] body.quartz .board-favicon { box-sizing: content-box; padding: 2px; background: var(--ink); }
 
 /* The Level menu's trigger in the home search bar: a 44px segment like the role field beside it. */
 body.quartz .bar-segment { display: flex; align-items: center; justify-content: space-between; gap: 8px; height: var(--control-lg); padding: 0 12px; border-radius: var(--radius-soft); font: var(--type-button); color: var(--text-1); cursor: pointer; transition: background-color 120ms ease; }

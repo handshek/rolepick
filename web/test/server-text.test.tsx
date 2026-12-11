@@ -56,7 +56,7 @@ test("Running shows the server's warnings without a middle dot", () => {
 
 test("Results shows the server's notes without a middle dot or a pointer to the report", () => {
   const job = (bucket: JobResult["bucket"], title: string) =>
-    ({ job: { title, company: "Acme", url: `https://acme.example.com/${title}`, from: "page", boards: [WWR] }, fit: "strong", bucket, reasons: [], claims: [], summary: "", pages: [], stats: { toolCalls: 0, modelCalls: 0, credits: 0, ms: 0, finished: true, challenged: false } }) as RunReport["results"][number];
+    ({ job: { title, company: "Acme", location: "🌏 Worldwide · Remote Office,", url: `https://acme.example.com/${title}`, from: "page", boards: [WWR] }, fit: "strong", bucket, reasons: [], claims: [], summary: "", pages: [], stats: { toolCalls: 0, modelCalls: 0, credits: 0, ms: 0, finished: true, challenged: false } }) as RunReport["results"][number];
   const report: RunReport = {
     board: `${HIMALAYAS}, ${WWR}`,
     boards: [
@@ -73,5 +73,6 @@ test("Results shows the server's notes without a middle dot or a pointer to the 
 
   const text = pageText(renderToString(<Results run={view({ status: "done", summary })} onNew={() => {}} />));
   expect(text).toContain("had trouble");
+  expect(text).toContain("Worldwide, Remote Office"); // a board's location text, its dot and emoji dropped in summary.ts
   expect(banned(text)).toEqual([]);
 });

@@ -9,7 +9,10 @@ import { Icon, CheckmarkFilled, CloseOutline, Help, SubtractAlt, type QuartzIcon
 
 const BOX = { 14: "size-3.5", 16: "size-4", 20: "size-5" } as const;
 
-/** A board's favicon (fetched once by the server from the board's own site), or its first letter when it has none. */
+/**
+ * A board's favicon (fetched once by the server from the board's own site), or its first letter when it has none.
+ * Many favicons are black, so in the dark theme each sits on a small light chip (.board-favicon in app.css).
+ */
 export function BoardIcon({ host, name, size = 16, className }: { host?: string; name: string; size?: keyof typeof BOX; className?: string }) {
   const [failed, setFailed] = useState(false);
   if (!host || failed)
@@ -18,7 +21,7 @@ export function BoardIcon({ host, name, size = 16, className }: { host?: string;
         {name.replace(/^www\./, "").charAt(0).toUpperCase()}
       </span>
     );
-  return <img alt="" src={`/api/icon?host=${encodeURIComponent(host)}`} onError={() => setFailed(true)} className={cn("shrink-0 rounded-inner object-contain", BOX[size], className)} />;
+  return <img alt="" src={`/api/icon?host=${encodeURIComponent(host)}`} onError={() => setFailed(true)} className={cn("board-favicon shrink-0 rounded-inner object-contain", BOX[size], className)} />;
 }
 
 export const RESULT_ICON: Record<Bucket, { icon: QuartzIcon; className: string }> = {
@@ -49,6 +52,16 @@ export function CheckChip({ check, className }: { check: Check; className?: stri
     <span className={cn("inline-flex min-w-0 items-center gap-1 type-body-sm", check.status === "unclear" ? "text-text-3" : "text-text-2", className)}>
       <CheckIcon status={check.status} />
       <span className="truncate">{check.label}</span>
+    </span>
+  );
+}
+
+export function CheckAnswer({ status }: { status: Check["status"] }) {
+  const c = CHECK_ICON[status];
+  return (
+    <span className={cn("inline-flex items-center gap-1.5 type-body-sm", status === "unclear" ? "text-text-3" : "text-text-2")}>
+      <Icon icon={c.icon} size={16} className={c.className} />
+      {c.word}
     </span>
   );
 }

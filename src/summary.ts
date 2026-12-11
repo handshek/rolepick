@@ -15,6 +15,8 @@ export type SummaryRow = {
   n: string;
   company: string;
   role: string;
+  /** Where the posting says the job is, as the board wrote it. */
+  location?: string;
   /** The sites that listed it ("moaijobs, Hacker News"). */
   board: string;
   /** The boards' full names, as in the board list ("moaijobs · Remote AI"), to find their icons. */
@@ -86,6 +88,7 @@ export function summarize(r: RunReport, cacheOnly = false, recheck: { add: strin
       n: x.bucket === "skip" ? "" : String(++k),
       company: x.job.company.replace(/\s*\(YC [A-Z]\d+\)/i, "") || "?",
       role: x.job.company ? cleanTitle(x.job.title, x.job.company) : x.job.title,
+      location: place(x.job.location),
       // The site: "moaijobs" from "moaijobs · Remote AI", "weworkremotely.com" from your own board's link name.
       boards: x.job.boards ?? [],
       board: [...new Set((x.job.boards ?? []).map((b) => b.split(" · ")[0]!.split("/")[0]!))].join(", "),
@@ -186,6 +189,14 @@ export const clock = (ms: number) => `${Math.floor(ms / 60000)}:${String(Math.fl
 
 /** "2026-11-27T…" → "Nov 27" */
 const day = (iso: string) => new Date(iso).toLocaleDateString("en-US", { month: "short", day: "numeric" });
+
+/** A board's location text as one plain phrase: "🌏 Worldwide · Chiasson Office," → "Worldwide, Chiasson Office". */
+const place = (s?: string) =>
+  s
+    ?.replace(/[\p{Extended_Pictographic}\p{Regional_Indicator}\uFE0F]/gu, "")
+    .replace(/\s*[·•|]\s*/g, ", ")
+    .replace(/\s+/g, " ")
+    .replace(/^[\s,;]+|[\s,;]+$/g, "") || undefined;
 
 /** "[unverified quote: too_short]" and the like are notes for the trace, not for a person. */
 const clean = (s: string) => s.replace(/\s*\[unverified quote:[^\]]*\]/g, "").trim();
