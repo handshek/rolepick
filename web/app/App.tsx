@@ -6,7 +6,7 @@ import type { RunEntry, RunView, State } from "../../src/api.ts";
 import { Alert, AlertDescription, AlertTitle } from "@/components/quartz/ui/alert";
 import { Button } from "@/components/quartz/ui/button";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/quartz/ui/tooltip";
-import { Asleep, Icon, Light } from "@/components/quartz/icon";
+import { ArrowLeft, Asleep, Icon, Light } from "@/components/quartz/icon";
 import { api, watchRun } from "@/lib/api.ts";
 import { linkTo, navigate, useRoute } from "@/lib/route.ts";
 import { importOld, needsImport, type SavedJob } from "@/lib/saved.ts";
@@ -121,7 +121,7 @@ export function App() {
         state={state}
         again={again}
         onState={setState}
-        onBack={run?.status === "done" ? () => setSetup(false) : undefined}
+        back={run ? { label: run.status === "running" ? "Back to the run" : "Back to results", go: () => setSetup(false) } : undefined}
         onStarted={(s) => {
           setState(s);
           setRun(s.run ?? null);
@@ -140,10 +140,17 @@ export function App() {
       <HostsContext.Provider value={hosts}>
         <div className="app-bar" data-scrolled={scrolled ? "" : undefined}>
           <header className={`mx-auto flex h-(--topbar) ${width} items-center justify-between gap-3 px-(--gutter-sm) sm:px-(--gutter)`}>
-            {/* On a phone the bar's actions need the room. */}
-            <a {...linkTo("/")} className={`inline-flex h-(--control-sm) items-center type-label text-text-2 ${barAction ? "max-sm:hidden" : ""}`}>
-              Job screener
-            </a>
+            {/* On a phone the bar's actions need the room. Home names the app; every other screen goes back to it. */}
+            {home ? (
+              <a {...linkTo("/")} className={`inline-flex h-(--control-sm) items-center type-label text-text-2 ${barAction ? "max-sm:hidden" : ""}`}>
+                Job screener
+              </a>
+            ) : (
+              <Button variant="ghost" size="sm" onClick={toHome} className="-ms-3">
+                <Icon icon={ArrowLeft} />
+                Back
+              </Button>
+            )}
             <div className="ml-auto flex items-center gap-3">
               {barAction}
               <NavMenus runs={runs} onRuns={loadRuns} onJob={setOpenJob} />
