@@ -65,15 +65,26 @@ export class LiveRun {
     this.follow(run, session.run(refs, this.listen(run), { signal: run.abort.signal, roles: search.roles, levels: search.levels, where: search, fresh: false }));
   }
 
+  /** Why the run in runs/<dir> can't be resumed here, in one line. Undefined when it can. */
+  whyNot(dir: string): string | undefined {
+    if (this.running()) return "A run is already going. Stop it first.";
+    const disk = readRun(join(this.root, dir));
+    if (disk?.status !== "interrupted") return "That run isn't interrupted.";
+    // A replay resumed on a live server would spend credits, and a live run resumed on a replay would close with
+    // "not in cache" for every job left. The run's mode wins: start the server the way the run was.
+    if ((disk.record.cacheOnly === true) !== this.o.cacheOnly)
+      return disk.record.cacheOnly ? "This run replayed saved pages. Resume it from job-screener web --cache-only." : "This run read live pages. Resume it from job-screener web without --cache-only.";
+  }
+
   /**
-   * Picks up the interrupted run in runs/<dir>: its finished checks stay, and only the rest are checked. False
-   * when a run is going or that run isn't interrupted, so a second Resume starts nothing.
+   * Picks up the interrupted run in runs/<dir> with its own model and credit cap: its finished checks stay, and only
+   * the rest are checked. False when `whyNot` has a reason, so a second Resume starts nothing.
    */
   resume(dir: string): boolean {
-    if (this.running()) return false;
+    if (this.whyNot(dir)) return false;
     const disk = readRun(join(this.root, dir));
     if (disk?.status !== "interrupted") return false;
-    const session = this.newSession({ ...this.o, maxCredits: disk.record.creditCap });
+    const session = this.newSession({ ...this.o, model: disk.record.model, maxCredits: disk.record.creditCap });
     const run = this.begin(session, unfinishedView(disk));
     this.follow(run, session.resume(join(this.root, dir), this.listen(run), { signal: run.abort.signal }));
     return true;
