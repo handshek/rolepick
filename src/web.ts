@@ -279,9 +279,11 @@ export class ContextWeb implements Web {
       }
     } catch (e) {
       error = (e as Error).message;
-      // Nothing is charged for a request never sent, a rejected key, or a 429 (docs.context.dev/account/credits).
+      // Nothing is charged for a request never sent or never connected, a rejected key, or a 429
+      // (docs.context.dev/account/credits). A timeout may have reached Context.dev, so it still counts.
       const status = (e as { status?: number }).status;
-      if ((e as { unsent?: boolean }).unsent || status === 401 || status === 429) credits = 0;
+      const unsent = (e as { unsent?: boolean }).unsent || (e instanceof ContextDev.APIConnectionError && !(e instanceof ContextDev.APIConnectionTimeoutError));
+      if (unsent || status === 401 || status === 429) credits = 0;
       throw e;
     } finally {
       this.budget.settle(credits);
