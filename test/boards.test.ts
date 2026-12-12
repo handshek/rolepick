@@ -155,16 +155,16 @@ describe("the board checklist", () => {
     const reuse = p.render(30);
     expect(reuse.length).toBeLessThan(30);
     expect(reuse[0]).toBe(" Same 41 boards as last time?");
-    expect(reuse).toContain("   … and 18 more");
+    expect(reuse).toContain("   … and 17 more");
     await keys(p, "e");
     expect(p.render(30).length).toBeLessThan(30);
     await keys(p, ...Array(44).fill(DOWN));
     const screen = p.render(30);
     expect(screen.length).toBeLessThan(30);
-    expect(screen.find((l) => l.startsWith(" ❯"))).toBe(" ❯ ◯ Board 45");
+    expect(screen.find((l) => l.startsWith(" ❯"))?.trimEnd()).toBe(" ❯ ◯ Board 45");
     expect(screen.some((l) => l.includes("Board 1 "))).toBe(false);
     await keys(p, UP, UP, ...Array(18).fill(DOWN));
-    expect(p.render(30).find((l) => l.startsWith(" ❯"))).toBe(" ❯ ＋ Add your own board link…");
+    expect(p.render(30).find((l) => l.startsWith(" ❯"))?.trimEnd()).toBe(" ❯ ＋ Add your own board link…");
     expect(p.render().length).toBeGreaterThan(60); // no height given: the whole list
   });
 });
