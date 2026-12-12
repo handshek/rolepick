@@ -1,4 +1,4 @@
-# job-screener
+# RolePick
 
 Finds jobs worth applying to: reads job boards, shortlists the jobs that fit one person, reads each posting, and sorts them into Apply, Maybe and Skip with quotes from the posting.
 
