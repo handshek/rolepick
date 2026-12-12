@@ -1,11 +1,12 @@
 #!/usr/bin/env bun
 // job-screener [board-url] [--max-jobs 10] [--max-credits 50] [--pages 5] (see --help)
 // job-screener web: the same, in a page on this computer.
+// job-screener resume [run folder]: pick up a run whose process died (its terminal closed, a crash).
 // job-screener service install|uninstall|status|logs: keep the page running from login (see service.ts).
 // (or `bun run screen …` inside the repo). Runs from any folder; files stay in the repo.
 
 import { watch } from "node:fs";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { allBoards, loadSaved, pickedBoards, saveSaved, type BoardRef } from "./boards.ts";
 import { pickBoards } from "./picker.ts";
 import { urlKey } from "./verify.ts";
@@ -14,7 +15,9 @@ import { LiveView } from "./ui.ts";
 import { parseOptions, REPO, USAGE } from "./options.ts";
 import { SAVED, Session } from "./session.ts";
 import { runCap } from "./estimate.ts";
-import { DEFAULT_WHERE, phrases } from "./search.ts";
+import { DEFAULT_WHERE, phrases, type Where } from "./search.ts";
+import { resumable } from "./past-runs.ts";
+import type { RunReport } from "./run.ts";
 import { parseService, runService, runsAsService, SERVICE_USAGE } from "./service.ts";
 
 const args = Bun.argv.slice(2);
@@ -29,7 +32,11 @@ if (args[0] === "service") {
   process.exit(2);
 }
 const webMode = args[0] === "web";
-const parsed = parseOptions(webMode ? args.slice(1) : args);
+const resumeMode = args[0] === "resume";
+// `resume` may name the run's folder first; the rest are options, as for a run.
+const runName = resumeMode && args[1] && !args[1].startsWith("-") ? args[1] : undefined;
+const optArgs = webMode ? args.slice(1) : resumeMode ? args.slice(runName ? 2 : 1) : args;
+const parsed = parseOptions(optArgs);
 if (!parsed.ok) {
   if ("usage" in parsed) {
     (parsed.exitCode ? console.error : console.log)(USAGE);
@@ -40,6 +47,7 @@ if (!parsed.ok) {
 }
 const o = parsed.opts;
 process.chdir(REPO); // runs/, data/ and .cache/ live in the repo, wherever the command was typed
+if (resumeMode) await resumeRun();
 
 // Missing keys fail here, before anything starts, as one line.
 let session: Session;
@@ -95,14 +103,42 @@ async function terminalRun() {
   }
 
   if (refs.length > 1) session = new Session({ ...o, maxCredits: runCap(o.maxCredits, o.capSet, refs.length, o.maxJobs) });
-  const view = new LiveView({ board: o.board ?? `${refs.length} board${refs.length === 1 ? "" : "s"}`, model: o.model, maxJobs: o.maxJobs, budget: session.budget, usage: session.usage, cacheOnly: o.cacheOnly, roles: o.roles, where: phrases(o.profile.where ?? DEFAULT_WHERE).fit });
+  const s = session;
+  await follow(s, { boards: refs, roles: o.roles, where: o.profile.where ?? DEFAULT_WHERE }, (listen, signal) => s.run(refs, listen, { signal }));
+}
 
-  // Ctrl+C once: start no new jobs and write the report with the finished ones. Twice: quit now.
+/** `job-screener resume`: the interrupted run, in its own mode, cap and model (unless --model names another). */
+async function resumeRun(): Promise<never> {
+  const run = resumable(join(REPO, "runs"), runName);
+  if ("error" in run) {
+    console.error(`✖ ${run.error}`);
+    process.exit(1);
+  }
+  const r = run.record;
+  const model = optArgs.some((a) => /^--model(=|$)/.test(a)) ? o.model : r.model;
+  let s: Session;
+  try {
+    s = new Session({ ...o, model, maxCredits: r.creditCap, cacheOnly: r.cacheOnly });
+  } catch (e) {
+    console.error(`✖ ${(e as Error).message}`);
+    process.exit(2);
+  }
+  return follow(s, { boards: r.boards, roles: r.roles, where: r.where, maxJobs: r.drawn?.picks.length }, (listen, signal) => s.resume(run.dir, listen, { signal }));
+}
+
+/** The live view while a run goes, Ctrl+C, then the summary and the exit code. */
+async function follow(s: Session, what: { boards: BoardRef[]; roles?: string[]; where: Where; maxJobs?: number }, go: (listen: (e: object) => void, signal: AbortSignal) => Promise<{ report: RunReport; dir: string }>): Promise<never> {
+  const n = what.boards.length;
+  const board = n === 1 ? what.boards[0]!.url : `${n} boards`;
+  const view = new LiveView({ board, model: s.o.model, maxJobs: what.maxJobs ?? s.o.maxJobs, budget: s.budget, usage: s.usage, cacheOnly: s.o.cacheOnly, roles: what.roles, where: phrases(what.where).fit });
+
+  // Ctrl+C once: start no new jobs and write the report with the finished ones. Twice: quit now, and the run is left
+  // interrupted for job-screener resume.
   const stop = new AbortController();
   process.on("SIGINT", () => {
     if (stop.signal.aborted) {
       view.stop();
-      process.stderr.write("\n Quit. Jobs still running were dropped.\n");
+      process.stderr.write("\n Quit. Jobs still running were dropped. To pick the run up again: job-screener resume\n");
       process.exit(130);
     }
     stop.abort();
@@ -110,9 +146,9 @@ async function terminalRun() {
   });
 
   view.start();
-  const { report, dir } = await session.run(refs, (e) => view.on(e as { kind: string }), { signal: stop.signal });
+  const { report, dir } = await go((e) => view.on(e as { kind: string }), stop.signal);
   view.stop();
-  process.stdout.write(terminal(report, { balance: session.web.balance, reportPath: join(REPO, dir, "report.md"), cacheOnly: o.cacheOnly }));
+  process.stdout.write(terminal(report, { balance: s.web.balance, reportPath: resolve(REPO, dir, "report.md"), cacheOnly: s.o.cacheOnly }));
   process.exit(report.stopped ? 130 : report.error || report.violations.length ? 1 : 0);
 }
 
