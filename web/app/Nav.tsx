@@ -1,4 +1,4 @@
-// The top bar's two menus, their buttons joined in one button group: saved jobs (the briefcase) and past runs (the clock).
+// The top bar's two menus, their buttons joined in one button group: saved jobs (the bookmark) and past runs (the clock).
 // Each lists the newest few and ends in a link to its page, /saved or /runs.
 
 import type { RunEntry } from "../../src/api.ts";
@@ -6,7 +6,7 @@ import { Button } from "@/components/quartz/ui/button";
 import { ButtonGroup } from "@/components/quartz/ui/button-group";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuGroup, DropdownMenuItem, DropdownMenuLabel, DropdownMenuLinkItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/quartz/ui/dropdown-menu";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/quartz/ui/tooltip";
-import { Briefcase, Icon, Time } from "@/components/quartz/icon";
+import { Bookmark, Icon, Time } from "@/components/quartz/icon";
 import { linkTo } from "@/lib/route.ts";
 import { useSavedJobs, type SavedJob } from "@/lib/saved.ts";
 import { ResultIcon } from "./marks.tsx";
@@ -43,7 +43,7 @@ function SavedMenu({ onJob }: { onJob: (j: SavedJob) => void }) {
   const saved = useSavedJobs();
   return (
     <DropdownMenu modal={false}>
-      <MenuButton icon={Briefcase} label="Show saved jobs" />
+      <MenuButton icon={Bookmark} label="Show saved jobs" />
       <DropdownMenuContent align="end" className="w-80">
         <DropdownMenuGroup>
           <DropdownMenuLabel>Saved jobs</DropdownMenuLabel>

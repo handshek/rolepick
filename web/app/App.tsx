@@ -15,6 +15,7 @@ import { Running } from "./Running.tsx";
 import { Results } from "./Results.tsx";
 import { HostsContext, JobSheet } from "./results/shared.tsx";
 import { NavMenus } from "./Nav.tsx";
+import { Mark } from "./brand.tsx";
 import { RunsPage, SavedPage } from "./History.tsx";
 import { BarContext } from "./bar.ts";
 
@@ -32,7 +33,7 @@ export function App() {
   const loadRuns = () => api.runs().then(setRuns, () => {});
   // A past run's search to fill the home page with (Search again).
   const [again, setAgain] = useState<RunEntry>();
-  // A saved job opened from the briefcase menu.
+  // A saved job opened from the saved jobs menu.
   const [openJob, setOpenJob] = useState<SavedJob>();
   const hosts = useMemo(() => new Map((state?.boards ?? []).map((b) => [b.name, hostOf(b.url)])), [state?.boards]);
 
@@ -93,7 +94,7 @@ export function App() {
   if (loadError)
     screen = (
       <Alert status="fail">
-        <AlertTitle>Can't reach job-screener</AlertTitle>
+        <AlertTitle>Can't reach RolePick</AlertTitle>
         <AlertDescription>{loadError} Start it again with job-screener web, then reload this page.</AlertDescription>
       </Alert>
     );
@@ -147,8 +148,9 @@ export function App() {
           <header className={`mx-auto flex h-(--topbar) ${width} items-center justify-between gap-3 px-(--gutter-sm) sm:px-(--gutter)`}>
             {/* On a phone the bar's actions need the room. Home names the app; every other screen goes back to it. */}
             {home ? (
-              <a {...linkTo("/")} className={`inline-flex h-(--control-sm) items-center type-label text-text-2 ${barAction ? "max-sm:hidden" : ""}`}>
-                Job screener
+              <a {...linkTo("/")} className={`inline-flex h-(--control-sm) items-center gap-2 type-heading-xs text-text-1 ${barAction ? "max-sm:hidden" : ""}`}>
+                <Mark />
+                RolePick
               </a>
             ) : (
               <Button variant="ghost" size="sm" onClick={toHome} className="-ms-3">
@@ -166,7 +168,7 @@ export function App() {
         <main className="mx-auto flex w-full max-w-(--container) flex-col gap-6 px-(--gutter-sm) pt-2 pb-10 sm:px-(--gutter)">
           {lost && !loadError && (
             <Alert status="fail">
-              <AlertTitle>Can't reach job-screener</AlertTitle>
+              <AlertTitle>Can't reach RolePick</AlertTitle>
             </Alert>
           )}
           {screen}
