@@ -29,8 +29,8 @@ there, then gets out of the way. The page does the work; it doesn't describe the
   the lists use `--container`, bar included. The home page, top bar included, is one centred 880px column.
 - Titles: the home headline is the page's one display line. The run, the results and the lists use
   `PageHeader size="sm"`, so the title sits with the text under it.
-- Top bar: the name (a link home), the screen's own actions, then one secondary button group of two icon buttons,
-  28px tall and 36px wide, each named by its tooltip and opening a menu: saved jobs (briefcase) and past runs
+- Top bar: the mark and the name, RolePick (a link home, `Mark` in `web/app/brand.tsx`), the screen's own actions, then one secondary button group of two icon buttons,
+  28px tall and 36px wide, each named by its tooltip and opening a menu: saved jobs (bookmark) and past runs
   (clock). Each menu lists the newest eight and ends in a link to its page, /saved or /runs. Then, 12px apart, the
   theme button on its own: a secondary icon button that flips light and dark (a moon to go dark, a sun to go light). On a phone, Back to results steps aside
   while Find jobs is in the bar.

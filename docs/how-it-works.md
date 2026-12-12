@@ -1,8 +1,8 @@
-# How job-screener works
+# How RolePick works
 
 Notes for the owner. Read top to bottom once; after that, jump to the part you need. File names are links into the code.
 
-job-screener is a **pipeline with one small agent inside it**. A pipeline is a fixed list of steps that always run in the same order. An agent is a model that chooses its own next step, in a loop, until it decides it's done. Here almost everything is pipeline: read the boards, shortlist, decide the verdict. The agent appears only in one step, checking a single job, because that is the one place where the path isn't known in advance. Sometimes the posting answers everything. Sometimes the answer is on the company's careers page, or only a search finds it.
+RolePick is a **pipeline with one small agent inside it**. A pipeline is a fixed list of steps that always run in the same order. An agent is a model that chooses its own next step, in a loop, until it decides it's done. Here almost everything is pipeline: read the boards, shortlist, decide the verdict. The agent appears only in one step, checking a single job, because that is the one place where the path isn't known in advance. Sometimes the posting answers everything. Sometimes the answer is on the company's careers page, or only a search finds it.
 
 ## The run, built up one step at a time
 
@@ -93,7 +93,7 @@ flowchart LR
 
 The page talks to a small server on your computer ([`server.ts`](../src/server.ts)). It listens only on 127.0.0.1 and refuses requests from any other site, because a run spends credits. Progress streams to the page over server-sent events, a one-way stream from server to browser. The run lives in the server, not the tab, so reloading the page doesn't lose it.
 
-Results outlive the run that found them. Two menus in the top bar hold them. The briefcase lists the jobs you saved with the bookmark on a job card (or Save in its drawer). They live in this browser's localStorage ([`saved.ts`](../web/lib/saved.ts)), each with its result as it was when saved (the verdict, the quotes, pay) and the run, search and model it came from. The clock lists past runs, read from the `runs/` folders on disk ([`past-runs.ts`](../src/past-runs.ts)), so runs from the terminal are there too. Each run opens at `/runs/<time>`, its results rebuilt from `run.json` with the same `summarize()`. Both menus end in a link to a page with all of them: `/saved` and `/runs`, where Search again fills the home page with a run's search.
+Results outlive the run that found them. Two menus in the top bar hold them. The bookmark lists the jobs you saved with the bookmark on a job card (or Save in its drawer). They live in this browser's localStorage ([`saved.ts`](../web/lib/saved.ts)), each with its result as it was when saved (the verdict, the quotes, pay) and the run, search and model it came from. The clock lists past runs, read from the `runs/` folders on disk ([`past-runs.ts`](../src/past-runs.ts)), so runs from the terminal are there too. Each run opens at `/runs/<time>`, its results rebuilt from `run.json` with the same `summarize()`. Both menus end in a link to a page with all of them: `/saved` and `/runs`, where Search again fills the home page with a run's search.
 
 The server also watches its own files. Edit something in `web/` and it rebuilds the page and the open tab reloads. Edit something in `src/` and it restarts itself on the same port, but only when no run is going. A run in progress finishes first, and its results stay on screen after the restart. To make that possible, `job-screener web` runs the real server as a child process and starts it again when it asks.
 
