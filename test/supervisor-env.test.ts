@@ -13,7 +13,7 @@ describe("the supervisor's environment", () => {
 
   test("a first start on a fixed port says where the page is, and only a respawn says it restarted", () => {
     const url = "http://localhost:4406";
-    expect(startMessage(url, { JOB_SCREENER_PORT: "4406" })).toBe("\n job-screener is open at http://localhost:4406\n Ctrl+C here to close it.\n\n");
+    expect(startMessage(url, { JOB_SCREENER_PORT: "4406" })).toBe("\n RolePick is open at http://localhost:4406\n Ctrl+C here to close it.\n\n");
     expect(startMessage(url, { JOB_SCREENER_PORT: "4406", JOB_SCREENER_RESTART: "1" })).toBe(" Restarted with the new server code.\n");
   });
 });

@@ -57,7 +57,7 @@ export async function serve(o: Options, deps: { session?: Session; build?: boole
 
 /** The first line a worker prints. A fixed port alone isn't a restart: the service and the verify scripts set one. */
 export function startMessage(url: string, env: Record<string, string | undefined> = process.env): string {
-  return env.JOB_SCREENER_RESTART === "1" ? " Restarted with the new server code.\n" : `\n job-screener is open at ${url}\n Ctrl+C here to close it.\n\n`;
+  return env.JOB_SCREENER_RESTART === "1" ? " Restarted with the new server code.\n" : `\n RolePick is open at ${url}\n Ctrl+C here to close it.\n\n`;
 }
 
 /**

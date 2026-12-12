@@ -11,7 +11,7 @@ import { createColors } from "picocolors";
 import type { Budget } from "./web.ts";
 import type { Usage } from "./llm.ts";
 import type { Bucket } from "./types.ts";
-import { badge, cut, cutReason, jobName, noControls, shortReason, type Colors } from "./format.ts";
+import { badge, cut, cutReason, jobName, noControls, shortReason, wrap, type Colors } from "./format.ts";
 
 /** Where the view draws: stderr, or a fake terminal in tests. */
 type Out = { write(s: string): unknown; isTTY?: boolean; columns?: number; rows?: number };
@@ -41,20 +41,20 @@ export class LiveView {
   private boards = new Map<string, { status: Status; detail: string }>();
   private misses = 0;
 
-  constructor(private o: { board: string; model: string; maxJobs: number; budget: Budget; usage: Usage; cacheOnly?: boolean; roles?: string[]; out?: Out }) {
+  constructor(private o: { board: string; model: string; maxJobs: number; budget: Budget; usage: Usage; cacheOnly?: boolean; roles?: string[]; where?: string; out?: Out }) {
     this.out = o.out ?? process.stderr;
     this.tty = !!this.out.isTTY && process.env.TERM !== "dumb";
     this.c = createColors(this.tty && !("NO_COLOR" in process.env));
   }
 
+  /** Two lines: what it reads, then what it looks for and what it may spend, so both can be checked before it spends. */
   start() {
     const { c } = this;
-    const width = Math.max(1, (this.out.columns || 100) - 1);
-    let settings = `${this.o.roles ? `role: ${this.o.roles.join(", ")} · ` : ""}checks up to ${this.o.maxJobs} jobs · ${this.o.cacheOnly ? "cache only, 0 credits" : `${this.o.budget.max} credits max`}`;
-    if (!this.tty || width - 17 - settings.length - this.o.model.length - 3 >= 24) settings += ` · ${this.o.model}`; // the model goes when there's no room
-    // The link gives way first: the settings are what you'd check before it spends anything.
-    const board = this.tty ? cut(safeHost(this.o.board), Math.max(24, width - 17 - settings.length)) : safeHost(this.o.board);
-    this.out.write(`\n${fit(` ${c.bold("job-screener")}  ${board}  ${c.dim(settings)}`, this.tty ? width : Infinity)}\n\n`);
+    const width = this.tty ? Math.max(1, (this.out.columns || 100) - 1) : Infinity;
+    const search = [this.o.roles ? `role: ${this.o.roles.join(", ")}` : "", this.o.where ?? ""].filter(Boolean);
+    const limits = [`up to ${this.o.maxJobs} checks`, this.o.cacheOnly ? "cache only, 0 credits" : `${this.o.budget.max} credits max`, this.o.model];
+    const settings = [...search, ...limits].join(" · ");
+    this.out.write(`\n${fit(` ${c.bold("RolePick")}  ${safeHost(this.o.board)}`, width)}\n${wrap(c.dim(settings), width, 1, 1).replace(/^/, " ")}\n\n`);
     if (!this.tty) return;
     this.out.write("\x1b[?25l"); // hide the cursor while redrawing
     process.once("exit", () => this.out.write("\x1b[?25h"));
@@ -106,7 +106,8 @@ export class LiveView {
           this.misses++; // expected in a replay: counted in the bottom line, not one warning each
           this.plain(`  not cached: ${short(String(e.key), 80)}`);
         } else if (e.ok === false) this.plain(`  couldn't ${e.call === "search" ? "search" : "read"} ${short(String(e.key), 60)}: ${firstLine(e.error)}`); // the job's result says what it couldn't confirm
-        else this.plain(`  ${e.cached ? "cached, 0 credits" : `${e.credits} credit${e.credits === 1 ? "" : "s"}, ${e.ms}ms`}`);
+        // A cached read had no line before it naming the page (web_start is for paid calls), so it names it here.
+        else this.plain(e.cached ? `${e.call} ${short(String(e.key), 90)}: cached, 0 credits` : `  ${e.credits} credit${e.credits === 1 ? "" : "s"}, ${e.ms}ms`);
         break;
       case "extract_start":
         if (b.status === "running" && !this.boards.size) b.detail = "finding the jobs on the page";
@@ -234,11 +235,15 @@ export class LiveView {
 
   // ---- output ----
 
+  // In a terminal a warning wraps under itself instead of being cut at the edge: it stays on screen.
   private warn(msg: string) {
-    this.log(` ${this.c.yellow("!")} ${msg}`);
+    this.log(` ${this.c.yellow("!")} ${this.tty ? this.wrapped(msg) : msg}`);
   }
   private error(msg: string) {
-    this.log(` ${this.c.red("✖")} ${this.c.red(msg)}`);
+    this.log(` ${this.c.red("✖")} ${this.c.red(this.tty ? this.wrapped(msg) : msg)}`);
+  }
+  private wrapped(msg: string) {
+    return wrap(msg, Math.max(1, (this.out.columns || 100) - 1), 3, 3);
   }
   /** Step-by-step detail, only when not in a terminal (logs, CI). The terminal view shows it as status words. */
   private plain(msg: string) {
@@ -255,7 +260,7 @@ export class LiveView {
     const lines = this.render(final).map((l) => fit(l, width));
     let s = this.drawn ? `\x1b[${this.drawn}A\r` : "";
     s += "\x1b[J";
-    for (const l of this.logs) s += fit(l, width) + "\n";
+    for (const l of this.logs) for (const part of l.split("\n")) s += fit(part, width) + "\n";
     this.logs = [];
     s += lines.join("\n") + "\n";
     this.drawn = lines.length;
@@ -287,7 +292,8 @@ export class LiveView {
         const keep = new Set([...jobs].sort((a, b) => rank(a) - rank(b)).slice(0, room - 1));
         shown = jobs.filter((j) => keep.has(j));
       }
-      const nameW = Math.min(42, Math.max(...shown.map((j) => Bun.stringWidth(name(j))), 10));
+      // A narrow screen cuts the job's name before its step or reason ("reading boards.greenhouse.io", "Not remote…").
+      const nameW = Math.max(10, Math.min(42, (this.out.columns || 100) - 1 - 15 - 24, Math.max(...shown.map((j) => Bun.stringWidth(name(j))))));
       for (const j of shown) {
         const label = cut(name(j), nameW).padEnd(nameW);
         if (j.status === "waiting") out.push(`   ${c.dim("·")}         ${c.dim(label)}`);
