@@ -70,10 +70,12 @@ export class Session {
   async run(refs: BoardRef[], listen: Emit, opts: { signal?: AbortSignal; roles?: string[]; levels?: LevelId[]; where?: Where; fresh?: boolean } = {}): Promise<{ report: RunReport; dir: string }> {
     const o = this.o;
     const dir = makeRunDir();
+    // The terminal's --role is in the options, not the call; either way the record keeps it, for a resume elsewhere.
+    const roles = opts.roles ?? o.roles;
     const ask: RunAsk = {
       startedAt: new Date().toISOString(),
       boards: refs,
-      ...(opts.roles?.length ? { roles: opts.roles } : {}),
+      ...(roles?.length ? { roles } : {}),
       ...(opts.levels ? { levels: opts.levels } : {}),
       where: opts.where ? cleanWhere(opts.where) : (o.profile.where ?? DEFAULT_WHERE),
       fresh: opts.fresh ?? o.fresh,
