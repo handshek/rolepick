@@ -41,6 +41,8 @@ each posting, and sorts them into Apply, Maybe and Skip, with quotes.
 
 Usage: job-screener                 pick boards from a checklist (remembered)
        job-screener <board-link>    screen one board you paste
+       job-screener resume          pick up a run cut off by a closed terminal,
+                                    a crash, or Ctrl+C twice
        job-screener web             the same in a page at http://localhost:4317
        job-screener service         keep that page running from login
                                     (job-screener service --help)
