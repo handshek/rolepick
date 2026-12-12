@@ -130,3 +130,12 @@ test("--country picks the place for one run: new ids, old ids and names; remote 
   // No --country: the profile's place, or remote from India when it has none.
   expect(where()).toBeUndefined();
 });
+
+test("pay written with an em dash reads as a range, in the terminal and on the page (live: Upstart's '$142,000—$196,600 USD')", () => {
+  const { summarize } = require("../src/summary.ts") as typeof import("../src/summary.ts");
+  const stats = { toolCalls: 0, modelCalls: 0, credits: 0, ms: 0, finished: true, challenged: false };
+  const pay = { check: "pay" as const, status: "meets" as const, quote: "$142,000—$196,600 USD", kind: "explicit" as const, url: "u", note: "", grounding: "grounded" as const, modelStatus: "meets" as const };
+  const job = (title: string, p?: string) => ({ job: { title, company: "Upstart", url: `https://u.example.com/${title}`, from: "page" as const, pay: p }, fit: "strong" as const, bucket: "skip" as const, reasons: ['not remote from India: "US only"'], claims: [pay], summary: "", pages: [], stats });
+  const s = summarize({ ...base, results: [job("Frontend"), job("Backend", "$120K — $150K")] });
+  expect(s.rows.map((r) => r.pay)).toEqual(["$142,000–$196,600 USD", "$120K–$150K"]);
+});
