@@ -225,7 +225,7 @@ async function pass(width, want, first) {
     current = `${tag} saved menu`;
     const savedMenu = await openMenu(page, 0, "Saved jobs");
     check(`${tag} saved jobs menu lists the saved job`, !savedRole || savedMenu.includes(savedRole), savedRole);
-    await shot(page, `${tag}-menu-saved`, `Saved jobs menu (briefcase) at ${width}px, ${want}`);
+    await shot(page, `${tag}-menu-saved`, `Saved jobs menu (bookmark) at ${width}px, ${want}`);
     await clickMenuLink(page, "/saved");
     current = `${tag} /saved`;
     await page.waitForFunction(() => document.querySelector("main h1")?.textContent === "Saved jobs", { timeout: 4000 });

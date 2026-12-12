@@ -1,13 +1,13 @@
 # Top-bar menus and pages
 
-The top bar holds `Job screener` (home), two icon menus and the Light / Dark control. The briefcase menu lists the
+The top bar holds the mark and `RolePick` (home), two icon menus and the Light / Dark control. The bookmark menu lists the
 newest saved jobs and `View all saved jobs` (/saved). The clock menu lists the newest runs (roles, result, time) and
 `View all runs (N)` (/runs). /saved shows saved jobs as cards; /runs lists every run with its search, result and
 Search again. The theme choice is kept in localStorage and survives a reload.
 
 ## Sub-features
 
-- `nav-saved-menu` the briefcase menu with saved jobs and the /saved link.
+- `nav-saved-menu` the bookmark menu with saved jobs and the /saved link.
 - `nav-runs-menu` the clock menu with runs and the /runs link.
 - `page-saved` /saved with the saved jobs.
 - `page-runs` /runs with every run and a link to each.
