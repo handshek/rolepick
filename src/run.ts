@@ -19,6 +19,7 @@ import type { LevelId } from "./levels.ts";
 import { pagesPerBoard } from "./estimate.ts";
 import { DEFAULT_WHERE, type Region, type Workplace } from "./search.ts";
 import { whyOf } from "./summary.ts";
+import { explainError } from "./explain.ts";
 import type { CheckedJob, Drawn } from "./run-record.ts";
 
 export type RunOptions = { maxJobs: number; maxPages: number; maxToolsPerJob: number; maxStepsPerJob: number; concurrency: number };
@@ -141,7 +142,7 @@ export async function screenBoards(refs: BoardRef[], deps: Deps, o: RunOptions, 
         } catch (e) {
           // One board's failure (a 404, the credit cap) leaves the others; a run of one board fails as before.
           if (single) throw e;
-          const error = (e as Error).message;
+          const error = explainError((e as Error).message, deps.modelId);
           trace({ kind: "board_error", board: ref.name, error });
           return { ref, run: { name: ref.name, url: ref.url, jobs: 0, strategy: [], error } as BoardRun };
         }
@@ -211,7 +212,7 @@ export async function screenBoards(refs: BoardRef[], deps: Deps, o: RunOptions, 
           done({ ...r, pages: out.pages });
         } catch (e) {
           if (deps.signal?.aborted) return;
-          const error = (e as Error).message;
+          const error = explainError((e as Error).message, deps.modelId);
           trace({ job: c.job.url, kind: "job_error", error });
           done({ ...toResult(c, { claims: [], summary: `Check failed: ${error}`, pages: [], snippets: [], stats: { toolCalls: 0, modelCalls: 0, credits: 0, ms: 0, finished: false, challenged: false } }, undefined, where), pages: [] }, error);
         }
@@ -247,7 +248,7 @@ export async function screenBoards(refs: BoardRef[], deps: Deps, o: RunOptions, 
       b.counts = counts;
     }
   } catch (e) {
-    report.error = (e as Error).message;
+    report.error = explainError((e as Error).message, deps.modelId);
     trace({ kind: "run_error", error: report.error });
   }
   report.creditsSpent = web.budget.spent;
