@@ -148,6 +148,25 @@ describe("the board checklist", () => {
     expect(line).toContain("remote, worldwide");
     expect(line).toContain("last: 2 apply, 1 maybe · Nov 27");
   });
+
+  test("a list taller than the terminal fits it and follows the cursor (live: 73 boards in 30 rows drew a copy of the list per key)", async () => {
+    const many = Array.from({ length: 60 }, (_, i) => ({ name: `Board ${i + 1}`, url: `https://b${i + 1}.example.com/jobs`, own: false }));
+    const p = picker({ boards: many, selection: many.slice(0, 41).map((b) => b.url) });
+    const reuse = p.render(30);
+    expect(reuse.length).toBeLessThan(30);
+    expect(reuse[0]).toBe(" Same 41 boards as last time?");
+    expect(reuse).toContain("   … and 18 more");
+    await keys(p, "e");
+    expect(p.render(30).length).toBeLessThan(30);
+    await keys(p, ...Array(44).fill(DOWN));
+    const screen = p.render(30);
+    expect(screen.length).toBeLessThan(30);
+    expect(screen.find((l) => l.startsWith(" ❯"))).toBe(" ❯ ◯ Board 45");
+    expect(screen.some((l) => l.includes("Board 1 "))).toBe(false);
+    await keys(p, UP, UP, ...Array(18).fill(DOWN));
+    expect(p.render(30).find((l) => l.startsWith(" ❯"))).toBe(" ❯ ＋ Add your own board link…");
+    expect(p.render().length).toBeGreaterThan(60); // no height given: the whole list
+  });
 });
 
 describe("what's saved", () => {
