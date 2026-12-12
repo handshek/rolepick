@@ -4,6 +4,7 @@
 import { parseArgs } from "node:util";
 import { readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
+import { homedir } from "node:os";
 import type { Profile } from "./types.ts";
 import { DEFAULT_MODEL } from "./llm.ts";
 import { cleanWhere, findRegion, type Region } from "./search.ts";
@@ -29,42 +30,52 @@ export type Options = {
 
 export type Parsed = { ok: true; opts: Options } | { ok: false; error: string } | { ok: false; usage: true; exitCode: 0 | 1 };
 
-export const USAGE = `job-screener reads a job board, picks the jobs that fit your profile, reads each
-posting, and sorts them into Apply, Maybe and Skip, with quotes from the posting.
+/** The repo folder: runs, data, the page cache and the default profile live here, wherever you run from. */
+export const REPO = resolve(import.meta.dir, "..");
 
-Usage: job-screener                 pick boards from a checklist (yours are remembered)
+/** A path under the home folder written from ~, as a person would type it. */
+const home = (path: string) => (path.startsWith(homedir() + "/") ? "~" + path.slice(homedir().length) : path);
+
+export const USAGE = `RolePick reads job boards, shortlists the jobs that fit your profile, checks
+each posting, and sorts them into Apply, Maybe and Skip, with quotes.
+
+Usage: job-screener                 pick boards from a checklist (remembered)
        job-screener <board-link>    screen one board you paste
-       job-screener web             the same in a page on this computer (localhost:4317)
-       job-screener service         keep that page running from login (see service --help)
+       job-screener web             the same in a page at http://localhost:4317
+       job-screener service         keep that page running from login
+                                    (job-screener service --help)
 
 Examples:
   job-screener
-  job-screener https://weworkremotely.com/categories/remote-front-end-programming-jobs
-  job-screener --role "AI engineer"
-  job-screener --country de --country europe
-  job-screener https://jobs.ashbyhq.com/openai --max-jobs 5
-  job-screener https://himalayas.app/jobs/countries/india --pages 10
+  job-screener https://himalayas.app/jobs/countries/india --max-jobs 5
+  job-screener --role "AI engineer" --country de
+  job-screener <board-link> --cache-only --model anthropic/claude-haiku-5.5
 
 Options:
-  --max-jobs 10      jobs to check in depth (a few credits each)
-  --max-credits 50   Context.dev credit cap for the whole run
-  --pages 5          listing pages to read at most (feeds and company job systems are free)
-  --fresh            check again jobs already checked in the last 14 days
-  --cache-only       replay pages saved by earlier runs: no Context.dev calls, 0 credits
-  --role "AI engineer"  look only for this role this run (repeat for more); the rest of the profile stays
-  --country de       remote from this place this run (repeat for more): a country (us, ca, gb, de, india…, or its
-                     name), a whole area (europe, latam) or anywhere (worldwide). Default: the profile's, or India
-  --profile FILE     who you are and what you want (default: the repo's profile.json)
-  --model ID         default ${DEFAULT_MODEL}; an OpenRouter id like deepseek/deepseek-v4.1-flash runs there
-  -h, --help         this text
+  --role "AI engineer"  look only for this role this run (repeat for more);
+                        levels, place and pay stay the profile's
+  --country de          remote from this place this run (repeat for more): a
+                        country (us, ca, gb, de, india… or its name), a whole
+                        area (europe, latam) or anywhere. Default: the
+                        profile's, or India
+  --max-jobs 10         jobs to check in depth (a few credits each)
+  --max-credits 50      Context.dev credit cap for the whole run
+  --pages 5             listing pages to read per board at most
+  --fresh               check again jobs checked in the last 14 days
+  --cache-only          replay pages saved by earlier runs: 0 credits
+  --profile FILE        who you are and what you want (default: profile.json)
+  --model ID            default ${DEFAULT_MODEL}; an id with a slash, like
+                        anthropic/claude-haiku-5.5, runs on OpenRouter
+  -h, --help            this text
 
-Each run is saved in the repo's runs/ folder (report.md has every quote and link).
+Jobs checked in the last 14 days and postings older than 60 days are left out.
+Each run is saved in a folder of its own (report.md has every quote and link):
+  ${home(REPO)}/runs/
+
 Keys: ANTHROPIC_API_KEY, or ~/.config/job-screener/anthropic.key
-      OPENROUTER_API_KEY, or ~/.config/job-screener/openrouter.key (for a --model with a slash)
+      OPENROUTER_API_KEY, or ~/.config/job-screener/openrouter.key
       CONTEXT_DEV_API_KEY, or ~/.config/context-dev/account1.key`;
 
-/** The repo folder: runs, data, the page cache and the default profile live here, wherever you run from. */
-export const REPO = resolve(import.meta.dir, "..");
 
 const COUNTS = { "max-jobs": "10", "max-credits": "50", pages: "5", "tools-per-job": "6", "steps-per-job": "10", concurrency: "3" } as const;
 
@@ -110,6 +121,7 @@ export function parseOptions(argv: string[], cwd = process.cwd()): Parsed {
   const { values: v, positionals } = parsed;
   if (v.help) return { ok: false, usage: true, exitCode: 0 };
   const board = positionals[0];
+  if (board === "help" && positionals.length === 1) return { ok: false, usage: true, exitCode: 0 };
   if (positionals.length > 1) return { ok: false, error: `one board link at a time, got ${positionals.length} ("${positionals.slice(1).join('", "')}"). To screen several, run job-screener with no link and tick them` };
   if (board !== undefined && !/^https?:\/\/[^\s/]+/i.test(board)) return { ok: false, error: `the board must be a web link starting with http:// or https://, got "${board}"` };
 
