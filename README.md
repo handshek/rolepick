@@ -232,6 +232,15 @@ Run in a pseudo-terminal at 60, 90, 100 and 110 columns, live and replayed:
 46. **Most boards went red with Context.dev's "429 Organization concurrency limit exceeded".** Every ticked board is read at once, and a Context.dev plan caps how many requests the organization has in flight (2 on Free, 10 on Developer; [docs](https://docs.context.dev/optimization/rate-limits)). On Dec 11, 22 of 35 boards failed, each 429 was counted as a credit though Context.dev charges none, and the notes asked to tick fewer boards. Fix: one gate for every Context.dev call in the app, sized to the cap a 429 states; a 429 waits as long as it asks and goes again, costs 0, and never reaches the page; a read still waiting when a run stops never goes out ([`web.ts`](src/web.ts), `Gate`). A wide search reads each board's newest page and no longer asks for fewer ticks.
 47. **A posting from four years ago took a check, and a run-on label passed as a sentence** (Dec 11, Anywhere on 73 boards: 0 Apply, 7 Ask first, 3 Skip). Wellfound lists jobs posted 1 and 4 years ago, and the shortlist picked them. Fix: a board's postings older than 60 days are left out before the shortlist, and the notes count them. The same run quoted two Wellfound fields as one 8-word phrase ("Hires remotely in Everywhere Remote Work Policy Remote only"), which the 4-word rule from failure 16 missed. Fix: a quote that starts with a Wellfound field name is a label, however long. The 7 Ask first stayed right: each time a posting said where it hires (3 of 10), it contradicted the board's "Anywhere in the World".
 
+### The terminal again (2026-12-12)
+
+Every command driven in a pseudo-terminal at 60 and 100 columns, piped, with wrong keys, the default key's empty balance, and no network:
+
+48. **The board checklist couldn't be redrawn.** With 73 boards it was taller than the terminal, so every key left a copy of the list above it and the cursor could sit off screen. Fix: it shows the part of the list around the cursor, with how many boards are above and below.
+49. **A terminal run resumed with the wrong roles.** `--role` wasn't in the run's record, so a run resumed from the page looked for the server profile's roles. Fix: the record keeps the roles the run used.
+50. **A key, a balance or the network failing said only the API's words, twice** ("invalid x-api-key", "Missing Authentication header", "Connection error."). Fix: one line naming the service and the fix ([`explain.ts`](src/explain.ts)), on the page too. A read that never reached Context.dev also counted as a credit; it costs 0 now.
+51. **Pay written with an em dash kept it** ("$142,000—$196,600 USD"), on the page too. Fix: it reads as a range like any other.
+
 ## Measured (2026-11-26, Haiku 5.5)
 
 | run | Context.dev credits | model cost | time | result |
