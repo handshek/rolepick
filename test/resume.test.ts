@@ -11,7 +11,8 @@ import { LiveRun } from "../src/live-run.ts";
 import { lastTally, readRun, startRecord } from "../src/run-record.ts";
 import { listRuns, pastRun } from "../src/past-runs.ts";
 import type { RunView } from "../src/api.ts";
-import { JOBS, model, o, web } from "./resume-world.ts";
+import { BOARD, JOBS, model, o, web } from "./resume-world.ts";
+import { parseOptions } from "../src/options.ts";
 
 const here = process.cwd();
 let cwd: string;
@@ -194,6 +195,25 @@ describe("who owns a run, and what Resume keeps", () => {
     expect(given).toEqual([o.model]);
     expect(v.model).toBe(o.model);
     expect(JSON.parse(readFileSync(join(root(), dir, "run.json"), "utf8")).model).toBe(o.model);
+  });
+
+  test("a terminal run with --role resumes looking for that role, not the server's profile roles", async () => {
+    cwd = mkdtempSync(join(tmpdir(), "resume-"));
+    process.chdir(cwd);
+    const typed = parseOptions(["--max-jobs", "4", "--concurrency", "1", "--role", "AI engineer"]);
+    if (!typed.ok) throw new Error("options");
+    // As cli.ts starts a run: the options carry the role, the call gives no search.
+    const hung = model(JOBS[1]);
+    void new Session(typed.opts, { model: hung.model, web }).run([BOARD], () => {});
+    while (!hung.checked.includes(JOBS[1])) await Bun.sleep(5);
+    const dir = only();
+    // The terminal was closed: its process is gone.
+    writeFileSync(join(root(), dir, "record.json"), JSON.stringify({ ...record(dir), pid: 2 ** 22, started: undefined, id: undefined }));
+    expect(listRuns(root())[0]).toMatchObject({ status: "interrupted", roles: ["AI engineer"] });
+
+    const { report } = await new Session(o, { model: model().model, web }).resume(join(root(), dir), () => {});
+    expect(report.roles).toEqual(["AI engineer"]);
+    expect(readFileSync(join(root(), dir, "report.md"), "utf8")).toContain("**Roles looked for:** AI engineer");
   });
 
   test("credits spent by checks still going at a crash count when the run resumes", async () => {
