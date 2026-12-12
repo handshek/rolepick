@@ -92,3 +92,12 @@ describe("Context.dev's limit on requests at once", () => {
     expect(budget.spent).toBe(1);
   });
 });
+
+test("a read that never reaches Context.dev (offline) costs nothing (live: '1/50 credits' with the network down)", async () => {
+  const { APIConnectionError } = await import("context.dev");
+  const client = { web: { scrape: async () => { throw new APIConnectionError({ cause: new Error("ECONNREFUSED") }); } } };
+  const { w, budget, ledger } = web(client, new Gate(5));
+  await w.scrape("https://board.example.com/jobs").catch(() => {});
+  expect(budget.spent).toBe(0);
+  expect(ledger().map((l) => l.credits)).toEqual([0]);
+});
