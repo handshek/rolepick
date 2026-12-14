@@ -238,3 +238,28 @@ describe("who owns a run, and what Resume keeps", () => {
     expect(lastTally(disk)?.credits).toBe(spent);
   });
 });
+
+describe("job-screener resume: which run it picks up", () => {
+  const { resumable } = require("../src/past-runs.ts") as typeof import("../src/past-runs.ts");
+  const ask = { boards: [], where: { workplaces: [], regions: [] }, fresh: false, model: o.model, creditCap: 5, cacheOnly: false };
+  const make = (root: string, dir: string, state: "interrupted" | "finished") => {
+    const at = join(root, dir);
+    mkdirSync(at, { recursive: true });
+    startRecord(at, { startedAt: "2026-12-12T10:00:00Z", ...ask });
+    const rec = JSON.parse(readFileSync(join(at, "record.json"), "utf8"));
+    writeFileSync(join(at, "record.json"), JSON.stringify({ ...rec, pid: 2 ** 22, started: undefined, id: undefined }));
+    if (state === "finished") writeFileSync(join(at, "run.json"), "{}");
+  };
+
+  test("no folder named: the newest run, when it was interrupted; a run named by folder or path, when it is", () => {
+    const root = mkdtempSync(join(tmpdir(), "resume-pick-"));
+    expect(resumable(root)).toEqual({ error: "No run to resume: there are no runs yet." });
+    make(root, "2026-12-12T10-00-00-000Z", "interrupted");
+    expect(resumable(root)).toMatchObject({ dir: join(root, "2026-12-12T10-00-00-000Z") });
+    make(root, "2026-12-12T11-00-00-000Z", "finished");
+    expect(resumable(root)).toEqual({ error: "The last run (2026-12-12T11-00-00-000Z) finished, so there's nothing to resume. To pick up an older one: job-screener resume <its folder>" });
+    expect(resumable(root, "runs/2026-12-12T10-00-00-000Z/")).toMatchObject({ dir: join(root, "2026-12-12T10-00-00-000Z") });
+    expect(resumable(root, "2026-12-12T11-00-00-000Z")).toEqual({ error: "That run (2026-12-12T11-00-00-000Z) finished, so there's nothing to resume." });
+    expect(resumable(root, "yesterday")).toEqual({ error: `"yesterday" isn't a run. Name one by its folder in runs/, like 2026-12-12T11-00-00-000Z` });
+  });
+});

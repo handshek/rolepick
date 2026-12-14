@@ -13,6 +13,7 @@ bun install && bun link                 # once: adds the `job-screener` command,
 job-screener                            # a checklist of boards: tick some, add your own, enter starts
 job-screener --role "AI engineer"       # the same, looking only for this role this run (levels, location, pay stay)
 job-screener --country de               # the same, remote from Germany this run (repeat it; europe, latam, anywhere work too)
+job-screener resume                     # pick up a run cut off by a closed terminal or a crash (or name its runs/ folder)
 job-screener web                        # the same in a page on this computer: http://localhost:4317
 job-screener service install            # keep that page running from login, past the terminal (below)
 job-screener https://weworkremotely.com/categories/remote-front-end-programming-jobs   # or one board you paste
@@ -118,7 +119,7 @@ Before a job is shown as Apply or Maybe, its link is opened once (a free, direct
 
 Jobs checked in an earlier run (last 14 days) aren't checked again, but the summary lists the earlier Apply and Maybe ones with their date and link, so a rerun never looks empty. `--fresh` checks them again. Long lines wrap to the terminal; a reason cut to one line keeps the end of its quote, where the deciding words usually are. `job-screener --help` has examples and says where results and keys go.
 
-Ctrl+C once stops new jobs and writes the report with the ones already finished (they also count as checked, so they're skipped next time). Ctrl+C again quits at once, and the run is left interrupted: the web page can resume it.
+Ctrl+C once stops new jobs and writes the report with the ones already finished (they also count as checked, so they're skipped next time). Ctrl+C again quits at once, and the run is left interrupted, as it is when the terminal closes: `job-screener resume` picks it up in its own mode, cap and model (`--model` names another), and so does Resume on the web page.
 
 Runs, the page cache and `data/` always live in the repo folder, wherever you run the command. Each run writes `runs/<time>/`:
 - `report.md`: the readable report.
