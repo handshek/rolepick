@@ -1,6 +1,7 @@
 // `job-screener web`: the same runs as the terminal, in a page on this computer. It serves the page
 // (built from web/ at start) and a small JSON API. It listens on 127.0.0.1 only and refuses
-// requests from other sites, since a run spends credits.
+// requests from other sites, since a run spends credits. The one exception is a public host name the
+// owner names for a tunnel (service install --public-host), served over https.
 
 import { join } from "node:path";
 import { existsSync, readFileSync, watch } from "node:fs";
@@ -16,6 +17,7 @@ import { readResume, resumeFile } from "./resume.ts";
 import { isRunDir, listRuns, pastRun } from "./past-runs.ts";
 import { LiveRun } from "./live-run.ts";
 import { buildIdOf, buildPage, DIST, pageFile } from "./page.ts";
+import { PUBLIC_HOST_ENV, publicHostProblem } from "./service.ts";
 
 const PORT = 4317;
 
@@ -25,6 +27,7 @@ export const RESTART = 75;
 export async function serve(o: Options, deps: { session?: Session; build?: boolean; port?: number; quiet?: boolean; watch?: boolean } = {}) {
   const dist = deps.build === false ? DIST : await buildPage();
   const app = new App(o, deps.session ?? new Session(o), buildIdOf(dist));
+  app.publicHost = publicHostOf();
   if (deps.watch && existsSync(KEPT_RUN)) app.run.restore(KEPT_RUN);
   else app.run.findInterrupted();
   // A restart asks for the port the page is already open on; the old process may still hold it for a moment.
@@ -101,7 +104,28 @@ function watchSource(app: App, dist: string, port: number) {
 /** Where a restarting server leaves its last run for the next one. */
 const KEPT_RUN = join(REPO, "data/.restart-run.json");
 
+/** The public host the service was installed with, if it's a valid one. */
+export function publicHostOf(env: Record<string, string | undefined> = process.env): string | undefined {
+  const h = env[PUBLIC_HOST_ENV];
+  return h && !publicHostProblem(h) ? h : undefined;
+}
+
+/**
+ * Only this page may call the API: another site, or a rebound DNS name, gets nothing. The page is
+ * localhost on this port, or the public host a tunnel forwards, which a browser reaches over https.
+ */
+export function fromThisPage(req: Request, port: number, publicHost?: string): boolean {
+  const host = req.headers.get("host") ?? "";
+  const local = host === `localhost:${port}` || host === `127.0.0.1:${port}`;
+  const tunnel = publicHost !== undefined && host === publicHost;
+  if (!local && !tunnel) return false;
+  if (req.method === "GET") return true;
+  return req.headers.get("origin") === (tunnel ? `https://${host}` : `http://${host}`);
+}
+
 export class App {
+  /** Set from the service's plist: see publicHostOf. */
+  publicHost: string | undefined;
   private listeners = new Set<(data: string, event?: string) => void>();
   private icons = new Map<string, Promise<Icon | undefined>>();
 
@@ -130,13 +154,7 @@ export class App {
 
   private async route(req: Request, dist: string, port: number): Promise<Response> {
     const url = new URL(req.url);
-    // Only this page may call the API: another site (or a rebound DNS name) gets nothing.
-    const host = req.headers.get("host") ?? "";
-    if (host !== `localhost:${port}` && host !== `127.0.0.1:${port}`) return new Response("Forbidden", { status: 403 });
-    if (req.method !== "GET") {
-      const origin = req.headers.get("origin");
-      if (origin !== `http://${host}`) return new Response("Forbidden", { status: 403 });
-    }
+    if (!fromThisPage(req, port, this.publicHost)) return new Response("Forbidden", { status: 403 });
     if (url.pathname === "/api/icon" && req.method === "GET") return this.icon(url.searchParams.get("host") ?? "");
     if (url.pathname.startsWith("/api/")) {
       try {
