@@ -179,3 +179,22 @@ export function pastRun(root: string, dir: string, isAlive = alive): RunView | u
     return undefined;
   }
 }
+
+/**
+ * The run `job-screener resume` picks up: the one named (its folder, or a path ending in it), else the newest run when
+ * it was interrupted. Otherwise one line saying why there's nothing to resume.
+ */
+export function resumable(root: string, name?: string, isAlive = alive): Extract<RunOnDisk, { status: "interrupted" }> | { error: string } {
+  const runs = existsSync(root) ? readdirSync(root).filter(isRunDir).sort().reverse() : [];
+  const why = (status?: RunOnDisk["status"]) =>
+    status === "running" ? "is still going" : status === "finished" ? "finished" : "has no record to resume from";
+  if (name !== undefined) {
+    const dir = basename(name.replace(/\/+$/, ""));
+    if (!isRunDir(dir) || !existsSync(join(root, dir))) return { error: `"${name}" isn't a run. Name one by its folder in runs/, like ${runs[0] ?? "2026-12-12T10-21-44-883Z"}` };
+    const run = readRun(join(root, dir), isAlive);
+    return run?.status === "interrupted" ? run : { error: `That run (${dir}) ${why(run?.status)}, so there's nothing to resume.` };
+  }
+  if (!runs.length) return { error: "No run to resume: there are no runs yet." };
+  const run = readRun(join(root, runs[0]!), isAlive);
+  return run?.status === "interrupted" ? run : { error: `The last run (${runs[0]}) ${why(run?.status)}, so there's nothing to resume. To pick up an older one: job-screener resume <its folder>` };
+}
