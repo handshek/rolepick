@@ -9,6 +9,8 @@ import { parseOptions, REPO } from "./options.ts";
 import { Session } from "./session.ts";
 
 export const LABEL = "dev.job-screener.web";
+/** The one name besides localhost the page answers at; see publicHostOf in server.ts. */
+export const PUBLIC_HOST_ENV = "JOB_SCREENER_PUBLIC_HOST";
 export const DEFAULT_PORT = 4317;
 /** launchd waits this long between starts, so a server that can't start retries slowly instead of spinning. */
 export const THROTTLE_SECONDS = 10;
@@ -18,13 +20,22 @@ export const SERVICE_USAGE = `Usage: job-screener service install [--port 4317] 
        job-screener service logs
        job-screener service uninstall
 
+--public-host rolepick.example.com lets the page answer at that name too, over https,
+for a tunnel (like Cloudflare Tunnel) that forwards it here. Anyone with the link can
+then start runs on your keys.
 Web options are the ones job-screener web takes, like --model anthropic/claude-haiku-5.5.
 Keys are read from ~/.config/job-screener/ and ~/.config/context-dev/, not from the shell.`;
 
-type Install = { kind: "install"; port: number; webArgs: string[] };
+type Install = { kind: "install"; port: number; webArgs: string[]; publicHost?: string };
 export type ServiceCommand = Install | { kind: "uninstall" } | { kind: "status" } | { kind: "logs" };
 
-export type ServiceSpec = { label: string; bun: string; repo: string; port: number; webArgs: string[]; log: string };
+export type ServiceSpec = { label: string; bun: string; repo: string; port: number; webArgs: string[]; log: string; publicHost?: string };
+
+/** A host name a tunnel serves the page at, like rolepick.example.com: lower case, two labels at least, no port. */
+export function publicHostProblem(h: string): string | undefined {
+  const ok = h.length <= 253 && /^(?!-)[a-z0-9-]{1,63}(?<!-)(\.(?!-)[a-z0-9-]{1,63}(?<!-))+$/.test(h) && !/^[\d.]+$/.test(h) && !/(^|\.)localhost$/.test(h);
+  return ok ? undefined : `--public-host must be a host name like rolepick.example.com (no https://, port or path), got "${h}"`;
+}
 
 export type ServiceState = { kind: "absent" } | { kind: "stopped"; exitCode?: string } | { kind: "running"; pid: number };
 
@@ -38,11 +49,12 @@ export function parseService(argv: string[], cwd = process.cwd()): { ok: true; c
   }
   if (kind !== "install") return { ok: false, error: `unknown service command "${kind}": use install, uninstall, status or logs` };
   let port = DEFAULT_PORT;
+  let publicHost: string | undefined;
   const webArgs: string[] = [];
   for (let i = 0; i < rest.length; i++) {
     const a = rest[i]!;
     const [flag, inline] = a.startsWith("--") && a.includes("=") ? [a.slice(0, a.indexOf("=")), a.slice(a.indexOf("=") + 1)] : [a, undefined];
-    if (flag !== "--port" && flag !== "--profile") {
+    if (flag !== "--port" && flag !== "--profile" && flag !== "--public-host") {
       webArgs.push(a);
       continue;
     }
@@ -52,10 +64,16 @@ export function parseService(argv: string[], cwd = process.cwd()): { ok: true; c
       webArgs.push("--profile", isAbsolute(value) ? value : resolve(cwd, value));
       continue;
     }
+    if (flag === "--public-host") {
+      const problem = publicHostProblem(value);
+      if (problem) return { ok: false, error: problem };
+      publicHost = value;
+      continue;
+    }
     if (!/^[1-9]\d*$/.test(value) || Number(value) > 65535) return { ok: false, error: `--port must be a port number from 1 to 65535, got "${value}"` };
     port = Number(value);
   }
-  return { ok: true, command: { kind: "install", port, webArgs } };
+  return { ok: true, command: { kind: "install", port, webArgs, ...(publicHost ? { publicHost } : {}) } };
 }
 
 const xml = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
@@ -80,7 +98,9 @@ ${args}
     <key>JOB_SCREENER_PORT</key>
     <string>${s.port}</string>
     <key>JOB_SCREENER_SERVICE</key>
-    <string>1</string>
+    <string>1</string>${s.publicHost ? `
+    <key>${PUBLIC_HOST_ENV}</key>
+    <string>${xml(s.publicHost)}</string>` : ""}
   </dict>
   <key>RunAtLoad</key>
   <true/>
@@ -222,7 +242,7 @@ const COMMANDS: { [K in ServiceCommand["kind"]]: (p: Paths, c: Extract<ServiceCo
     }
 
     const url = `http://localhost:${command.port}`;
-    const text = plist({ label: p.label, bun: process.execPath, repo: REPO, port: command.port, webArgs: command.webArgs, log: p.log });
+    const text = plist({ label: p.label, bun: process.execPath, repo: REPO, port: command.port, webArgs: command.webArgs, log: p.log, publicHost: command.publicHost });
     const before = state(p.target);
     const old = existsSync(p.plist) ? readFileSync(p.plist, "utf8") : undefined;
     if (before.kind === "running" && old === text) {
@@ -252,7 +272,8 @@ const COMMANDS: { [K in ServiceCommand["kind"]]: (p: Paths, c: Extract<ServiceCo
       console.error(`✖ Installed ${p.label}, but ${url} doesn't answer after 30 s. See job-screener service logs.`);
       return 1;
     }
-    console.log(`${old === undefined ? "Installed" : "Reinstalled"} ${p.label}: running at ${url} and starts at login. Log: ${display(p.log)}`);
+    const also = command.publicHost ? ` and answers at https://${command.publicHost}` : "";
+    console.log(`${old === undefined ? "Installed" : "Reinstalled"} ${p.label}: running at ${url}${also}, and starts at login. Log: ${display(p.log)}`);
     return 0;
   },
 };

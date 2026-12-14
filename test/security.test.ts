@@ -154,3 +154,54 @@ describe("scraped text can't send terminal control codes", () => {
     expect(plain(out)).not.toMatch(controls);
   });
 });
+
+describe("the page answers at localhost, or at the one public host a tunnel forwards", () => {
+  // A tunnel (Cloudflare Tunnel) forwards https://rolepick.example.com to this port with that Host. Naming it must
+  // not open the API to any other name: a rebound DNS name still gets 403, and a write still needs the page's own Origin.
+  const port = 4318;
+  const req = (host: string, method = "GET", origin?: string) => new Request(`http://localhost:${port}/api/state`, { method, headers: { host, ...(origin ? { origin } : {}) } });
+
+  test("without a public host only localhost answers, as before", async () => {
+    const { fromThisPage } = await import("../src/server.ts");
+    expect(fromThisPage(req(`localhost:${port}`), port)).toBe(true);
+    expect(fromThisPage(req(`127.0.0.1:${port}`, "POST", `http://127.0.0.1:${port}`), port)).toBe(true);
+    expect(fromThisPage(req("rolepick.example.com"), port)).toBe(false);
+    expect(fromThisPage(req(`localhost:${port}`, "POST", "https://evil.example"), port)).toBe(false);
+    expect(fromThisPage(req(`localhost:${port}`, "POST"), port)).toBe(false);
+  });
+
+  test("with one, that host answers over https and every other name is still refused", async () => {
+    const { fromThisPage } = await import("../src/server.ts");
+    const pub = "rolepick.example.com";
+    expect(fromThisPage(req(pub), port, pub)).toBe(true);
+    expect(fromThisPage(req(pub, "POST", `https://${pub}`), port, pub)).toBe(true);
+    expect(fromThisPage(req(`localhost:${port}`, "POST", `http://localhost:${port}`), port, pub)).toBe(true);
+    // A write from another site, from plain http, or with no Origin at all.
+    expect(fromThisPage(req(pub, "POST", "https://evil.example"), port, pub)).toBe(false);
+    expect(fromThisPage(req(pub, "POST", `http://${pub}`), port, pub)).toBe(false);
+    expect(fromThisPage(req(pub, "POST"), port, pub)).toBe(false);
+    // The localhost page can't post as the public one, or the other way round.
+    expect(fromThisPage(req(`localhost:${port}`, "POST", `https://${pub}`), port, pub)).toBe(false);
+    // Other names, look-alikes and a port on the public name.
+    for (const h of ["evil.example", `evil.${pub}`, `${pub}.evil.example`, `${pub}:443`, `${pub}:${port}`, "ROLEPICK.example.com"]) expect([h, fromThisPage(req(h), port, pub)]).toEqual([h, false]);
+  });
+
+  test("the server reads the host from the service's plist and ignores a bad one", async () => {
+    const { publicHostOf } = await import("../src/server.ts");
+    expect(publicHostOf({ JOB_SCREENER_PUBLIC_HOST: "rolepick.example.com" })).toBe("rolepick.example.com");
+    for (const bad of ["", "localhost", "https://rolepick.example.com", "rolepick.example.com:443", "127.0.0.1", "*"]) expect(publicHostOf({ JOB_SCREENER_PUBLIC_HOST: bad })).toBe(undefined);
+    expect(publicHostOf({})).toBe(undefined);
+  });
+
+  test("the app refuses a request for another name with the public host set", async () => {
+    const { parseOptions } = await import("../src/options.ts");
+    const { App } = await import("../src/server.ts");
+    const parsed = parseOptions(["--cache-only"]);
+    if (!parsed.ok) throw new Error("options");
+    const app = new App(parsed.opts, {} as never);
+    app.publicHost = "rolepick.example.com";
+    const post = (host: string, origin: string) => app.handle(new Request(`http://localhost:${port}/api/run`, { method: "POST", headers: { host, origin, "content-type": "application/json" }, body: "{}" }), "/nonexistent-dist", port);
+    expect((await post("evil.example", "https://evil.example")).status).toBe(403);
+    expect((await post("rolepick.example.com", "https://evil.example")).status).toBe(403);
+  });
+});
