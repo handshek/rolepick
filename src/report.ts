@@ -2,6 +2,7 @@
 
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { homedir } from "node:os";
 import type { RunReport } from "./run.ts";
 import type { JobResult } from "./types.ts";
 import { createColors } from "picocolors";
@@ -15,9 +16,9 @@ import { levelsLabel } from "./levels.ts";
 /**
  * The end-of-run summary: one table, one row per checked job, then the links by number.
  *
- *    #  Result  Company   Role                         Pay          Next step
- *    1  APPLY   Adfolks   Azure AI Engineer            $90-155/h    Apply
- *    2  MAYBE   OpenAI    Applied AI Engineer, HLS     $251K-278K   Ask if they hire in India
+ *    #  Result  Company   Role                         Pay          Link
+ *    1  APPLY   Adfolks   Azure AI Engineer            $90-155/h    Apply ↗
+ *    2  MAYBE   OpenAI    Applied AI Engineer, HLS     $251K-278K   Ask if they hire in India ↗
  *       skip    Clay      Machine Learning Engineer                 Not remote from India
  *
  * Rows to act on come first and are numbered; skips follow, dim. Every quote and reason is in
@@ -51,9 +52,10 @@ export function terminal(r: RunReport, extra: { balance?: number; reportPath?: s
       { key: "company", title: "Company", min: 9, max: 16, give: 2, lines: 2, get: (x) => x.company },
       { key: "role", title: "Role", min: 18, max: 44, give: 1, lines: 3, get: (x) => x.role },
       { key: "board", title: "Board", min: 11, max: 18, give: 0, lines: 2, get: (x) => x.board },
-      { key: "pay", title: "Pay", min: 11, max: 13, give: 0, lines: 2, get: (x) => x.pay },
+      { key: "pay", title: "Pay", min: 12, max: 14, give: 0, lines: 2, get: (x) => x.pay },
       // Apply and Maybe rows: a link you click to open the posting. Skip rows: why it was skipped.
-      { key: "link", title: "Link", min: 9, max: 22, give: 3, lines: 2, get: (x) => (x.bucket === "skip" ? x.step : "Apply ↗") },
+      // Maybe rows say what to find out first ("Ask if they hire in India ↗"), as the page does under the job.
+      { key: "link", title: "Link", min: 9, max: 28, give: 3, lines: 3, get: (x) => (x.bucket === "skip" ? x.step : x.bucket === "maybe" ? `${x.step} ↗` : "Apply ↗") },
     ];
     // On a narrow screen Pay goes first, then Board (both are in report.md).
     const core = all.filter((c) => c.key !== "pay" && c.key !== "board");
@@ -99,9 +101,16 @@ export function terminal(r: RunReport, extra: { balance?: number; reportPath?: s
   const balance = extra.balance !== undefined ? ` (${extra.balance.toLocaleString()} left)` : "";
   const spend = extra.cacheOnly ? "cache only, 0 credits" : `${s.credits}/${s.creditCap} credits${balance}`;
   lines.push("");
-  if (extra.reportPath) lines.push(` ${c.dim("Quotes and reasons:")} ${extra.reportPath}`);
+  // Nothing was checked, so there's nothing to quote: the line would only send you to an empty report.
+  if (extra.reportPath && r.results.length) lines.push(` ${c.dim("Quotes and reasons:")} ${tilde(extra.reportPath)}`);
   lines.push(c.dim(para(`${s.jobs} jobs${s.many ? ` on ${s.boards} boards` : ""} · ${s.checked} checked · ${spend} · ${cost} · ${clock(s.ms)}`)));
   return lines.join("\n") + "\n";
+}
+
+/** "/Users/me/dev/job-screener/runs/…" → "~/dev/job-screener/runs/…": shorter, so it wraps less. */
+function tilde(path: string): string {
+  const home = homedir();
+  return path.startsWith(home + "/") ? "~" + path.slice(home.length) : path;
 }
 
 /**

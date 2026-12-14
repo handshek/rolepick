@@ -14,6 +14,7 @@ import { LiveView } from "./ui.ts";
 import { parseOptions, REPO, USAGE } from "./options.ts";
 import { SAVED, Session } from "./session.ts";
 import { runCap } from "./estimate.ts";
+import { DEFAULT_WHERE, phrases } from "./search.ts";
 import { parseService, runService, runsAsService, SERVICE_USAGE } from "./service.ts";
 
 const args = Bun.argv.slice(2);
@@ -94,7 +95,7 @@ async function terminalRun() {
   }
 
   if (refs.length > 1) session = new Session({ ...o, maxCredits: runCap(o.maxCredits, o.capSet, refs.length, o.maxJobs) });
-  const view = new LiveView({ board: o.board ?? `${refs.length} board${refs.length === 1 ? "" : "s"}`, model: o.model, maxJobs: o.maxJobs, budget: session.budget, usage: session.usage, cacheOnly: o.cacheOnly, roles: o.roles });
+  const view = new LiveView({ board: o.board ?? `${refs.length} board${refs.length === 1 ? "" : "s"}`, model: o.model, maxJobs: o.maxJobs, budget: session.budget, usage: session.usage, cacheOnly: o.cacheOnly, roles: o.roles, where: phrases(o.profile.where ?? DEFAULT_WHERE).fit });
 
   // Ctrl+C once: start no new jobs and write the report with the finished ones. Twice: quit now.
   const stop = new AbortController();

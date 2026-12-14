@@ -295,15 +295,15 @@ describe("the results: what to do, first (live: 'an extremely overwhelming amoun
   const cellsRe = (...cells: string[]) => new RegExp("│\\s*" + cells.map((x) => x.replace(/[.*+?^${}()|[\]\\$]/g, "\\$&")).join("\\s*│\\s*") + "\\s*│");
 
   test("one line of what's ready, then a boxed table: numbered rows to act on, dim skips, links by number", () => {
-    const out = terminal({ ...base, results: [result("apply", "FE", { claims: [claim("Open to candidates from all countries.")] }), result("maybe", "PE", { toCheck: "The posting never says where you can work from. Ask whether they hire in India." }), result("skip", "BE"), result("skip", "BE"), result("skip", "QA", { reasons: ['closed: "no longer accepting"'] })] });
+    const out = terminal({ ...base, results: [result("apply", "FE", { claims: [claim("Open to candidates from all countries.")] }), result("maybe", "PE", { reasons: ["location not confirmed"], toCheck: "The posting never says where you can work from. Ask whether they hire in India." }), result("skip", "BE"), result("skip", "BE"), result("skip", "QA", { reasons: ['closed: "no longer accepting"'] })] });
     const lines = out.split("\n").filter(Boolean);
     expect(lines[0]).toMatch(/1 to apply to\s+·\s+1 to ask about\s+·\s+2 skipped/); // the BE listed twice counts once
     expect(lines[1]).toMatch(/^ ┌─+┬/);
     expect(out).toMatch(cellsRe("#", "Result", "Company", "Role", "Board", "Pay", "Link"));
     expect(out).toMatch(/╞═+╪/);
-    // The link to the posting sits in the row; Maybe or Apply, you click it to apply.
+    // The link to the posting sits in the row; a Maybe's says what to find out first.
     expect(out).toMatch(cellsRe("1", "APPLY", "Acme", "FE", "Board A, Board B", "$100K", "Apply ↗"));
-    expect(out).toMatch(cellsRe("2", "MAYBE", "Acme", "PE", "Board A, Board B", "$100K", "Apply ↗"));
+    expect(out).toMatch(cellsRe("2", "MAYBE", "Acme", "PE", "Board A, Board B", "$100K", "Ask if they hire in India ↗"));
     expect(out).toMatch(cellsRe("", "skip", "Acme", "BE", "Board A, Board B", "$100K", "Not remote from India"));
     expect(out).toMatch(cellsRe("", "skip", "Acme", "QA", "Board A, Board B", "$100K", "Closed"));
     expect(out.match(/│ BE /g)).toHaveLength(1);
