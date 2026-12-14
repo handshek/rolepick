@@ -98,7 +98,7 @@ export function cutReason(r: string, n: number): string {
 export type Column = { title: string; min: number; max: number; give?: number; lines?: number };
 export type Row = { cells: string[]; paint: ((s: string) => string)[] };
 
-/** A cell's text as lines of at most `w` columns: wrapped at spaces, a longer word cut. */
+/** A cell's text as lines of at most `w` columns: wrapped at spaces, a longer word cut after a dash or slash if it has one. */
 function cellLines(text: string, w: number): string[] {
   const out: string[] = [];
   let line = "";
@@ -106,8 +106,11 @@ function cellLines(text: string, w: number): string[] {
     let wd = word;
     while (Bun.stringWidth(wd) > w) {
       if (line) out.push(line), (line = "");
-      out.push(wd.slice(0, w));
-      wd = wd.slice(w);
+      // "$164,200–$229,900" splits after the dash, not in the middle of a number.
+      const at = Math.max(...["–", "-", "/"].map((ch) => wd.lastIndexOf(ch, w - 1)));
+      const n = at > 0 ? at + 1 : w;
+      out.push(wd.slice(0, n));
+      wd = wd.slice(n);
     }
     if (!wd) continue;
     if (line && Bun.stringWidth(line) + 1 + Bun.stringWidth(wd) > w) out.push(line), (line = "");
