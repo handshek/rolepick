@@ -25,6 +25,17 @@ describe("service arguments", () => {
     expect(parseService(["start"])).toEqual({ ok: false, error: `unknown service command "start": use install, uninstall, status or logs` });
     expect(parseService(["status", "--port", "1"])).toEqual({ ok: false, error: `service status takes no options, got "--port 1"` });
   });
+  test("--public-host is for the plist, not for web, and must be a bare host name", () => {
+    expect(parseService(["install", "--port", "4318", "--public-host", "rolepick.example.com", "--model", "m/x"])).toEqual({
+      ok: true,
+      command: { kind: "install", port: 4318, webArgs: ["--model", "m/x"], publicHost: "rolepick.example.com" },
+    });
+    expect(parseService(["install", "--public-host=rolepick.example.com"])).toEqual({ ok: true, command: { kind: "install", port: 4317, webArgs: [], publicHost: "rolepick.example.com" } });
+    for (const bad of ["https://rolepick.example.com", "rolepick.example.com:443", "rolepick.example.com/", "localhost", "example", "Rolepick.Example.com", "10.0.0.1", "-a.example.com"]) {
+      expect(parseService(["install", "--public-host", bad])).toEqual({ ok: false, error: `--public-host must be a host name like rolepick.example.com (no https://, port or path), got "${bad}"` });
+    }
+    expect(parseService(["install", "--public-host"])).toEqual({ ok: false, error: "--public-host needs a value" });
+  });
   test("the other commands, and help", () => {
     expect(parseService(["uninstall"])).toEqual({ ok: true, command: { kind: "uninstall" } });
     expect(parseService(["status"])).toEqual({ ok: true, command: { kind: "status" } });
@@ -80,6 +91,12 @@ describe("the LaunchAgent", () => {
   });
   test("status reads the port back from the plist", () => {
     expect(plistPort(plist({ ...spec, port: 4350 }))).toBe(4350);
+    expect(plist(spec)).not.toContain("JOB_SCREENER_PUBLIC_HOST");
+    expect(plist({ ...spec, publicHost: "rolepick.example.com" })).toContain(`    <key>JOB_SCREENER_SERVICE</key>
+    <string>1</string>
+    <key>JOB_SCREENER_PUBLIC_HOST</key>
+    <string>rolepick.example.com</string>
+  </dict>`);
     expect(plistPort("<plist></plist>")).toBe(undefined);
   });
 });
