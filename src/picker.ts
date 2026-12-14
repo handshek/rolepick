@@ -192,14 +192,20 @@ export class Picker {
     return `${n} board${n === 1 ? "" : "s"} · up to ${this.o.maxJobs} checks · about ${estimateCredits(n, this.o.maxJobs, cap)} credits (cap ${cap})`;
   }
 
-  /** The screen as lines, fitted by the caller. */
-  render(): string[] {
+  /**
+   * The screen as lines, fitted to the width by the caller. `height`: the terminal's rows. The screen keeps under it,
+   * so it can be redrawn in place: a list taller than the terminal shows the part around the cursor.
+   */
+  render(height = Infinity): string[] {
     const { c } = this;
+    const room = Math.max(3, height - 1);
     if (this.mode === "reuse") {
       const t = this.ticked();
+      const shown = t.length + 4 <= room ? t : t.slice(0, Math.max(1, room - 5));
       return [
         ` ${c.bold(`Same ${t.length === 1 ? "board" : `${t.length} boards`} as last time?`)}`,
-        ...t.map((r) => `   ${c.green("◉")} ${r.name}`),
+        ...shown.map((r) => `   ${c.green("◉")} ${r.name}`),
+        ...(shown.length < t.length ? [`   ${c.dim(`… and ${t.length - shown.length} more`)}`] : []),
         "",
         ` ${c.dim(this.estimate())}`,
         ` ${c.bold("enter")} start   ${c.bold("e")} change boards   ${c.bold("q")} quit`,
@@ -216,11 +222,20 @@ export class Picker {
     };
     const picked = this.rows.map((r, i) => [r, i] as const).filter(([r]) => !r.own);
     const own = this.rows.map((r, i) => [r, i] as const).filter(([r]) => r.own);
-    const out = [` ${c.bold("Which boards should I look at?")}`, ""];
-    out.push(...picked.map(([r, i]) => line(r, i)));
-    if (own.length) out.push("", ` ${c.dim("Your boards")}`, ...own.map(([r, i]) => line(r, i)));
+    // The list between the title and the footer, and which of its lines holds the cursor.
+    const body = picked.map(([r, i]) => line(r, i));
+    let at = picked.findIndex(([, i]) => i === this.cursor);
+    if (own.length) {
+      body.push("", ` ${c.dim("Your boards")}`);
+      const j = own.findIndex(([, i]) => i === this.cursor);
+      if (j >= 0) at = body.length + j;
+      body.push(...own.map(([r, i]) => line(r, i)));
+    }
     const onAdd = this.cursor === this.rows.length;
-    out.push("", ` ${onAdd ? c.cyan("❯") : " "} ${c.cyan("＋")} ${onAdd ? c.bold("Add your own board link…") : "Add your own board link…"}`);
+    body.push("");
+    if (onAdd) at = body.length;
+    body.push(` ${onAdd ? c.cyan("❯") : " "} ${c.cyan("＋")} ${onAdd ? c.bold("Add your own board link…") : "Add your own board link…"}`);
+    const out = [` ${c.bold("Which boards should I look at?")}`, "", ...this.window(body, at, room - 5)];
     out.push("");
     if (this.mode === "input") out.push(` Paste a board link: ${this.input}${c.inverse(" ")}`, ` ${this.message ? c.yellow(this.message) : c.dim("enter saves · esc cancels")}`);
     else if (this.mode === "trying") out.push(` Reading ${cut(this.input, 60)} …`, "");
@@ -232,6 +247,18 @@ export class Picker {
     }
     return out;
   }
+
+  /** At most `n` of the lines, the cursor's among them, with a count of the lines cut above and below. */
+  private window(lines: string[], at: number, n: number): string[] {
+    if (lines.length <= n) return lines;
+    const size = Math.max(3, n);
+    const start = Math.max(0, Math.min(at - Math.floor(size / 2), lines.length - size));
+    const shown = lines.slice(start, start + size);
+    if (start > 0) shown[0] = `   ${this.c.dim(`↑ ${start + 1} more`)}`;
+    const below = lines.length - start - size;
+    if (below > 0) shown[size - 1] = `   ${this.c.dim(`↓ ${below + 1} more`)}`;
+    return shown;
+  }
 }
 
 /** Runs the checklist in the terminal. Draws on stderr, reads keys from stdin. */
@@ -240,7 +267,7 @@ export async function pickBoards(o: PickerOptions, io: { input: NodeJS.ReadStrea
   let drawn = 0;
   const draw = () => {
     const width = Math.max(20, (io.out.columns || 100) - 1);
-    const lines = p.render().map((l) => fit(l, width));
+    const lines = p.render(io.out.rows || Infinity).map((l) => fit(l, width));
     io.out.write((drawn ? `\x1b[${drawn}A\r` : "") + "\x1b[J" + lines.join("\n") + "\n");
     drawn = lines.length;
   };

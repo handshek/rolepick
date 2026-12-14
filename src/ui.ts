@@ -210,6 +210,8 @@ export class LiveView {
         break;
       case "run_error":
         for (const s of Object.values(this.stages)) if (s.status === "running") Object.assign(s, { status: "failed", t1: now });
+        // In a terminal the summary says it next, once; a log gets it as it happens.
+        if (this.tty) break;
         this.error(firstLine(e.error));
         break;
     }
