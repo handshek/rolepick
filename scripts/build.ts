@@ -1,8 +1,9 @@
 // Builds what the package ships (`npm pack` runs it first, as prepack): the CLI as one file for Node, with every
 // dependency inside it (dist/cli.js), and the page as static files (dist/web). An installed RolePick has no
 // node_modules of its own, no web/ source and no Tailwind: it runs on plain Node, or on Bun for `bunx rolepick`.
+// `--pack` also swaps in the package's short README, and `--unpack` (postpack) puts the repo's back.
 
-import { readFileSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { buildPage, PREBUILT } from "../src/page.ts";
 import { REPO } from "../src/options.ts";
@@ -30,8 +31,31 @@ export async function buildCli(outdir = join(REPO, "dist")): Promise<string> {
   return file;
 }
 
+/**
+ * npm always ships the root README.md, and the repo's is the developer guide. While packing, it waits in
+ * `.README.full.md` (npm ships any root README.*, so not README.something.md) and the short one stands in.
+ */
+export const README = { repo: join(REPO, "README.md"), kept: join(REPO, ".README.full.md"), short: join(REPO, "scripts/package-readme.md") };
+
+/** Puts the short README in place for `npm pack`. A pack that died before postpack left the guide aside: it comes back first. */
+export function useShortReadme(r = README): void {
+  restoreReadme(r);
+  renameSync(r.repo, r.kept);
+  copyFileSync(r.short, r.repo);
+}
+
+/** Puts the repo's README back after `npm pack` (postpack). Nothing to do when it was never swapped. */
+export function restoreReadme(r = README): void {
+  if (existsSync(r.kept)) renameSync(r.kept, r.repo);
+}
+
 if (import.meta.main) {
-  await buildPage(PREBUILT);
-  console.log(`Built the page into ${PREBUILT}`);
-  console.log(`Built the CLI into ${await buildCli()}`);
+  if (process.argv.includes("--unpack")) {
+    restoreReadme();
+  } else {
+    await buildPage(PREBUILT);
+    console.log(`Built the page into ${PREBUILT}`);
+    console.log(`Built the CLI into ${await buildCli()}`);
+    if (process.argv.includes("--pack")) useShortReadme();
+  }
 }
