@@ -70,6 +70,21 @@ test("the page shows each check's verdict with its quote, what a check is doing,
   expect(page).not.toContain("went wrong"); // a failed board is its own row, not an alert
 });
 
+test("a board that couldn't be read keeps its name whole: the error wraps under it, never squeezes it to initials", () => {
+  const html = renderToString(<Running run={view(midRun())} onResumed={() => {}} />);
+  const rows = [...html.matchAll(/<li[^>]*>(.*?)<\/li>/g)].map((m) => m[1]!).filter((r) => r.includes("Himalayas") || r.includes("We Work Remotely"));
+  const failed = rows.find((r) => r.includes("Couldn&#x27;t read"))!;
+  const read = rows.find((r) => r.includes("24 jobs"))!;
+  const content = (row: string) => row.match(/data-slot="item-content" class="([^"]*)"/)?.[1]?.split(" ") ?? [];
+  // flex-1 is a 0 basis: beside a long error the name shrank to "W B." (README shots, Dec 16). Basis auto, no shrink.
+  const why = "the failed board's name needs flex-auto shrink-0 in BoardRow (Running.tsx)";
+  expect(content(failed), why).toContain("flex-auto");
+  expect(content(failed), why).toContain("shrink-0");
+  expect(content(failed), why).not.toContain("flex-1");
+  expect(failed).toMatch(/data-status="fail" class="[^"]*\bmin-w-0\b[^"]*\bmax-w-full\b|data-status="fail" class="[^"]*\bmax-w-full\b[^"]*\bmin-w-0\b/);
+  expect(content(read), "a board that was read keeps the usual row: the name takes the room left").toContain("flex-1");
+});
+
 test("before anything is picked the page shows the boards being read and no empty stream", () => {
   const p = newProgress();
   onEvent(p, { kind: "stage", stage: "board", boards: [WWR, HIMALAYAS] });

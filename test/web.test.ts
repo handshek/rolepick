@@ -156,6 +156,11 @@ describe("each check in plain words", () => {
     ]);
     expect(c[0]!.quote).toBe("This is a fully remote position based in India.");
   });
+  test("a quote on the page has no markdown marks (live: the drawer showed 'As our **Frontend / Full Stack Engineer**')", () => {
+    const c = checksOf({ bucket: "apply", reasons: [], claims: [claim("location", "meets", "Fully remote, open to *India*."), claim("live", "meets", "Apply now"), claim("role_fit", "meets", "As our **Frontend / Full Stack Engineer**, you’ll lead the UI")] });
+    expect(c.map((x) => x.quote)).toEqual(["Fully remote, open to India.", "Apply now", "As our Frontend / Full Stack Engineer, you’ll lead the UI", undefined]);
+    expect(whyOf({ bucket: "apply", reasons: [], claims: [claim("location", "meets", "Remote across **India**.")] })).toBe("“Remote across India.”");
+  });
   test("a board's tag alone isn't a yes; a Skip shows the sentence that ruled it out", () => {
     const tagOnly = checksOf({ bucket: "maybe", reasons: ["only a board tag says open to India; the posting doesn't"], claims: [claim("location", "meets", "Anywhere in the World", { kind: "tag" })] });
     expect(tagOnly[0]!.status).toBe("unclear");

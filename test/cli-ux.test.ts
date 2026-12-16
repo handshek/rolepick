@@ -39,6 +39,8 @@ describe("long text", () => {
   test("a quote is shown without the page's markdown marks (live: 'Remote**ColombiaBerry VirtualFull-time')", () => {
     expect(plainQuote("Remote**Colombia**Berry Virtual")).toBe("Remote Colombia Berry Virtual");
     expect(plainQuote("based in **Bangalore, Mumbai or Delhi**.")).toBe("based in Bangalore, Mumbai or Delhi.");
+    expect(plainQuote("You can work *remotely* from _India_, `anywhere`.")).toBe("You can work remotely from India, anywhere.");
+    expect(plainQuote("5 * 3 hours; set MAX_CALLS_AT_ONCE; 2*3")).toBe("5 * 3 hours; set MAX_CALLS_AT_ONCE; 2*3");
   });
 });
 
