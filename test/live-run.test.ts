@@ -6,7 +6,7 @@ import { existsSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { LiveRun, type RunSession } from "../src/live-run.ts";
-import { parseOptions, REPO } from "../src/options.ts";
+import { DATA, parseOptions } from "../src/options.ts";
 import type { RunReport } from "../src/run.ts";
 import type { RunView } from "../src/api.ts";
 import type { Search } from "../src/search.ts";
@@ -85,7 +85,7 @@ describe("the run the page watches", () => {
     expect(v.status).toBe("done");
     expect(v.summary).toMatchObject({ apply: 1, maybe: 0, skip: 0 });
     expect(v.dir).toBe("2026-12-08T10-00-00-000Z");
-    expect(live.reportFile()).toBe(join(REPO, "runs/2026-12-08T10-00-00-000Z/report.md"));
+    expect(live.reportFile()).toBe(join(DATA, "runs/2026-12-08T10-00-00-000Z/report.md"));
     expect(v.reportPath).toBe(live.reportFile());
     expect(heard.at(-1)?.status).toBe("done"); // told at once, not 200ms later
     expect(idle).toBe(1);

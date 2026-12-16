@@ -1,28 +1,39 @@
 #!/usr/bin/env bun
-// job-screener [board-url] [--max-jobs 10] [--max-credits 50] [--pages 5] (see --help)
-// job-screener web: the same, in a page on this computer.
-// job-screener resume [run folder]: pick up a run whose process died (its terminal closed, a crash).
-// job-screener service install|uninstall|status|logs: keep the page running from login (see service.ts).
-// (or `bun run screen …` inside the repo). Runs from any folder; files stay in the repo.
+// rolepick: at a terminal, asks for the keys it's missing, then whether to run here or in the browser.
+// rolepick screen [board-url] [--max-jobs 10] [--max-credits 50] [--pages 5] (see --help): the terminal run.
+// rolepick web: the same, in a page on this computer.
+// rolepick resume [run folder]: pick up a run whose process died (its terminal closed, a crash).
+// rolepick keys: change the keys saved on this computer (keys.ts).
+// rolepick profile: change the roles and countries the terminal looks for (profile.ts).
+// rolepick service install|uninstall|status|logs: keep the page running from login (see service.ts).
+// (job-screener is the same command, and `bun run screen …` inside the repo.) Runs from any folder; files stay in
+// the data folder: the repo for a checkout, ~/.rolepick for an installed package (options.ts).
 
-import { watch } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, watch } from "node:fs";
+import { homedir } from "node:os";
 import { join, resolve } from "node:path";
+import { createColors } from "picocolors";
 import { allBoards, loadSaved, pickedBoards, saveSaved, type BoardRef } from "./boards.ts";
 import { pickBoards } from "./picker.ts";
 import { urlKey } from "./verify.ts";
+import { writeAtomic } from "./web.ts";
 import { terminal } from "./report.ts";
 import { LiveView } from "./ui.ts";
-import { parseOptions, REPO, USAGE } from "./options.ts";
+import { DATA, parseOptions, REPO, USAGE, type Options } from "./options.ts";
 import { SAVED, Session } from "./session.ts";
 import { runCap } from "./estimate.ts";
-import { DEFAULT_WHERE, phrases, type Where } from "./search.ts";
+import { cleanWhere, DEFAULT_WHERE, phrases, type Region, type Where } from "./search.ts";
+import { askProfile, saveProfile, withAnswers } from "./profile.ts";
+import type { Profile } from "./types.ts";
 import { resumable } from "./past-runs.ts";
 import type { RunReport } from "./run.ts";
 import { parseService, runService, runsAsService, SERVICE_USAGE } from "./service.ts";
+import { choose, introFor, KeyReader, missingKeys, missingMessage, needFor, Quit, setupKeys } from "./keys.ts";
+import { defaultModel } from "./llm.ts";
 
-const args = Bun.argv.slice(2);
-if (args[0] === "service") {
-  const s = parseService(args.slice(1));
+const argv = Bun.argv.slice(2);
+if (argv[0] === "service") {
+  const s = parseService(argv.slice(1));
   if (s.ok) process.exit(await runService(s.command));
   if ("usage" in s) {
     (s.exitCode ? console.error : console.log)(SERVICE_USAGE);
@@ -31,8 +42,18 @@ if (args[0] === "service") {
   console.error(`✖ ${s.error}`);
   process.exit(2);
 }
-const webMode = args[0] === "web";
-const resumeMode = args[0] === "resume";
+const tty = !!process.stdin.isTTY && !!process.stderr.isTTY;
+const color = !("NO_COLOR" in process.env);
+const io = { input: process.stdin, out: process.stderr };
+if (argv[0] === "keys") await changeKeys();
+if (argv[0] === "profile") await changeProfile();
+
+// `rolepick` alone, at a terminal, asks where to run. Any word or option after it says, and skips the question.
+const asks = argv.length === 0 && tty && !process.env.JOB_SCREENER_WORKER;
+let webMode = argv[0] === "web";
+const resumeMode = argv[0] === "resume";
+// `screen` names the terminal run; without it, a link or options alone mean the same.
+const args = argv[0] === "screen" ? argv.slice(1) : argv;
 // `resume` may name the run's folder first; the rest are options, as for a run.
 const runName = resumeMode && args[1] && !args[1].startsWith("-") ? args[1] : undefined;
 const optArgs = webMode ? args.slice(1) : resumeMode ? args.slice(runName ? 2 : 1) : args;
@@ -46,8 +67,11 @@ if (!parsed.ok) {
   process.exit(2);
 }
 const o = parsed.opts;
-process.chdir(REPO); // runs/, data/ and .cache/ live in the repo, wherever the command was typed
+useDataFolder();
 if (resumeMode) await resumeRun();
+if (!process.env.JOB_SCREENER_WORKER) await askForKeys(o);
+if (asks) webMode = (await chooseWhere()) === "browser";
+if (!webMode && o.needsProfile) await askForProfile(o);
 
 // Missing keys fail here, before anything starts, as one line.
 let session: Session;
@@ -60,12 +84,12 @@ try {
 
 if (webMode) {
   if (o.board) {
-    console.error("✖ job-screener web takes no board link: pick boards on the page");
+    console.error("✖ rolepick web takes no board link: pick boards on the page");
     process.exit(2);
   }
   const { serve, RESTART } = await import("./server.ts");
   if (process.env.JOB_SCREENER_WORKER) await serve(o, { session, watch: true });
-  else await supervise(RESTART);
+  else await supervise(RESTART, ["web", ...optArgs]);
 } else {
   await terminalRun();
 }
@@ -107,9 +131,9 @@ async function terminalRun() {
   await follow(s, { boards: refs, roles: o.roles, where: o.profile.where ?? DEFAULT_WHERE }, (listen, signal) => s.run(refs, listen, { signal }));
 }
 
-/** `job-screener resume`: the interrupted run, in its own mode, cap and model (unless --model names another). */
+/** `rolepick resume`: the interrupted run, in its own mode, cap and model (unless --model names another). */
 async function resumeRun(): Promise<never> {
-  const run = resumable(join(REPO, "runs"), runName);
+  const run = resumable(join(DATA, "runs"), runName);
   if ("error" in run) {
     console.error(`✖ ${run.error}`);
     process.exit(1);
@@ -138,7 +162,7 @@ async function follow(s: Session, what: { boards: BoardRef[]; roles?: string[]; 
   process.on("SIGINT", () => {
     if (stop.signal.aborted) {
       view.stop();
-      process.stderr.write("\n Quit. Jobs still running were dropped. To pick the run up again: job-screener resume\n");
+      process.stderr.write("\n Quit. Jobs still running were dropped. To pick the run up again: rolepick resume\n");
       process.exit(130);
     }
     stop.abort();
@@ -148,17 +172,17 @@ async function follow(s: Session, what: { boards: BoardRef[]; roles?: string[]; 
   view.start();
   const { report, dir } = await go((e) => view.on(e as { kind: string }), stop.signal);
   view.stop();
-  process.stdout.write(terminal(report, { balance: s.web.balance, reportPath: resolve(REPO, dir, "report.md"), cacheOnly: s.o.cacheOnly }));
+  process.stdout.write(terminal(report, { balance: s.web.balance, reportPath: resolve(DATA, dir, "report.md"), cacheOnly: s.o.cacheOnly }));
   process.exit(report.stopped ? 130 : report.error || report.violations.length ? 1 : 0);
 }
 
 /**
- * `job-screener web` runs the server as a child process. When server code changes, the child exits
+ * `rolepick web` runs the server as a child process. When server code changes, the child exits
  * with RESTART once no run is going (see watchSource in server.ts) and this starts a fresh one on the
  * same port. Ctrl+C reaches both; the child decides what it means (stop the run, or quit). A restart into
  * code that doesn't start waits for the next change instead of ending the server.
  */
-async function supervise(RESTART: number) {
+async function supervise(RESTART: number, args: string[]) {
   let port: number | undefined;
   // While a child runs, Ctrl+C is the child's to handle; while waiting for a fix, it quits.
   let waiting = false;
@@ -205,4 +229,136 @@ function nextChange(dir: string): Promise<void> {
       }, 300);
     });
   });
+}
+
+/** Runs, data/ and the page cache are written in the data folder, wherever the command was typed. */
+function useDataFolder() {
+  mkdirSync(DATA, { recursive: true });
+  process.chdir(DATA);
+}
+
+/** The first terminal run of an installed RolePick: the roles and countries to look for, saved in the data folder. */
+async function askForProfile(o: Options) {
+  if (!tty) {
+    console.error(`✖ No profile yet. Run rolepick profile in a terminal, or pass --role "AI engineer" (and --country de).`);
+    process.exit(2);
+  }
+  const a = await askOrQuit({ roles: [], regions: [] });
+  const p = withAnswers(undefined, a);
+  saveProfile(join(DATA, "profile.json"), p);
+  const countryGiven = optArgs.some((x) => /^--country(=|$)/.test(x));
+  o.profile = countryGiven ? { ...p, where: o.profile.where } : p;
+  o.needsProfile = false;
+  process.stderr.write(`\n ${createColors(color).green("✔")} Saved. ${createColors(color).dim("rolepick profile changes it.")}\n`);
+}
+
+/** `rolepick profile`: the roles and countries again, the saved ones ticked. Everything else in the profile stays. */
+async function changeProfile(): Promise<never> {
+  if (argv.length > 1) {
+    console.error(`✖ rolepick profile takes nothing after it, got "${argv.slice(1).join(" ")}"`);
+    process.exit(2);
+  }
+  if (!tty) {
+    console.error("✖ rolepick profile asks in a terminal. In a script, pass --role and --country, or --profile FILE.");
+    process.exit(2);
+  }
+  const file = join(DATA, "profile.json");
+  let now: Profile | undefined;
+  try {
+    now = existsSync(file) ? (JSON.parse(readFileSync(file, "utf8")) as Profile) : undefined;
+  } catch {
+    console.error(`✖ ${file} isn't valid JSON. Fix it or remove it, then run rolepick profile again.`);
+    process.exit(2);
+  }
+  // A profile with no "where" has always meant remote from India (DEFAULT_WHERE).
+  const a = await askOrQuit({ roles: now?.roles ?? [], regions: now ? cleanWhere(now.where ?? DEFAULT_WHERE).regions : [] });
+  mkdirSync(DATA, { recursive: true });
+  saveProfile(file, withAnswers(now, a));
+  process.stderr.write(`\n ${createColors(color).green("✔")} Saved to ${file.replace(homedir(), "~")}.\n`);
+  process.exit(0);
+}
+
+async function askOrQuit(now: { roles: string[]; regions: Region[] }) {
+  try {
+    return await askProfile(io, now, color);
+  } catch (e) {
+    if (!(e instanceof Quit)) throw e;
+    process.stderr.write(" Nothing saved.\n");
+    process.exit(130);
+  }
+}
+
+/** The keys this run is missing, asked for at a terminal. A script gets one line naming the variables to set. */
+async function askForKeys(o: Options) {
+  const need = needFor(o);
+  const missing = missingKeys(need);
+  if (!missing.length) return;
+  if (!tty) {
+    console.error(`✖ ${missingMessage(missing)}`);
+    process.exit(2);
+  }
+  const c = createColors(color);
+  process.stderr.write(`\n ${c.bold(introFor(missing))}\n`);
+  try {
+    await setupKeys({ need, io, color });
+  } catch (e) {
+    if (!(e instanceof Quit)) throw e;
+    process.stderr.write(" Stopped. Keys not yet accepted weren't saved.\n");
+    process.exit(130);
+  }
+  if (!o.modelSet) o.model = defaultModel();
+  process.stderr.write(`\n ${c.green("✔")} Keys saved. ${c.dim("rolepick keys changes them.")}\n`);
+}
+
+/** `rolepick keys`: every key again, enter keeps a saved one. */
+async function changeKeys(): Promise<never> {
+  if (argv.length > 1) {
+    console.error(`✖ rolepick keys takes nothing after it, got "${argv.slice(1).join(" ")}"`);
+    process.exit(2);
+  }
+  if (!tty) {
+    console.error("✖ rolepick keys asks for keys in a terminal. In a script, set CONTEXT_DEV_API_KEY, and ANTHROPIC_API_KEY or OPENROUTER_API_KEY.");
+    process.exit(2);
+  }
+  try {
+    await setupKeys({ need: { context: true, model: "either" }, io, color, change: true });
+  } catch (e) {
+    if (!(e instanceof Quit)) throw e;
+    process.stderr.write(" Stopped. Keys already accepted are saved.\n");
+    process.exit(130);
+  }
+  process.stderr.write(`\n ${createColors(color).green("✔")} Done.\n`);
+  process.exit(0);
+}
+
+/** Where `rolepick` alone runs: here, or in the browser. The last choice comes up first. */
+async function chooseWhere(): Promise<"terminal" | "browser"> {
+  const file = "data/start.json";
+  let last: "terminal" | "browser" | undefined;
+  try {
+    last = JSON.parse(readFileSync(file, "utf8")).open;
+  } catch {}
+  const keys = new KeyReader(io);
+  try {
+    process.stderr.write("\n");
+    const where = await choose<"terminal" | "browser">(keys, process.stderr, {
+      question: "Where should RolePick run?",
+      options: [
+        { id: "terminal", label: "Run in the terminal" },
+        { id: "browser", label: "Open in the browser" },
+      ],
+      initial: last,
+      color,
+      quit: true,
+    });
+    writeAtomic(file, JSON.stringify({ open: where }) + "\n");
+    if (where === "browser") process.env.ROLEPICK_OPEN = "1"; // the server opens the page once it listens
+    return where;
+  } catch (e) {
+    if (!(e instanceof Quit)) throw e;
+    process.stderr.write(" Nothing started.\n");
+    process.exit(0);
+  } finally {
+    keys.close();
+  }
 }

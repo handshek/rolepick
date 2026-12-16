@@ -9,3 +9,11 @@ data/saved-jobs*.json
 data/.restart-run.json
 .web-dist/
 data/icons/
+dist/
+/profile.json
+.env.*
+!.env.example
+*.key
+*.pem
+*.p12
+*.pfx

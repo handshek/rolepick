@@ -60,8 +60,9 @@ test("a terminal that reports 0 columns still gets readable lines (live: every l
 
 test("--help names the real command, gives examples, and says where results and keys go", () => {
   expect(parseOptions(["--help"])).toEqual({ ok: false, usage: true, exitCode: 0 });
-  expect(USAGE).toContain("job-screener <board-link>");
-  expect(USAGE).toMatch(/Usage: job-screener\s+pick boards from a checklist/);
+  expect(USAGE).toContain("rolepick <board-link>");
+  expect(USAGE).toMatch(/Usage: rolepick\s+choose the terminal or the browser/);
+  expect(USAGE).toMatch(/rolepick screen\s+pick boards from a checklist/);
   expect(USAGE).toContain("Examples:");
   expect(USAGE).toContain("runs/");
   expect(USAGE).toContain("ANTHROPIC_API_KEY");
@@ -108,18 +109,18 @@ test("a cut reason keeps the end of its quote, where the deciding words are (liv
 });
 
 test("--role picks the role for one run; levels, location and pay stay from the profile", () => {
-  const r = parseOptions(["--role", "AI engineer", "--role", "ML engineer"]);
+  const r = parseOptions(["--role", "AI engineer", "--role", "ML engineer"], process.cwd(), "profile.example.json");
   expect(r).toMatchObject({ ok: true, opts: { roles: ["AI engineer", "ML engineer"], profile: { roles: ["AI engineer", "ML engineer"] } } });
   const p = r.ok ? r.opts.profile : undefined;
-  expect(p?.notLevels.length).toBeGreaterThan(0);
-  expect(p?.location).toContain("India");
+  expect(p?.notLevels).toEqual(["intern"]);
+  expect(p?.location).toBe("Remote in Canada");
   expect(parseOptions(["--role", " "])).toEqual({ ok: false, error: '--role needs a role, like --role "AI engineer"' });
   expect(parseOptions([])).toMatchObject({ ok: true, opts: { roles: undefined } });
 });
 
 test("--country picks the place for one run: new ids, old ids and names; remote unless the profile says otherwise", () => {
   const where = (...a: string[]) => {
-    const r = parseOptions(a);
+    const r = parseOptions(a, process.cwd(), "profile.example.json");
     return r.ok ? r.opts.profile.where : "error" in r ? r.error : "usage";
   };
   expect(where("--country", "de")).toEqual({ workplaces: ["remote"], regions: ["de"] });

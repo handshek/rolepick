@@ -6,7 +6,7 @@
 import { basename, dirname, join, resolve } from "node:path";
 import { readFileSync, rmSync, writeFileSync } from "node:fs";
 import type { Options } from "./options.ts";
-import { REPO } from "./options.ts";
+import { DATA } from "./options.ts";
 import type { BoardRef } from "./boards.ts";
 import type { RunView } from "./api.ts";
 import type { RunReport } from "./run.ts";
@@ -35,7 +35,7 @@ export class LiveRun {
     private o: Options,
     private newSession: (o: Options) => RunSession = (o) => new Session(o),
     /** Where runs keep their folders. */
-    private root = join(REPO, "runs"),
+    private root = join(DATA, "runs"),
   ) {}
 
   running(): boolean {
@@ -73,7 +73,7 @@ export class LiveRun {
     // A replay resumed on a live server would spend credits, and a live run resumed on a replay would close with
     // "not in cache" for every job left. The run's mode wins: start the server the way the run was.
     if ((disk.record.cacheOnly === true) !== this.o.cacheOnly)
-      return disk.record.cacheOnly ? "This run replayed saved pages. Resume it from job-screener web --cache-only." : "This run read live pages. Resume it from job-screener web without --cache-only.";
+      return disk.record.cacheOnly ? "This run replayed saved pages. Resume it from rolepick web --cache-only." : "This run read live pages. Resume it from rolepick web without --cache-only.";
   }
 
   /**
@@ -114,7 +114,7 @@ export class LiveRun {
     going
       .then(({ report, dir }) => {
         run.summary = summarize(report, this.o.cacheOnly, null);
-        run.reportFile = resolve(REPO, dir, "report.md");
+        run.reportFile = resolve(DATA, dir, "report.md");
         run.reportPath = run.reportFile;
         run.dir = basename(dir);
       })
