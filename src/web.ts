@@ -315,9 +315,13 @@ export function writeAtomic(file: string, text: string) {
   renameSync(tmp, file);
 }
 
-export function loadContextKey(): string {
-  if (process.env.CONTEXT_DEV_API_KEY) return process.env.CONTEXT_DEV_API_KEY;
-  const file = join(homedir(), ".config/context-dev/account1.key");
-  if (existsSync(file)) return readFileSync(file, "utf8").trim();
-  throw new Error("Set CONTEXT_DEV_API_KEY (or put the key in ~/.config/context-dev/account1.key)");
+/** Where the Context.dev key is saved, under the home folder. `rolepick keys` writes it (keys.ts). */
+export const CONTEXT_KEY_FILE = ".config/context-dev/account1.key";
+
+export function loadContextKey(env: Record<string, string | undefined> = process.env, home = homedir()): string {
+  if (env.CONTEXT_DEV_API_KEY) return env.CONTEXT_DEV_API_KEY;
+  const file = join(home, CONTEXT_KEY_FILE);
+  const key = existsSync(file) ? readFileSync(file, "utf8").trim() : "";
+  if (key) return key;
+  throw new Error(`Set CONTEXT_DEV_API_KEY (or put the key in ~/${CONTEXT_KEY_FILE}, or run rolepick keys)`);
 }

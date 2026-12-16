@@ -1,15 +1,21 @@
 // The web page as files: built from web/ when the server starts (and again when web/ changes), and
 // served from the built folder. The server (server.ts) asks for a build and hands requests for
-// anything outside /api/ to pageFile.
+// anything outside /api/ to pageFile. An installed package has no web/: it serves the page built when
+// it was packed (PREBUILT, see scripts/build-page.ts).
 
 import { join, normalize } from "node:path";
 import { existsSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { createHash } from "node:crypto";
-import tailwind from "bun-plugin-tailwind";
 import { REPO } from "./options.ts";
 
 /** Where the page is built. */
 export const DIST = join(REPO, ".web-dist");
+
+/** The page built when the package was packed. */
+export const PREBUILT = join(REPO, "dist/web");
+
+/** A checkout has the page's source and builds it; an installed package has only PREBUILT. */
+export const PAGE_SOURCE = existsSync(join(REPO, "web/index.html"));
 
 /**
  * Stylesheets served as written, after the built CSS. Tailwind's build rewrites color-mix() for older
@@ -32,6 +38,8 @@ const RAW_CSS = [
 export async function buildPage(out = DIST): Promise<string> {
   const next = `${out}-next`;
   rmSync(next, { recursive: true, force: true });
+  // Tailwind is only there to build with: an installed package doesn't have it.
+  const { default: tailwind } = await import("bun-plugin-tailwind");
   const r = await Bun.build({ entrypoints: [join(REPO, "web/index.html")], outdir: next, publicPath: "/", plugins: [tailwind], minify: true, target: "browser", define: { "process.env.NODE_ENV": JSON.stringify("production") } });
   if (!r.success) throw new Error(`the page didn't build:\n${r.logs.map(String).join("\n")}`);
   const hash = createHash("sha1");

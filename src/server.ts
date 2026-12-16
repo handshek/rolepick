@@ -6,7 +6,7 @@
 import { join } from "node:path";
 import { existsSync, readFileSync, watch } from "node:fs";
 import type { Options } from "./options.ts";
-import { REPO } from "./options.ts";
+import { DATA, REPO } from "./options.ts";
 import { allBoards, cleanOwnRoles, loadSaved, nameFor, pickedBoards, saveSaved, type BoardRef } from "./boards.ts";
 import { urlKey } from "./verify.ts";
 import { SAVED, Session } from "./session.ts";
@@ -16,7 +16,8 @@ import { cleanSearch } from "./search.ts";
 import { readResume, resumeFile } from "./resume.ts";
 import { isRunDir, listRuns, pastRun } from "./past-runs.ts";
 import { LiveRun } from "./live-run.ts";
-import { buildIdOf, buildPage, DIST, pageFile } from "./page.ts";
+import { buildIdOf, buildPage, DIST, PAGE_SOURCE, pageFile, PREBUILT } from "./page.ts";
+import { openBrowser } from "./open.ts";
 import { PUBLIC_HOST_ENV, publicHostProblem } from "./service.ts";
 
 const PORT = 4317;
@@ -25,7 +26,7 @@ const PORT = 4317;
 export const RESTART = 75;
 
 export async function serve(o: Options, deps: { session?: Session; build?: boolean; port?: number; quiet?: boolean; watch?: boolean } = {}) {
-  const dist = deps.build === false ? DIST : await buildPage();
+  const dist = !PAGE_SOURCE ? PREBUILT : deps.build === false ? DIST : await buildPage();
   const app = new App(o, deps.session ?? new Session(o), buildIdOf(dist));
   app.publicHost = publicHostOf();
   if (deps.watch && existsSync(KEPT_RUN)) app.run.restore(KEPT_RUN);
@@ -47,9 +48,11 @@ export async function serve(o: Options, deps: { session?: Session; build?: boole
     }
   }
   const url = `http://localhost:${server.port}`;
-  if (deps.watch) watchSource(app, dist, server.port!);
+  if (deps.watch && PAGE_SOURCE) watchSource(app, dist, server.port!);
   if (!deps.quiet) {
     process.stdout.write(startMessage(url));
+    // `rolepick` asked for the browser (cli.ts): open the page once, not again after a restart.
+    if (process.env.ROLEPICK_OPEN === "1" && process.env.JOB_SCREENER_RESTART !== "1") openBrowser(url);
     process.on("SIGINT", () => {
       if (app.run.stop(true)) process.stdout.write(" Stopping the run: writing the report with the jobs already finished. Ctrl+C again to quit now.\n");
       else process.exit(0);
@@ -102,7 +105,7 @@ function watchSource(app: App, dist: string, port: number) {
 }
 
 /** Where a restarting server leaves its last run for the next one. */
-const KEPT_RUN = join(REPO, "data/.restart-run.json");
+const KEPT_RUN = join(DATA, "data/.restart-run.json");
 
 /** The public host the service was installed with, if it's a valid one. */
 export function publicHostOf(env: Record<string, string | undefined> = process.env): string | undefined {
@@ -188,7 +191,7 @@ export class App {
     const body = req.method === "GET" ? {} : ((await req.json().catch(() => ({}))) as Record<string, unknown>);
     const route = `${req.method} ${path}`;
     if (req.method === "GET" && path.startsWith("/api/runs/")) {
-      const view = pastRun(join(REPO, "runs"), decodeURIComponent(path.slice("/api/runs/".length)));
+      const view = pastRun(join(DATA, "runs"), decodeURIComponent(path.slice("/api/runs/".length)));
       return view ? json(view) : json({ error: "That run's results aren't on disk." }, 404);
     }
     switch (route) {
@@ -247,7 +250,7 @@ export class App {
       // Jobs saved on the server before saves moved to the page's localStorage. Each browser imports them once
       // (it keeps a flag); the file is left as it is.
       case "GET /api/saved-before": {
-        const f = join(REPO, "data/saved-jobs.json");
+        const f = join(DATA, "data/saved-jobs.json");
         try {
           return json(existsSync(f) ? JSON.parse(readFileSync(f, "utf8")) : []);
         } catch {
@@ -256,7 +259,7 @@ export class App {
       }
 
       case "GET /api/runs":
-        return json(listRuns(join(REPO, "runs")));
+        return json(listRuns(join(DATA, "runs")));
 
       case "POST /api/run/resume": {
         if (this.run.running()) return json({ error: "A run is already going. Stop it first." }, 409);

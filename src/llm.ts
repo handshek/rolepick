@@ -26,20 +26,49 @@ const OPENROUTER = "https://openrouter.ai/api/v1";
 /** An OpenRouter model id has a slash: "deepseek/deepseek-v4.1-flash", "anthropic/claude-haiku-5.5". */
 export const viaOpenRouter = (id: string) => id.includes("/");
 
+/** Where each model key is saved, under the home folder. `rolepick keys` writes these (keys.ts). */
+export const ANTHROPIC_KEY_FILE = ".config/job-screener/anthropic.key";
+export const OPENROUTER_KEY_FILE = ".config/job-screener/openrouter.key";
+/** The model provider chosen in `rolepick keys`, when both keys are saved: "anthropic" or "openrouter". */
+export const PROVIDER_FILE = ".config/job-screener/provider";
+
+/** A key from the terminal's variable, else from its file under the home folder. An empty file is no key. */
+export function savedKey(env: Record<string, string | undefined>, name: string, home: string, file: string): string | undefined {
+  if (env[name]) return env[name];
+  const path = join(home, file);
+  if (!existsSync(path)) return undefined;
+  return readFileSync(path, "utf8").trim() || undefined;
+}
+
 /** The terminal's ANTHROPIC_API_KEY, else the key saved once in ~/.config/job-screener/anthropic.key. */
 export function anthropicKey(env: Record<string, string | undefined> = process.env, home = homedir()): string {
-  if (env.ANTHROPIC_API_KEY) return env.ANTHROPIC_API_KEY;
-  const file = join(home, ".config/job-screener/anthropic.key");
-  if (existsSync(file)) return readFileSync(file, "utf8").trim();
-  throw new Error(`Set ANTHROPIC_API_KEY, or save the key once in ${file} (create one at console.anthropic.com)`);
+  const key = savedKey(env, "ANTHROPIC_API_KEY", home, ANTHROPIC_KEY_FILE);
+  if (key) return key;
+  throw new Error(`Set ANTHROPIC_API_KEY, or save the key once in ${join(home, ANTHROPIC_KEY_FILE)} (or run rolepick keys)`);
 }
 
 /** The terminal's OPENROUTER_API_KEY, else the key saved once in ~/.config/job-screener/openrouter.key. */
 export function openRouterKey(env: Record<string, string | undefined> = process.env, home = homedir()): string {
-  if (env.OPENROUTER_API_KEY) return env.OPENROUTER_API_KEY;
-  const file = join(home, ".config/job-screener/openrouter.key");
-  if (existsSync(file)) return readFileSync(file, "utf8").trim();
-  throw new Error(`Set OPENROUTER_API_KEY, or save the key once in ${file} (create one at openrouter.ai/keys)`);
+  const key = savedKey(env, "OPENROUTER_API_KEY", home, OPENROUTER_KEY_FILE);
+  if (key) return key;
+  throw new Error(`Set OPENROUTER_API_KEY, or save the key once in ${join(home, OPENROUTER_KEY_FILE)} (or run rolepick keys)`);
+}
+
+/** The model OpenRouter runs when only an OpenRouter key is saved. */
+export const DEFAULT_OPENROUTER_MODEL = "anthropic/claude-haiku-5.5";
+
+/**
+ * The model when --model isn't given: the provider chosen in `rolepick keys` if its key is there, else Anthropic's
+ * when there's an Anthropic key, else the same model on OpenRouter when there's an OpenRouter key.
+ */
+export function defaultModel(env: Record<string, string | undefined> = process.env, home = homedir()): string {
+  const anthropic = !!savedKey(env, "ANTHROPIC_API_KEY", home, ANTHROPIC_KEY_FILE);
+  const openRouter = !!savedKey(env, "OPENROUTER_API_KEY", home, OPENROUTER_KEY_FILE);
+  const chosen = savedKey({}, "", home, PROVIDER_FILE);
+  if (chosen === "openrouter" && openRouter) return DEFAULT_OPENROUTER_MODEL;
+  if (anthropic) return DEFAULT_MODEL;
+  if (openRouter) return DEFAULT_OPENROUTER_MODEL;
+  return DEFAULT_MODEL;
 }
 
 /**
