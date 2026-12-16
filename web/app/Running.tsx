@@ -302,7 +302,9 @@ function BoardRow({ b, names }: { b: BoardProgress; names: string[] }) {
   return (
     <Item className="gap-x-3">
       <BoardIcon host={host} name={site} />
-      <ItemContent>
+      {/* A failed row's name keeps its width (flex-basis auto, no shrink): a long error then wraps onto its own line
+          instead of squeezing the name to initials ("W B."). */}
+      <ItemContent className={b.status === "failed" ? "flex-auto shrink-0" : undefined}>
         <span className="flex min-w-0 flex-wrap gap-x-2 type-label">
           <span className="max-w-full truncate">{site}</span>
           {section && <span className="max-w-full truncate text-text-3">{section}</span>}

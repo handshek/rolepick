@@ -74,10 +74,15 @@ export function wrap(text: string, width: number, indent: number, lead = indent)
   return lines.join("\n" + " ".repeat(indent));
 }
 
-/** A quote as shown on screen: the page's markdown marks (bold, italics, code) are dropped. */
+/**
+ * A quote as shown on screen, in the terminal and on the page: the page's markdown marks are dropped. Bold and code
+ * marks go anywhere (`Remote**Colombia**`); a single * or _ only around words (*remote*, _India_), so a sum ("5 * 3")
+ * or a snake_case name keeps its marks. Text only: the page renders it as text, never as HTML.
+ */
 export const plainQuote = (q: string) =>
   q
     .replace(/(\*\*|__|`)/g, " ")
+    .replace(/(^|[\s(“"'])[*_](?=\S)([^*_\n]*?\S)[*_](?=$|[\s).,;:!?”"'])/g, "$1$2")
     .replace(/\s+/g, " ")
     .replace(/ ([.,;:!?])/g, "$1")
     .trim();
