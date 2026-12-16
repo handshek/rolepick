@@ -1,6 +1,6 @@
 {
   "name": "rolepick",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Finds jobs worth applying to: reads job boards, checks the jobs that fit you, and sorts them into Apply, Maybe and Skip with quotes from each posting.",
   "keywords": [
     "jobs",
@@ -36,7 +36,8 @@
     "test": "bun test",
     "typecheck": "tsc --noEmit && tsc --noEmit -p web",
     "lint:web": "eslint -c web/quartz.eslint.config.mjs web/app web/main.tsx",
-    "prepack": "bun scripts/build.ts",
+    "prepack": "bun scripts/build.ts --pack",
+    "postpack": "bun scripts/build.ts --unpack",
     "build": "bun scripts/build.ts"
   },
   "devDependencies": {
