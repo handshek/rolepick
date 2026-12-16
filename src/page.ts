@@ -19,8 +19,8 @@ export const PREBUILT = join(REPO, "dist/web");
 export const PAGE_SOURCE = existsSync(join(REPO, "web/index.html"));
 
 /**
- * Stylesheets served as written, after the built CSS. Tailwind's build rewrites color-mix() for older
- * browsers and drops some of it (the primary button's lit gradient, the secondary hover), so Quartz's
+ * Stylesheets served as written (less comments and spacing: minifyCss), after the built CSS. Tailwind's build
+ * rewrites color-mix() for older browsers and drops some of it (the primary button's lit gradient, the secondary hover), so Quartz's
  * tokens load again untouched, then the Pine palette on top. Neither file holds Tailwind directives.
  */
 const RAW_CSS = [
@@ -45,7 +45,7 @@ export async function buildPage(out = DIST): Promise<string> {
   if (!r.success) throw new Error(`the page didn't build:\n${r.logs.map(String).join("\n")}`);
   const hash = createHash("sha1");
   for (const [name, src] of RAW_CSS) {
-    const css = readFileSync(join(REPO, src));
+    const css = minifyCss(readFileSync(join(REPO, src), "utf8"));
     writeFileSync(join(next, name), css);
     hash.update(css);
   }
@@ -60,6 +60,39 @@ export async function buildPage(out = DIST): Promise<string> {
   renameSync(next, out);
   rmSync(old, { recursive: true, force: true }); // old chunks would pile up
   return out;
+}
+
+/**
+ * RAW_CSS without its comments and spare whitespace, and nothing else changed: strings are kept as written, and no
+ * value is rewritten. Bun's own CSS minifier isn't used: it rewrites color-mix() too (13 calls in tokens.css became 15).
+ */
+export function minifyCss(css: string): string {
+  let out = "";
+  for (let i = 0; i < css.length; ) {
+    const c = css[i]!;
+    if (c === "/" && css[i + 1] === "*") {
+      const end = css.indexOf("*/", i + 2);
+      i = end === -1 ? css.length : end + 2;
+      if (!out.endsWith(" ")) out += " "; // a comment between two words still parts them
+    } else if (c === '"' || c === "'") {
+      let j = i + 1;
+      while (j < css.length && css[j] !== c) j += css[j] === "\\" ? 2 : 1;
+      out += css.slice(i, j + 1);
+      i = j + 1;
+    } else if (/\s/.test(c)) {
+      while (i < css.length && /\s/.test(css[i]!)) i++;
+      if (!out.endsWith(" ")) out += " ";
+    } else {
+      out += c;
+      i++;
+    }
+  }
+  // Spaces next to { } ; and , never matter outside a string, nor a ; just before a }.
+  return out
+    .split(/("(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*')/)
+    .map((part, k) => (k % 2 ? part : part.replace(/ *([{};,]) */g, "$1").replace(/;}/g, "}")))
+    .join("")
+    .trim();
 }
 
 /** The build id written into a built page (see buildPage). */
