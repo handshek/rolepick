@@ -24,12 +24,11 @@
   },
   "files": [
     "bin/",
-    "src/",
-    "dist/web/",
+    "dist/",
     "boards.json"
   ],
   "engines": {
-    "node": ">=18"
+    "node": ">=22"
   },
   "scripts": {
     "screen": "bun run src/cli.ts",
@@ -37,18 +36,11 @@
     "test": "bun test",
     "typecheck": "tsc --noEmit && tsc --noEmit -p web",
     "lint:web": "eslint -c web/quartz.eslint.config.mjs web/app web/main.tsx",
-    "build:page": "bun scripts/build-page.ts",
-    "prepack": "bun scripts/build-page.ts"
-  },
-  "dependencies": {
-    "@ai-sdk/anthropic": "4.0.103",
-    "ai": "7.0.171",
-    "bun": "1.4.4",
-    "context.dev": "3.29.0",
-    "picocolors": "1.1.1",
-    "zod": "4.6.7"
+    "prepack": "bun scripts/build.ts",
+    "build": "bun scripts/build.ts"
   },
   "devDependencies": {
+    "@ai-sdk/anthropic": "4.0.103",
     "@base-ui/react": "1.8.0",
     "@fortawesome/free-solid-svg-icons": "7.3.1",
     "@tanstack/react-table": "8.21.3",
@@ -57,14 +49,19 @@
     "@types/react": "19.3.3",
     "@types/react-dom": "19.3.0",
     "@typescript-eslint/parser": "8.71.0",
+    "ai": "7.0.171",
     "bun-plugin-tailwind": "0.1.2",
     "class-variance-authority": "0.7.1",
     "clsx": "2.1.1",
+    "context.dev": "3.29.0",
     "eslint": "9.39.5",
+    "picocolors": "1.1.1",
     "react": "19.3.1",
     "react-dom": "19.3.1",
+    "string-width": "9.0.0",
     "tailwind-merge": "3.7.1",
     "tailwindcss": "4.3.5",
-    "typescript": "5.9.3"
+    "typescript": "5.9.3",
+    "zod": "4.6.7"
   }
 }

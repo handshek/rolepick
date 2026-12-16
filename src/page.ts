@@ -7,6 +7,7 @@ import { join, normalize } from "node:path";
 import { existsSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { REPO } from "./options.ts";
+import { fileResponse } from "./runtime.ts";
 
 /** Where the page is built. */
 export const DIST = join(REPO, ".web-dist");
@@ -76,6 +77,6 @@ export function pageFile(dist: string, path: string): Response {
   try {
     file = normalize(join(dist, decodeURIComponent(path)));
   } catch {}
-  if (file.startsWith(dist + "/") && existsSync(file) && statSync(file).isFile()) return new Response(Bun.file(file));
-  return new Response(Bun.file(join(dist, "index.html")), { headers: { "content-type": "text/html; charset=utf-8" } });
+  if (file.startsWith(dist + "/") && existsSync(file) && statSync(file).isFile()) return fileResponse(file);
+  return fileResponse(join(dist, "index.html"), { "content-type": "text/html; charset=utf-8" });
 }

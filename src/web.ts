@@ -14,6 +14,7 @@ import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import type { Page, SearchHit } from "./types.ts";
 import { publicFetch } from "./public-fetch.ts";
+import { sleep } from "./runtime.ts";
 
 /** Per-job credit counter. The run's Budget is shared by jobs running in parallel, so it can't tell them apart. */
 export type Meter = { credits: number };
@@ -274,7 +275,7 @@ export class ContextWeb implements Web {
           if (!busy) throw e;
           if (busy.limit) gate.resize(busy.limit);
           if (Date.now() + busy.wait > giveUp) throw Object.assign(new Error("Context.dev stayed busy, so this page wasn't read."), { status: 429 });
-          await Bun.sleep(busy.wait + Math.random() * 250);
+          await sleep(busy.wait + Math.random() * 250);
         }
       }
     } catch (e) {

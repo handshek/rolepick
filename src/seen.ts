@@ -6,6 +6,7 @@ import { dirname } from "node:path";
 import type { Bucket, JobResult } from "./types.ts";
 import { urlKey } from "./verify.ts";
 import { writeAtomic } from "./web.ts";
+import { sleepSync } from "./runtime.ts";
 
 export type SeenEntry = { at: string; bucket: Bucket; title: string; company: string; url: string; reasons: string[] };
 
@@ -78,7 +79,7 @@ function lock(path: string): () => void {
         continue; // released between the two calls
       }
       if (age > 10_000 || tries > 400) rmSync(path, { force: true });
-      else Bun.sleepSync(25);
+      else sleepSync(25);
     }
   }
 }
