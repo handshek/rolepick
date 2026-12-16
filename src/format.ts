@@ -2,6 +2,7 @@
 
 import type { createColors } from "picocolors";
 import type { Bucket } from "./types.ts";
+import { stringWidth } from "./runtime.ts";
 
 export type Colors = ReturnType<typeof createColors>;
 
@@ -62,7 +63,7 @@ export function wrap(text: string, width: number, indent: number, lead = indent)
   let line = "";
   let max = Math.max(20, width - lead);
   for (const word of text.replace(/\s+/g, " ").trim().split(" ")) {
-    if (line && Bun.stringWidth(line) + 1 + Bun.stringWidth(word) > max) {
+    if (line && stringWidth(line) + 1 + stringWidth(word) > max) {
       lines.push(line);
       line = "";
       max = room;
@@ -104,7 +105,7 @@ function cellLines(text: string, w: number): string[] {
   let line = "";
   for (const word of text.replace(/\s+/g, " ").trim().split(" ")) {
     let wd = word;
-    while (Bun.stringWidth(wd) > w) {
+    while (stringWidth(wd) > w) {
       if (line) out.push(line), (line = "");
       // "$164,200–$229,900" splits after the dash, not in the middle of a number.
       const at = Math.max(...["–", "-", "/"].map((ch) => wd.lastIndexOf(ch, w - 1)));
@@ -113,7 +114,7 @@ function cellLines(text: string, w: number): string[] {
       wd = wd.slice(n);
     }
     if (!wd) continue;
-    if (line && Bun.stringWidth(line) + 1 + Bun.stringWidth(wd) > w) out.push(line), (line = "");
+    if (line && stringWidth(line) + 1 + stringWidth(wd) > w) out.push(line), (line = "");
     line = line ? `${line} ${wd}` : wd;
   }
   if (line || !out.length) out.push(line);
@@ -128,7 +129,7 @@ function cellLines(text: string, w: number): string[] {
  */
 export function boxTable(cols: Column[], rows: Row[], width: number, o: { border: (s: string) => string; head: (s: string) => string }): string[] | undefined {
   // Each column starts at its content's width (a short column stays short); `min` is only how far it shrinks.
-  const w = cols.map((col, i) => Math.min(col.max, Math.max(Bun.stringWidth(col.title), ...rows.map((r) => Bun.stringWidth(r.cells[i] ?? "")))));
+  const w = cols.map((col, i) => Math.min(col.max, Math.max(stringWidth(col.title), ...rows.map((r) => stringWidth(r.cells[i] ?? "")))));
   const floor = cols.map((col, i) => Math.min(col.min, w[i]!));
   const frame = 3 * cols.length + 1;
   while (w.reduce((a, b) => a + b, 0) + frame > width) {
@@ -144,7 +145,7 @@ export function boxTable(cols: Column[], rows: Row[], width: number, o: { border
   }
   const b = o.border;
   const rule = (l: string, m: string, r: string, h: string) => b(l + w.map((x) => h.repeat(x + 2)).join(m) + r);
-  const pad = (s: string, n: number) => s + " ".repeat(Math.max(0, n - Bun.stringWidth(s)));
+  const pad = (s: string, n: number) => s + " ".repeat(Math.max(0, n - stringWidth(s)));
   const lines = (cells: string[], paint: ((s: string) => string)[]) => {
     const wrapped = cells.map((t, i) => {
       const all = cellLines(t, w[i]!);

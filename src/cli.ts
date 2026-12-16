@@ -30,8 +30,10 @@ import type { RunReport } from "./run.ts";
 import { parseService, runService, runsAsService, SERVICE_USAGE } from "./service.ts";
 import { choose, introFor, KeyReader, missingKeys, missingMessage, needFor, Quit, setupKeys } from "./keys.ts";
 import { defaultModel } from "./llm.ts";
+import { spawn } from "./runtime.ts";
+import { fileURLToPath } from "node:url";
 
-const argv = Bun.argv.slice(2);
+const argv = process.argv.slice(2);
 if (argv[0] === "service") {
   const s = parseService(argv.slice(1));
   if (s.ok) process.exit(await runService(s.command));
@@ -196,10 +198,11 @@ async function supervise(RESTART: number, args: string[]) {
   let restart = false;
   if (service) console.log(`${new Date().toISOString()} Starting job-screener web on http://localhost:${process.env.JOB_SCREENER_PORT}`);
   for (;;) {
-    const child = Bun.spawn([process.execPath, import.meta.path, ...args], {
-      stdio: ["inherit", "inherit", "inherit"],
+    const child = spawn([process.execPath, fileURLToPath(import.meta.url), ...args], {
+      stdio: "inherit",
       env: { ...process.env, JOB_SCREENER_WORKER: "1", ...(port ? { JOB_SCREENER_PORT: String(port) } : {}), ...(restart ? { JOB_SCREENER_RESTART: "1" } : {}) },
-      ipc: (m: { port?: number }) => {
+      ipc: (msg) => {
+        const m = msg as { port?: number } | undefined;
         if (m?.port) port = m.port;
       },
     });

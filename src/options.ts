@@ -3,7 +3,8 @@
 
 import { parseArgs } from "node:util";
 import { existsSync, readFileSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import { homedir } from "node:os";
 import type { Profile } from "./types.ts";
 import { DEFAULT_MODEL, defaultModel } from "./llm.ts";
@@ -36,7 +37,10 @@ export type Options = {
 export type Parsed = { ok: true; opts: Options } | { ok: false; error: string } | { ok: false; usage: true; exitCode: 0 | 1 };
 
 /** The app's own folder: boards.json, the default profile and the built page ship here. */
-export const REPO = resolve(import.meta.dir, "..");
+export const REPO = resolve(dirname(fileURLToPath(import.meta.url)), "..");
+
+/** The script the command runs: src/cli.ts in a checkout, the one-file bundle in the package (scripts/build.ts). */
+export const ENTRY = existsSync(join(REPO, "src/cli.ts")) ? join(REPO, "src/cli.ts") : join(REPO, "dist/cli.js");
 
 /**
  * Where runs, data/ and the page cache are written, wherever you run from. A checkout writes in itself, as it always
