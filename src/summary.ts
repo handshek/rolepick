@@ -5,7 +5,7 @@
 import { MAX_AGE_DAYS } from "./posted.ts";
 import type { RunReport } from "./run.ts";
 import type { Bucket, CheckId, JobResult, VerifiedClaim } from "./types.ts";
-import { cleanTitle, shortReason } from "./format.ts";
+import { cleanTitle, plainQuote, shortReason } from "./format.ts";
 import { cleanUrl } from "./verify.ts";
 import { isLabel } from "./verdict.ts";
 import { DEFAULT_WHERE, phrases, type Where } from "./search.ts";
@@ -239,7 +239,7 @@ export function checksOf(x: Pick<JobResult, "bucket" | "reasons" | "claims">, wh
   const out: Check[] = [];
   const label = (id: CheckId, status: Check["status"]) => (id === "location" ? { yes: p.yes, no: p.no, unclear: p.unclear }[status] : LABELS[id][status]);
   const push = (id: CheckId, status: Check["status"], c?: VerifiedClaim, text = label(id, status)) =>
-    out.push({ id, status, label: text, note: clean(c?.note ?? ""), quote: c?.quote || undefined });
+    out.push({ id, status, label: text, note: clean(c?.note ?? ""), quote: c?.quote ? plainQuote(c.quote) : undefined });
 
   // The location check, in the words of the search ("Open to India", "Hybrid in the US"). A Skip that
   // isn't "closed" was skipped on location (verdict.ts). With nothing ticked, any place is a yes.
