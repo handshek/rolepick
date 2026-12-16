@@ -36,7 +36,7 @@ The first run asks for two keys (see [Keys and privacy](#keys-and-privacy)). The
 
 <p align="center">
   <img src="docs/readme/search.webp" width="49%" alt="The home page with the Role list open: Frontend, Product, Full-stack and AI engineer ticked under Selected, and the boards for this search ticked below">
-  <img src="docs/readme/running.webp" width="49%" alt="A run in progress: 29 of 34 boards read, each with its job count">
+  <img src="docs/readme/running.webp" width="49%" alt="A run in progress: five company boards read, 1,544 jobs in all, and the shortlist being picked">
 </p>
 
 Every result keeps its evidence: each check comes with the quote it rests on, the page it came from, and a note. Before a job is shown as Apply or Maybe, its link is opened once, and a dead posting becomes a Skip.
