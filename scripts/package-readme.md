@@ -1,36 +1,43 @@
 # RolePick
 
-Pick job boards from a checklist (or paste one link). It finds the jobs that fit your roles, checks the best few in depth, and sorts them into **Apply / Maybe / Skip**, each backed by quotes from real pages.
+Finds jobs worth applying to. Pick job boards from a checklist (or paste one link). It finds the jobs that fit your roles, checks the best few in depth, and sorts them into **Apply / Maybe / Skip**, each backed by quotes from real pages.
 
-## Try it
+## Quick start
 
 ```sh
 npx rolepick        # or: bunx rolepick
 ```
 
-It needs [Node](https://nodejs.org) 22 or later, or [Bun](https://bun.sh). There's nothing else to install.
+It needs [Node](https://nodejs.org) 22 or later, or [Bun](https://bun.sh). There's nothing else to install. The first run asks for two keys, then where to run: in the terminal, or in the browser on this computer.
 
-## Keys
+## How it works
 
-The first run asks for two keys, with a link to create each:
+1. **Pick what you want:** roles, country and boards, from 73 tested boards or a link of your own.
+2. **It reads every board** and shortlists the jobs whose titles fit your roles.
+3. **An agent checks each one,** reading the posting until it can quote where you can work from and whether it's still open.
+4. **Code sorts the jobs** into Apply, Maybe or Skip, with the quote behind each check. Dead links become Skip.
 
-- a [Context.dev](https://context.dev/dashboard) key: it reads the job pages
-- a model key, [Anthropic](https://platform.claude.com/settings/keys) or [OpenRouter](https://openrouter.ai/keys): it sorts the jobs
+## Keys and privacy
+
+| Key | What it does |
+|---|---|
+| [Context.dev](https://context.dev/dashboard) | reads the job pages |
+| [Anthropic](https://platform.claude.com/settings/keys) or [OpenRouter](https://openrouter.ai/keys) | sorts the jobs |
 
 Each key is checked with a free call to its own provider, saved only on this computer (`~/.config/context-dev/account1.key`, `~/.config/job-screener/anthropic.key` or `openrouter.key`, file mode 600), and sent only to that provider. A key already set in the terminal (`CONTEXT_DEV_API_KEY`, `ANTHROPIC_API_KEY`, `OPENROUTER_API_KEY`) is never asked for. Every run spends your own credits.
 
 ## Commands
 
-```sh
-npx rolepick                # choose the terminal or the browser
-npx rolepick keys           # change the saved keys (enter keeps one)
-npx rolepick profile        # change the roles and countries the terminal looks for
-npx rolepick web            # straight to the page, at http://localhost:4317
-npx rolepick screen         # straight to the board checklist in the terminal
-npx rolepick <board-link>   # one board you paste
-npx rolepick resume         # pick up a run cut off by a closed terminal or a crash
-npx rolepick --help
-```
+| Command | What it does |
+|---|---|
+| `npx rolepick` | choose the terminal or the browser |
+| `npx rolepick web` | straight to the page, at http://localhost:4317 |
+| `npx rolepick screen` | straight to the board checklist in the terminal |
+| `npx rolepick <board-link>` | one board you paste |
+| `npx rolepick keys` | change the saved keys (enter keeps one) |
+| `npx rolepick profile` | change the roles and countries the terminal looks for |
+| `npx rolepick resume` | pick up a run cut off by a closed terminal or a crash |
+| `npx rolepick --help` | examples, and where results and keys go |
 
 The page runs on this computer only. `job-screener` is the same command.
 
@@ -40,6 +47,6 @@ Your profile, runs, the page cache and your boards are in `~/.rolepick`. `ROLEPI
 
 ## More
 
-The full guide, how it works and what it can't do are on [GitHub](https://github.com/handshek/job-screener).
+Screenshots, the full guide, how it works and what it can't do are on [GitHub](https://github.com/handshek/job-screener).
 
 MIT license.

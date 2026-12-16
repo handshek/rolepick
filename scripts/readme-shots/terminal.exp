@@ -1,0 +1,58 @@
+# Drives a first run of the packaged RolePick in a pseudo-terminal: keys, where to run, roles, country, the board
+# checklist, then q. Raw output goes to $TERM_LOG with @@MARK:<name>@@ markers for render-term.mjs.
+# env: ROLEPICK_BIN (bin/rolepick.js of a packed copy), TERM_LOG, COLS, ROWS, K_CTX and K_ANT (keys, typed masked).
+# Run it with HOME pointing at an empty folder, so the run is a first run. The keys are checked with a free call to
+# their own providers; no model call is made, and q leaves the checklist before anything starts.
+set timeout 40
+log_user 1
+log_file -noappend $env(TERM_LOG)
+proc mark {name} { expect -timeout 1 "@@never@@"; send_log "@@MARK:$name@@" }
+proc type {text} { foreach ch [split $text ""] { send -- $ch } }
+spawn -noecho env TERM=xterm-256color COLORTERM=truecolor node $env(ROLEPICK_BIN)
+stty rows $env(ROWS) columns $env(COLS) < $spawn_out(slave,name)
+expect "Context.dev key"
+expect "›"
+mark keys-empty
+type $env(K_CTX)
+mark keys-typed
+send "\r"
+expect -re "accepted|anyway"
+expect "Model key"
+mark model-choice
+send "\r"
+expect "›"
+type $env(K_ANT)
+send "\r"
+expect "Keys saved"
+expect "Where should RolePick run?"
+mark where
+send "\r"
+expect "Which roles"
+mark roles-empty
+send -- "front"
+mark roles-typing
+send "\r"
+send -- "ai eng"
+sleep 0.3
+send "\r"
+send -- "product"
+sleep 0.3
+send "\r"
+mark roles-ticked
+send "\r"
+expect "Where can you work remotely from?"
+send -- "ind"
+mark country-typing
+send "\r"
+mark country-ticked
+send "\r"
+expect -re "space|enter"
+mark checklist
+send "j"
+send " "
+sleep 0.2
+send "j"
+send " "
+mark checklist-ticked
+send "q"
+expect eof
