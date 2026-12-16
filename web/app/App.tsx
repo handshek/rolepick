@@ -95,7 +95,7 @@ export function App() {
     screen = (
       <Alert status="fail">
         <AlertTitle>Can't reach RolePick</AlertTitle>
-        <AlertDescription>{loadError} Start it again with job-screener web, then reload this page.</AlertDescription>
+        <AlertDescription>{loadError} Start it again with rolepick web, then reload this page.</AlertDescription>
       </Alert>
     );
   else if (!state) screen = <p className="type-body text-text-3">Loading the boards.</p>;

@@ -2,32 +2,30 @@
 
 Pick job boards from a checklist (or paste one link). It finds the jobs that fit your roles, checks the best few in depth, and sorts them into **Apply / Maybe / Skip**, each backed by quotes from real pages.
 
-The command is still `job-screener`.
-
 Agent 1 of a series built on [Context.dev](https://context.dev). Each agent teaches one skill; this one teaches the **basic agent loop**: choosing a tool, using the result, and knowing when to stop.
 
+## Try it
+
 ```sh
-bun install && bun link                 # once: adds the `job-screener` command, usable from any folder
-# keys, once: ~/.config/job-screener/anthropic.key and ~/.config/context-dev/account1.key
-# (or ANTHROPIC_API_KEY / CONTEXT_DEV_API_KEY in the terminal)
-job-screener                            # a checklist of boards: tick some, add your own, enter starts
-job-screener --role "AI engineer"       # the same, looking only for this role this run (levels, location, pay stay)
-job-screener --country de               # the same, remote from Germany this run (repeat it; europe, latam, anywhere work too)
-job-screener resume                     # pick up a run cut off by a closed terminal or a crash (or name its runs/ folder)
-job-screener web                        # the same in a page on this computer: http://localhost:4317
-job-screener service install            # keep that page running from login, past the terminal (below)
-job-screener https://weworkremotely.com/categories/remote-front-end-programming-jobs   # or one board you paste
-job-screener <board> --profile ./me.json   # a profile from the folder you're in; the default is the repo's profile.json
-bun run screen https://weworkremotely.com/categories/remote-front-end-programming-jobs   # same thing, inside the repo
-bun run screen <board> --max-jobs 5 --max-credits 20 --pages 5 --model claude-haiku-5-5
-bun run screen <board> --model deepseek/deepseek-v4.1-flash-1017   # an id with a slash runs on OpenRouter (key: OPENROUTER_API_KEY or ~/.config/job-screener/openrouter.key)
-bun run screen <board> --cache-only     # replay pages saved by earlier runs: 0 credits, model calls only
-bun run screen <board> --fresh          # recheck jobs checked in the last 14 days
-bun test                                # offline, no model, no credits
-bun run eval                            # real model on planted pages, 0 credits, a few cents
-bun run eval --runs 3                   # each case 3 times, to see flaky ones (also --only a,b and --verbose)
-bun eval/role-replay.ts runs/<time> "product developer"   # a run's boards from the cache: what the shortlist picks for a role
+npx rolepick        # or: bunx rolepick
 ```
+
+That's all: no clone, no hosting. It needs [Node](https://nodejs.org) 18 or later, or [Bun](https://bun.sh). With Node alone, the package brings its own Bun.
+
+The first run asks for two keys, with a link to create each: a [Context.dev](https://context.dev/dashboard) key (it reads the job pages) and a model key, [Anthropic](https://platform.claude.com/settings/keys) or [OpenRouter](https://openrouter.ai/keys) (it sorts the jobs). Input is masked. Each key is checked with a free call to its own provider, saved only on your computer (`~/.config/context-dev/account1.key`, `~/.config/job-screener/anthropic.key` or `openrouter.key`, file mode 600), and sent only to that provider. A key already set in the terminal (`CONTEXT_DEV_API_KEY`, `ANTHROPIC_API_KEY`, `OPENROUTER_API_KEY`) is never asked for. Without a terminal (a script, CI), nothing is asked: it names the variables to set. Every run spends your own credits.
+
+Then it asks where to run: **Run in the terminal** (the board checklist below) or **Open in the browser** (the web page, on a free port from 4317, opened for you). Runs, the page cache and your boards go to `~/.rolepick/`, with a copy of the profile to edit (`~/.rolepick/profile.json`).
+
+```sh
+npx rolepick keys                    # change the saved keys (enter keeps one)
+npx rolepick web                     # straight to the page
+npx rolepick screen                  # straight to the board checklist in the terminal
+npx rolepick <board-link>            # one board you paste
+npx rolepick resume                  # pick up a run cut off by a closed terminal or a crash
+npx rolepick --help
+```
+
+Words after `rolepick` skip the question. `job-screener` is the same command. `ROLEPICK_HOME` puts the data somewhere other than `~/.rolepick`, and `BROWSER` names the program that opens the page (`BROWSER=none` leaves it closed).
 
 Your needs live in [`profile.json`](profile.json): target roles and levels, how to treat pay. The terminal looks for jobs you can do remotely from India, unless the profile has a `where` or you pass `--country`; the web page asks where (below).
 
@@ -82,6 +80,36 @@ job-screener service uninstall   # stop it and remove it
 
 The service runs the checkout it was installed from, with that checkout's bun. It reads keys only from the files in `~/.config/job-screener/` and `~/.config/context-dev/`, never from the shell, and `install` checks they're there first. Running `install` again with the same options does nothing; with new options it restarts the service with them. It refuses a port another program holds. If the server can't start, launchd tries again every 10 seconds, and `service logs` says why.
 
+### Working on it
+
+From a clone, the same commands run from the repo, and runs, `data/` and `.cache/` stay in the repo folder:
+
+```sh
+bun install && bun link                 # once: adds `rolepick` and `job-screener`, usable from any folder
+# keys, once: rolepick keys, or ~/.config/job-screener/anthropic.key and ~/.config/context-dev/account1.key
+# (or ANTHROPIC_API_KEY / CONTEXT_DEV_API_KEY in the terminal)
+rolepick                                # the terminal or the browser
+rolepick screen                         # a checklist of boards: tick some, add your own, enter starts
+rolepick --role "AI engineer"           # the same, looking only for this role this run (levels, location, pay stay)
+rolepick --country de                   # the same, remote from Germany this run (repeat it; europe, latam, anywhere work too)
+rolepick resume                         # pick up a run cut off by a closed terminal or a crash (or name its runs/ folder)
+rolepick web                            # the same in a page on this computer: http://localhost:4317
+rolepick service install                # keep that page running from login, past the terminal (above)
+rolepick https://weworkremotely.com/categories/remote-front-end-programming-jobs   # or one board you paste
+rolepick <board> --profile ./me.json    # a profile from the folder you're in; the default is the repo's profile.json
+bun run screen https://weworkremotely.com/categories/remote-front-end-programming-jobs   # same thing, inside the repo
+bun run screen <board> --max-jobs 5 --max-credits 20 --pages 5 --model claude-haiku-5-5
+bun run screen <board> --model deepseek/deepseek-v4.1-flash-1017   # an id with a slash runs on OpenRouter (key: OPENROUTER_API_KEY or ~/.config/job-screener/openrouter.key)
+bun run screen <board> --cache-only     # replay pages saved by earlier runs: 0 credits, model calls only
+bun run screen <board> --fresh          # recheck jobs checked in the last 14 days
+bun test                                # offline, no model, no credits
+bun run eval                            # real model on planted pages, 0 credits, a few cents
+bun run eval --runs 3                   # each case 3 times, to see flaky ones (also --only a,b and --verbose)
+bun eval/role-replay.ts runs/<time> "product developer"   # a run's boards from the cache: what the shortlist picks for a role
+```
+
+A checkout is told apart from an installed package by its `.git` ([`options.ts`](src/options.ts)). The checkout builds the page from `web/` and rebuilds it on change; the package has no `web/` and serves the page built when it was packed (`npm pack` runs `scripts/build-page.ts` into `dist/web`). `bin/rolepick.js` starts it: under Bun it loads `src/cli.ts`; under Node it runs it with the Bun binary the `bun` dependency installed. The packed tarball is tried with `npm pack`, then `npx --package ./rolepick-<version>.tgz rolepick` and `bunx --package ./rolepick-<version>.tgz rolepick` in a folder outside the repo. Publishing is the owner's call.
+
 ## How it works
 
 ```
@@ -121,7 +149,7 @@ Jobs checked in an earlier run (last 14 days) aren't checked again, but the summ
 
 Ctrl+C once stops new jobs and writes the report with the ones already finished (they also count as checked, so they're skipped next time). Ctrl+C again quits at once, and the run is left interrupted, as it is when the terminal closes: `job-screener resume` picks it up in its own mode, cap and model (`--model` names another), and so does Resume on the web page.
 
-Runs, the page cache and `data/` always live in the repo folder, wherever you run the command. Each run writes `runs/<time>/`:
+Runs, the page cache and `data/` live in the data folder, wherever you run the command: `~/.rolepick/` for `npx rolepick`, the repo folder for a clone. Each run writes `runs/<time>/`:
 - `report.md`: the readable report.
 - `shortlist.json`: the Apply and Maybe jobs, for agent 2 (people finder).
 - `trace.jsonl`: every model call, tool call, push-back and credit spent.

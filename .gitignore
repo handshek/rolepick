@@ -9,3 +9,4 @@ data/saved-jobs*.json
 data/.restart-run.json
 .web-dist/
 data/icons/
+dist/
