@@ -60,8 +60,9 @@ test("a terminal that reports 0 columns still gets readable lines (live: every l
 
 test("--help names the real command, gives examples, and says where results and keys go", () => {
   expect(parseOptions(["--help"])).toEqual({ ok: false, usage: true, exitCode: 0 });
-  expect(USAGE).toContain("job-screener <board-link>");
-  expect(USAGE).toMatch(/Usage: job-screener\s+pick boards from a checklist/);
+  expect(USAGE).toContain("rolepick <board-link>");
+  expect(USAGE).toMatch(/Usage: rolepick\s+choose the terminal or the browser/);
+  expect(USAGE).toMatch(/rolepick screen\s+pick boards from a checklist/);
   expect(USAGE).toContain("Examples:");
   expect(USAGE).toContain("runs/");
   expect(USAGE).toContain("ANTHROPIC_API_KEY");

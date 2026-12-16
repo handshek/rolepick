@@ -196,5 +196,5 @@ export function resumable(root: string, name?: string, isAlive = alive): Extract
   }
   if (!runs.length) return { error: "No run to resume: there are no runs yet." };
   const run = readRun(join(root, runs[0]!), isAlive);
-  return run?.status === "interrupted" ? run : { error: `The last run (${runs[0]}) ${why(run?.status)}, so there's nothing to resume. To pick up an older one: job-screener resume <its folder>` };
+  return run?.status === "interrupted" ? run : { error: `The last run (${runs[0]}) ${why(run?.status)}, so there's nothing to resume. To pick up an older one: rolepick resume <its folder>` };
 }

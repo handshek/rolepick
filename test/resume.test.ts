@@ -181,7 +181,7 @@ describe("who owns a run, and what Resume keeps", () => {
     const replay = new LiveRun({ ...o, cacheOnly: true }, () => {
       throw new Error("no session for a refused resume");
     }, root());
-    expect(replay.whyNot(dir)).toBe("This run read live pages. Resume it from job-screener web without --cache-only.");
+    expect(replay.whyNot(dir)).toBe("This run read live pages. Resume it from rolepick web without --cache-only.");
     expect(replay.resume(dir)).toBe(false);
 
     const given: string[] = [];
@@ -257,7 +257,7 @@ describe("job-screener resume: which run it picks up", () => {
     make(root, "2026-12-12T10-00-00-000Z", "interrupted");
     expect(resumable(root)).toMatchObject({ dir: join(root, "2026-12-12T10-00-00-000Z") });
     make(root, "2026-12-12T11-00-00-000Z", "finished");
-    expect(resumable(root)).toEqual({ error: "The last run (2026-12-12T11-00-00-000Z) finished, so there's nothing to resume. To pick up an older one: job-screener resume <its folder>" });
+    expect(resumable(root)).toEqual({ error: "The last run (2026-12-12T11-00-00-000Z) finished, so there's nothing to resume. To pick up an older one: rolepick resume <its folder>" });
     expect(resumable(root, "runs/2026-12-12T10-00-00-000Z/")).toMatchObject({ dir: join(root, "2026-12-12T10-00-00-000Z") });
     expect(resumable(root, "2026-12-12T11-00-00-000Z")).toEqual({ error: "That run (2026-12-12T11-00-00-000Z) finished, so there's nothing to resume." });
     expect(resumable(root, "yesterday")).toEqual({ error: `"yesterday" isn't a run. Name one by its folder in runs/, like 2026-12-12T11-00-00-000Z` });

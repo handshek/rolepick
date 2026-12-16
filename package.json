@@ -1,40 +1,55 @@
 {
-  "name": "job-screener",
-  "private": true,
+  "name": "rolepick",
+  "version": "0.1.0",
+  "description": "Finds jobs worth applying to: reads job boards, checks the jobs that fit you, and sorts them into Apply, Maybe and Skip with quotes from each posting.",
   "type": "module",
   "bin": {
-    "job-screener": "src/cli.ts"
+    "rolepick": "bin/rolepick.js",
+    "job-screener": "bin/rolepick.js"
+  },
+  "files": [
+    "bin/",
+    "src/",
+    "dist/web/",
+    "boards.json",
+    "profile.json"
+  ],
+  "engines": {
+    "node": ">=18"
   },
   "scripts": {
     "screen": "bun run src/cli.ts",
     "eval": "bun run eval/planted.ts",
     "test": "bun test",
     "typecheck": "tsc --noEmit && tsc --noEmit -p web",
-    "lint:web": "eslint -c web/quartz.eslint.config.mjs web/app web/main.tsx"
+    "lint:web": "eslint -c web/quartz.eslint.config.mjs web/app web/main.tsx",
+    "build:page": "bun scripts/build-page.ts",
+    "prepack": "bun scripts/build-page.ts"
   },
   "dependencies": {
     "@ai-sdk/anthropic": "4.0.103",
+    "ai": "7.0.171",
+    "bun": "1.4.4",
+    "context.dev": "3.29.0",
+    "picocolors": "1.1.1",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
     "@base-ui/react": "1.8.0",
     "@fortawesome/free-solid-svg-icons": "7.3.1",
     "@tanstack/react-table": "8.21.3",
     "@tanstack/react-virtual": "3.14.13",
-    "ai": "7.0.171",
-    "class-variance-authority": "0.7.1",
-    "clsx": "2.1.1",
-    "context.dev": "3.29.0",
-    "picocolors": "1.1.1",
-    "react": "19.3.1",
-    "react-dom": "19.3.1",
-    "tailwind-merge": "3.7.1",
-    "zod": "4.6.7"
-  },
-  "devDependencies": {
     "@types/bun": "^1.4.5",
     "@types/react": "19.3.3",
     "@types/react-dom": "19.3.0",
     "@typescript-eslint/parser": "8.71.0",
     "bun-plugin-tailwind": "0.1.2",
+    "class-variance-authority": "0.7.1",
+    "clsx": "2.1.1",
     "eslint": "9.39.5",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "tailwind-merge": "3.7.1",
     "tailwindcss": "4.3.5",
     "typescript": "5.9.3"
   }
