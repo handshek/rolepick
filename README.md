@@ -10,7 +10,7 @@ Agent 1 of a series built on [Context.dev](https://context.dev). Each agent teac
 npx rolepick        # or: bunx rolepick
 ```
 
-That's all: no clone, no hosting. It needs [Node](https://nodejs.org) 18 or later, or [Bun](https://bun.sh). With Node alone, the package brings its own Bun.
+That's all: no clone, no hosting. It needs [Node](https://nodejs.org) 22 or later, or [Bun](https://bun.sh). The package is one file for Node plus the page, under 1 MB to download, with nothing else to install.
 
 The first run asks for two keys, with a link to create each: a [Context.dev](https://context.dev/dashboard) key (it reads the job pages) and a model key, [Anthropic](https://platform.claude.com/settings/keys) or [OpenRouter](https://openrouter.ai/keys) (it sorts the jobs). Input is masked. Each key is checked with a free call to its own provider, saved only on your computer (`~/.config/context-dev/account1.key`, `~/.config/job-screener/anthropic.key` or `openrouter.key`, file mode 600), and sent only to that provider. A key already set in the terminal (`CONTEXT_DEV_API_KEY`, `ANTHROPIC_API_KEY`, `OPENROUTER_API_KEY`) is never asked for. Without a terminal (a script, CI), nothing is asked: it names the variables to set. Every run spends your own credits.
 
@@ -109,7 +109,7 @@ bun run eval --runs 3                   # each case 3 times, to see flaky ones (
 bun eval/role-replay.ts runs/<time> "product developer"   # a run's boards from the cache: what the shortlist picks for a role
 ```
 
-A checkout is told apart from an installed package by its `.git` ([`options.ts`](src/options.ts)). The checkout builds the page from `web/` and rebuilds it on change; the package has no `web/` and serves the page built when it was packed (`npm pack` runs `scripts/build-page.ts` into `dist/web`). `bin/rolepick.js` starts it: under Bun it loads `src/cli.ts`; under Node it runs it with the Bun binary the `bun` dependency installed. The packed tarball is tried with `npm pack`, then `npx --package ./rolepick-<version>.tgz rolepick` and `bunx --package ./rolepick-<version>.tgz rolepick` in a folder outside the repo. Publishing is the owner's call.
+A checkout is told apart from an installed package by its `.git` ([`options.ts`](src/options.ts)). The checkout runs `src/` on Bun, builds the page from `web/` and rebuilds it on change. The package is built by `scripts/build.ts` (`npm pack` runs it): `dist/cli.js`, the CLI as one file for Node with every library inside it, and `dist/web`, the page as static files. So it has no dependencies, and `bunx` runs the same file on Bun. Everything `src/` needs from its runtime goes through [`runtime.ts`](src/runtime.ts), which uses Bun's own calls on Bun and Node's (`node:http`, `node:child_process`, string-width) on Node; `test/package.test.ts` fails on a `Bun.` call anywhere else. `bin/rolepick.js` runs the bundle, or in a checkout `src/cli.ts` on Bun. The packed tarball is tried with `npm pack`, then `npx --package ./rolepick-<version>.tgz rolepick` and `bunx --package ./rolepick-<version>.tgz rolepick` in a folder outside the repo. Publishing is the owner's call.
 
 ## How it works
 

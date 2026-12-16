@@ -5,8 +5,9 @@
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, isAbsolute, join, resolve } from "node:path";
-import { parseOptions, REPO } from "./options.ts";
+import { ENTRY, parseOptions, REPO } from "./options.ts";
 import { Session } from "./session.ts";
+import { serve, sleep, spawnSync } from "./runtime.ts";
 
 export const LABEL = "dev.job-screener.web";
 /** The one name besides localhost the page answers at; see publicHostOf in server.ts. */
@@ -29,7 +30,8 @@ Keys are read from ~/.config/job-screener/ and ~/.config/context-dev/, not from 
 type Install = { kind: "install"; port: number; webArgs: string[]; publicHost?: string };
 export type ServiceCommand = Install | { kind: "uninstall" } | { kind: "status" } | { kind: "logs" };
 
-export type ServiceSpec = { label: string; bun: string; repo: string; port: number; webArgs: string[]; log: string; publicHost?: string };
+/** `bun` is the runtime that runs `entry` (src/cli.ts in a checkout, the bundle in the package): Bun, or Node. */
+export type ServiceSpec = { label: string; bun: string; repo: string; entry?: string; port: number; webArgs: string[]; log: string; publicHost?: string };
 
 /** A host name a tunnel serves the page at, like rolepick.example.com: lower case, two labels at least, no port. */
 export function publicHostProblem(h: string): string | undefined {
@@ -80,7 +82,7 @@ const xml = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replac
 
 /** The LaunchAgent. No environment is copied from the shell, so no key can end up in it. */
 export function plist(s: ServiceSpec): string {
-  const args = [s.bun, join(s.repo, "src/cli.ts"), "web", ...s.webArgs].map((a) => `    <string>${xml(a)}</string>`).join("\n");
+  const args = [s.bun, s.entry ?? join(s.repo, "src/cli.ts"), "web", ...s.webArgs].map((a) => `    <string>${xml(a)}</string>`).join("\n");
   return `<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
@@ -146,8 +148,8 @@ function paths() {
 type Paths = ReturnType<typeof paths>;
 
 function launchctl(...args: string[]) {
-  const r = Bun.spawnSync(["launchctl", ...args], { stdout: "pipe", stderr: "pipe" });
-  return { ok: r.exitCode === 0, out: r.stdout.toString(), err: r.stderr.toString().trim() };
+  const r = spawnSync(["launchctl", ...args]);
+  return { ok: r.exitCode === 0, out: r.stdout, err: r.stderr.trim() };
 }
 
 const state = (target: string) => {
@@ -157,8 +159,8 @@ const state = (target: string) => {
 
 async function portFree(port: number): Promise<boolean> {
   try {
-    const s = Bun.serve({ hostname: "127.0.0.1", port, fetch: () => new Response() });
-    await s.stop(true);
+    const s = await serve({ hostname: "127.0.0.1", port, fetch: () => new Response() });
+    await s.stop();
     return true;
   } catch {
     return false;
@@ -166,7 +168,7 @@ async function portFree(port: number): Promise<boolean> {
 }
 
 async function answers(url: string, ms: number): Promise<boolean> {
-  for (const end = Date.now() + ms; Date.now() < end; await Bun.sleep(250)) {
+  for (const end = Date.now() + ms; Date.now() < end; await sleep(250)) {
     try {
       if ((await fetch(url, { signal: AbortSignal.timeout(1000) })).ok) return true;
     } catch {}
@@ -242,7 +244,7 @@ const COMMANDS: { [K in ServiceCommand["kind"]]: (p: Paths, c: Extract<ServiceCo
     }
 
     const url = `http://localhost:${command.port}`;
-    const text = plist({ label: p.label, bun: process.execPath, repo: REPO, port: command.port, webArgs: command.webArgs, log: p.log, publicHost: command.publicHost });
+    const text = plist({ label: p.label, bun: process.execPath, repo: REPO, entry: ENTRY, port: command.port, webArgs: command.webArgs, log: p.log, publicHost: command.publicHost });
     const before = state(p.target);
     const old = existsSync(p.plist) ? readFileSync(p.plist, "utf8") : undefined;
     if (before.kind === "running" && old === text) {
@@ -261,7 +263,7 @@ const COMMANDS: { [K in ServiceCommand["kind"]]: (p: Paths, c: Extract<ServiceCo
     // Right after a bootout launchd can refuse the label for a moment.
     let loaded = launchctl("bootstrap", p.domain, p.plist);
     for (let i = 0; !loaded.ok && i < 10; i++) {
-      await Bun.sleep(300);
+      await sleep(300);
       loaded = launchctl("bootstrap", p.domain, p.plist);
     }
     if (!loaded.ok) {

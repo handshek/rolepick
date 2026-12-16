@@ -7,6 +7,7 @@ import { wrapLanguageModel, type LanguageModel, type LanguageModelUsage } from "
 import { existsSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
+import { sleep as pause } from "./runtime.ts";
 
 export const DEFAULT_MODEL = "claude-haiku-5-5";
 
@@ -104,7 +105,7 @@ export function isBusy(e: unknown): boolean {
 }
 
 /** Runs a call through the gate; when the API says it's busy, waits (1s, 2s, 4s… up to ~1 minute) and tries again. */
-export async function gated<T>(gate: Gate, f: () => PromiseLike<T>, sleep = (ms: number) => Bun.sleep(ms)): Promise<T> {
+export async function gated<T>(gate: Gate, f: () => PromiseLike<T>, sleep = (ms: number) => pause(ms)): Promise<T> {
   for (let wait = 1000; ; wait *= 2) {
     try {
       return await gate.run(f);
