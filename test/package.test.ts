@@ -22,11 +22,18 @@ test("src/ loads only what the package installs: a devDependency is there only t
   expect(wrong).toEqual([]);
 });
 
+test("the owner's profile.json is not in the package: someone who installs it is asked for their own (profile.ts)", () => {
+  expect(pkg.files).not.toContain("profile.json");
+  expect(pkg.files.some((f: string) => /profile|runs|data|\.cache|\.env|\.key/.test(f))).toBe(false);
+});
+
 test("the package ships the launcher, the source, the built page and the picked boards, and names both commands", () => {
   expect(pkg.name).toBe("rolepick");
   expect(pkg.private).toBeUndefined();
   expect(pkg.bin).toEqual({ rolepick: "bin/rolepick.js", "job-screener": "bin/rolepick.js" });
-  expect(pkg.files).toEqual(expect.arrayContaining(["bin/", "src/", "dist/web/", "boards.json", "profile.json"]));
+  expect(pkg.files).toEqual(["bin/", "src/", "dist/web/", "boards.json"]);
+  expect(pkg.license).toBe("MIT");
+  expect(readFileSync(join(REPO, "LICENSE"), "utf8")).toStartWith("MIT License");
   expect(pkg.scripts.prepack).toContain("build-page");
   expect(pkg.dependencies.bun).toMatch(/^\d+\.\d+\.\d+$/);
 });

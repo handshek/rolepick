@@ -318,7 +318,7 @@ async function collectFromCache(): Promise<{ postings: Posting[]; counts: Record
 /** Reads each board again (first page, plus one more where it pages), through the repo's own reader. */
 async function freshScrape(): Promise<{ postings: Posting[]; credits: number; balance?: number; log: string[] }> {
   const boards = JSON.parse(readFileSync("boards.json", "utf8")) as { name: string; url: string }[];
-  const profile = JSON.parse(readFileSync("profile.json", "utf8")) as Profile;
+  const profile = JSON.parse(readFileSync("profile.example.json", "utf8")) as Profile;
   const budget = new Budget(CREDITS);
   const web = new ContextWeb(budget);
   const runUsage = new Usage(READ_MODEL);

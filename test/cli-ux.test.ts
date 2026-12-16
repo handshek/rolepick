@@ -109,18 +109,18 @@ test("a cut reason keeps the end of its quote, where the deciding words are (liv
 });
 
 test("--role picks the role for one run; levels, location and pay stay from the profile", () => {
-  const r = parseOptions(["--role", "AI engineer", "--role", "ML engineer"]);
+  const r = parseOptions(["--role", "AI engineer", "--role", "ML engineer"], process.cwd(), "profile.example.json");
   expect(r).toMatchObject({ ok: true, opts: { roles: ["AI engineer", "ML engineer"], profile: { roles: ["AI engineer", "ML engineer"] } } });
   const p = r.ok ? r.opts.profile : undefined;
-  expect(p?.notLevels.length).toBeGreaterThan(0);
-  expect(p?.location).toContain("India");
+  expect(p?.notLevels).toEqual(["intern"]);
+  expect(p?.location).toBe("Remote in Canada");
   expect(parseOptions(["--role", " "])).toEqual({ ok: false, error: '--role needs a role, like --role "AI engineer"' });
   expect(parseOptions([])).toMatchObject({ ok: true, opts: { roles: undefined } });
 });
 
 test("--country picks the place for one run: new ids, old ids and names; remote unless the profile says otherwise", () => {
   const where = (...a: string[]) => {
-    const r = parseOptions(a);
+    const r = parseOptions(a, process.cwd(), "profile.example.json");
     return r.ok ? r.opts.profile.where : "error" in r ? r.error : "usage";
   };
   expect(where("--country", "de")).toEqual({ workplaces: ["remote"], regions: ["de"] });

@@ -8,6 +8,7 @@ import { homedir } from "node:os";
 import type { Profile } from "./types.ts";
 import { DEFAULT_MODEL, defaultModel } from "./llm.ts";
 import { cleanWhere, findRegion, type Region } from "./search.ts";
+import { starterProfile } from "./profile.ts";
 
 export type Options = {
   /** A pasted link; none means "open the board checklist". */
@@ -23,6 +24,8 @@ export type Options = {
   model: string;
   /** --model was given. Without it the model follows the keys saved (see defaultModel). */
   modelSet: boolean;
+  /** No profile yet (an installed RolePick before its first terminal run) and no --role: the terminal asks first. */
+  needsProfile: boolean;
   profile: Profile;
   fresh: boolean;
   cacheOnly: boolean;
@@ -46,7 +49,7 @@ export function dataDir(env: Record<string, string | undefined> = process.env, r
 }
 export const DATA = dataDir();
 
-/** The profile used without --profile: the data folder's, else the one that ships with the app. */
+/** The profile used without --profile: the data folder's, else a checkout's own. An installed package ships none. */
 export const profileFile = (data = DATA, repo = REPO) => (existsSync(join(data, "profile.json")) ? join(data, "profile.json") : join(repo, "profile.json"));
 
 /** A path under the home folder written from ~, as a person would type it. */
@@ -62,6 +65,7 @@ Usage: rolepick                     choose the terminal or the browser
                                     a crash, or Ctrl+C twice
        rolepick web                 the same in a page at http://localhost:4317
        rolepick keys                change the keys saved on this computer
+       rolepick profile             change the roles and countries to look for
        rolepick service             keep that page running from login
                                     (rolepick service --help)
 
@@ -116,7 +120,7 @@ function profileProblem(p: unknown): string | undefined {
 }
 
 /** `cwd` is where the command was run, for a relative --profile; the default profile is profileFile()'s. */
-export function parseOptions(argv: string[], cwd = process.cwd()): Parsed {
+export function parseOptions(argv: string[], cwd = process.cwd(), defaultProfile = profileFile()): Parsed {
   let parsed;
   try {
     parsed = parseArgs({
@@ -154,23 +158,30 @@ export function parseOptions(argv: string[], cwd = process.cwd()): Parsed {
     n[k] = Number(raw);
   }
 
-  const file = v.profile ? resolve(cwd, v.profile as string) : profileFile();
-  let text: string;
-  try {
-    text = readFileSync(file, "utf8");
-  } catch {
-    return { ok: false, error: `can't read the profile ${file}` };
-  }
+  const file = v.profile ? resolve(cwd, v.profile as string) : defaultProfile;
+  // An installed RolePick has no profile until its first terminal run asks (profile.ts): until then, one that says
+  // nothing about the person, and the terminal asks before it runs.
+  const none = !v.profile && !existsSync(file);
   let profile: Profile;
-  try {
-    profile = JSON.parse(text);
-  } catch {
-    return { ok: false, error: `the profile ${file} isn't valid JSON` };
+  if (none) profile = starterProfile();
+  else {
+    let text: string;
+    try {
+      text = readFileSync(file, "utf8");
+    } catch {
+      return { ok: false, error: `can't read the profile ${file}` };
+    }
+    try {
+      profile = JSON.parse(text);
+    } catch {
+      return { ok: false, error: `the profile ${file} isn't valid JSON` };
+    }
   }
   // --role replaces the profile's roles for this run only; levels, place and pay stay.
   const roles = ((v.role as string[] | undefined) ?? []).map((r) => r.trim()).filter(Boolean);
   if (v.role && !roles.length) return { ok: false, error: `--role needs a role, like --role "AI engineer"` };
   if (roles.length) profile = { ...profile, roles };
+  const needsProfile = none && !roles.length;
   // A place from the profile ("where", old ids like "india" included) is cleaned; --country replaces its places.
   if (profile && typeof profile === "object" && "where" in profile) profile = { ...profile, where: cleanWhere(profile.where ?? {}) };
   const typed = ((v.country as string[] | undefined) ?? []).flatMap((c) => c.split(",")).map((c) => c.trim()).filter(Boolean);
@@ -184,7 +195,7 @@ export function parseOptions(argv: string[], cwd = process.cwd()): Parsed {
     }
     profile = { ...profile, where: cleanWhere({ workplaces: profile.where?.workplaces.length ? profile.where.workplaces : ["remote"], regions }) };
   }
-  const bad = profileProblem(profile);
+  const bad = needsProfile ? undefined : profileProblem(profile);
   if (bad) return { ok: false, error: `the profile ${file} needs ${bad}` };
 
   return {
@@ -200,6 +211,7 @@ export function parseOptions(argv: string[], cwd = process.cwd()): Parsed {
       concurrency: n.concurrency!,
       model: (v.model as string | undefined) ?? defaultModel(),
       modelSet: v.model !== undefined,
+      needsProfile,
       profile,
       fresh: !!v.fresh,
       cacheOnly: !!v["cache-only"],

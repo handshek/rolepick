@@ -21,7 +21,7 @@ const { values } = parseArgs({
     verbose: { type: "boolean", default: false },
   },
 });
-const profile = JSON.parse(readFileSync("profile.json", "utf8")) as Profile;
+const profile = JSON.parse(readFileSync("profile.example.json", "utf8")) as Profile;
 const filler = (n: number) => "We build delightful tools for teams. Our stack is React, TypeScript and Node. ".repeat(n);
 
 /** expect: the right bucket, or the buckets that are all acceptable (e.g. "not apply" = skip or maybe). `where`: the search (default remote from India). */

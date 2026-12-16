@@ -14,10 +14,11 @@ That's all: no clone, no hosting. It needs [Node](https://nodejs.org) 18 or late
 
 The first run asks for two keys, with a link to create each: a [Context.dev](https://context.dev/dashboard) key (it reads the job pages) and a model key, [Anthropic](https://platform.claude.com/settings/keys) or [OpenRouter](https://openrouter.ai/keys) (it sorts the jobs). Input is masked. Each key is checked with a free call to its own provider, saved only on your computer (`~/.config/context-dev/account1.key`, `~/.config/job-screener/anthropic.key` or `openrouter.key`, file mode 600), and sent only to that provider. A key already set in the terminal (`CONTEXT_DEV_API_KEY`, `ANTHROPIC_API_KEY`, `OPENROUTER_API_KEY`) is never asked for. Without a terminal (a script, CI), nothing is asked: it names the variables to set. Every run spends your own credits.
 
-Then it asks where to run: **Run in the terminal** (the board checklist below) or **Open in the browser** (the web page, on a free port from 4317, opened for you). Runs, the page cache and your boards go to `~/.rolepick/`, with a copy of the profile to edit (`~/.rolepick/profile.json`).
+Then it asks where to run: **Run in the terminal** (the board checklist below) or **Open in the browser** (the web page, on a free port from 4317, opened for you). The page asks for roles and place on every search. The terminal asks once, the first time: the roles you want and the countries you can work remotely from, from the same lists as the page (type to search, space or enter ticks). They're saved in `~/.rolepick/profile.json`, with runs, the page cache and your boards.
 
 ```sh
 npx rolepick keys                    # change the saved keys (enter keeps one)
+npx rolepick profile                 # change the roles and countries the terminal looks for
 npx rolepick web                     # straight to the page
 npx rolepick screen                  # straight to the board checklist in the terminal
 npx rolepick <board-link>            # one board you paste
@@ -27,7 +28,7 @@ npx rolepick --help
 
 Words after `rolepick` skip the question. `job-screener` is the same command. `ROLEPICK_HOME` puts the data somewhere other than `~/.rolepick`, and `BROWSER` names the program that opens the page (`BROWSER=none` leaves it closed).
 
-Your needs live in [`profile.json`](profile.json): target roles and levels, how to treat pay. The terminal looks for jobs you can do remotely from India, unless the profile has a `where` or you pass `--country`; the web page asks where (below).
+In a clone, your needs live in a local `profile.json`: target roles and levels, how to treat pay. The terminal looks for jobs you can do remotely from India, unless the profile has a `where` or you pass `--country`; the web page asks where (below).
 
 ### Where you want to work
 
