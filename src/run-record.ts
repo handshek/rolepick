@@ -21,6 +21,8 @@ import type { LevelId } from "./levels.ts";
 import type { Where } from "./search.ts";
 import { writeAtomic } from "./web.ts";
 import { urlKey } from "./verify.ts";
+import { spawnSync } from "./runtime.ts";
+import { randomUUID } from "node:crypto";
 
 /** What the run was asked to do: enough to run it again in another process. */
 export type RunAsk = {
@@ -82,8 +84,8 @@ const SPEND = "spend.json";
  */
 export function startedAt(pid: number): string | undefined {
   try {
-    const r = Bun.spawnSync(["ps", "-o", "lstart=,command=", "-p", String(pid)], { env: { ...process.env, LC_ALL: "C", TZ: "UTC" } });
-    const out = r.stdout.toString().trim();
+    const r = spawnSync(["ps", "-o", "lstart=,command=", "-p", String(pid)], { env: { ...process.env, LC_ALL: "C", TZ: "UTC" } });
+    const out = r.stdout.trim();
     return r.exitCode === 0 && out ? out : undefined;
   } catch {
     return undefined;
@@ -91,7 +93,7 @@ export function startedAt(pid: number): string | undefined {
 }
 
 let me: Owner | undefined;
-const thisProcess = (): Owner => (me ??= { pid: process.pid, started: startedAt(process.pid), id: crypto.randomUUID() });
+const thisProcess = (): Owner => (me ??= { pid: process.pid, started: startedAt(process.pid), id: randomUUID() });
 
 /** Whether the owner is still there: its pid is in use, by the process that started then. */
 export function alive(owner: Owner): boolean {

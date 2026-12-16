@@ -12,6 +12,7 @@ import type { Budget } from "./web.ts";
 import type { Usage } from "./llm.ts";
 import type { Bucket } from "./types.ts";
 import { badge, cut, cutReason, jobName, noControls, shortReason, wrap, type Colors } from "./format.ts";
+import { stringWidth } from "./runtime.ts";
 
 /** Where the view draws: stderr, or a fake terminal in tests. */
 type Out = { write(s: string): unknown; isTTY?: boolean; columns?: number; rows?: number };
@@ -278,7 +279,7 @@ export class LiveView {
       const time = s.t0 && s.status !== "running" ? c.dim(`  ${secs((s.t1 ?? now) - s.t0)}`) : "";
       out.push(` ${icon(s.status)} ${pad(s.status === "pending" ? c.dim(s.label) : s.label, 10)} ${s.status === "pending" ? "" : c.dim(s.detail)}${time}`);
       if (key === "board" && this.boards.size) {
-        const w = Math.min(36, Math.max(...[...this.boards.keys()].map((n) => Bun.stringWidth(n))));
+        const w = Math.min(36, Math.max(...[...this.boards.keys()].map((n) => stringWidth(n))));
         for (const [n, r] of this.boards) out.push(`     ${icon(r.status)} ${pad(cut(n, w), w)}  ${r.status === "failed" ? c.red(r.detail) : c.dim(r.detail)}`);
       }
       if (key !== "checks") continue;
@@ -293,7 +294,7 @@ export class LiveView {
         shown = jobs.filter((j) => keep.has(j));
       }
       // A narrow screen cuts the job's name before its step or reason ("reading boards.greenhouse.io", "Not remote…").
-      const nameW = Math.max(10, Math.min(42, (this.out.columns || 100) - 1 - 15 - 24, Math.max(...shown.map((j) => Bun.stringWidth(name(j))))));
+      const nameW = Math.max(10, Math.min(42, (this.out.columns || 100) - 1 - 15 - 24, Math.max(...shown.map((j) => stringWidth(name(j))))));
       for (const j of shown) {
         const label = cut(name(j), nameW).padEnd(nameW);
         if (j.status === "waiting") out.push(`   ${c.dim("·")}         ${c.dim(label)}`);
@@ -350,12 +351,12 @@ export function short(u: string, n = 70) {
 
 /** Pad by visible width (ignores color codes). */
 function pad(s: string, w: number) {
-  return s + " ".repeat(Math.max(0, w - Bun.stringWidth(s)));
+  return s + " ".repeat(Math.max(0, w - stringWidth(s)));
 }
 
 /** Cut a colored line to the terminal width so a wrapped line can't break the redraw. */
 export function fit(s: string, w: number) {
-  if (Bun.stringWidth(s) <= w) return s;
+  if (stringWidth(s) <= w) return s;
   let out = "";
   let width = 0;
   for (let i = 0; i < s.length; ) {
@@ -366,7 +367,7 @@ export function fit(s: string, w: number) {
       continue;
     }
     const ch = String.fromCodePoint(s.codePointAt(i)!);
-    const cw = Bun.stringWidth(ch);
+    const cw = stringWidth(ch);
     if (width + cw > w - 1) break;
     out += ch;
     width += cw;

@@ -19,6 +19,7 @@ import { LiveRun } from "./live-run.ts";
 import { buildIdOf, buildPage, DIST, PAGE_SOURCE, pageFile, PREBUILT } from "./page.ts";
 import { openBrowser } from "./open.ts";
 import { PUBLIC_HOST_ENV, publicHostProblem } from "./service.ts";
+import { serve as listen, sleep, type Server } from "./runtime.ts";
 
 const PORT = 4317;
 
@@ -33,14 +34,15 @@ export async function serve(o: Options, deps: { session?: Session; build?: boole
   else app.run.findInterrupted();
   // A restart asks for the port the page is already open on; the old process may still hold it for a moment.
   const fixed = Number(process.env.JOB_SCREENER_PORT) || undefined;
-  let server: ReturnType<typeof Bun.serve> | undefined;
+  let server: Server | undefined;
   for (let port = fixed ?? deps.port ?? PORT, tries = 0; !server; tries++) {
     try {
-      server = Bun.serve({ hostname: "127.0.0.1", port, idleTimeout: 0, fetch: (req) => app.handle(req, dist, port) });
+      const at = port;
+      server = await listen({ hostname: "127.0.0.1", port, fetch: (req) => app.handle(req, dist, at) });
     } catch (e) {
       if (fixed) {
         if (tries >= 30) throw e;
-        await Bun.sleep(100);
+        await sleep(100);
         continue;
       }
       if (port >= (deps.port ?? PORT) + 10 || deps.port === 0) throw e;
