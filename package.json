@@ -2,6 +2,21 @@
   "name": "rolepick",
   "version": "0.1.0",
   "description": "Finds jobs worth applying to: reads job boards, checks the jobs that fit you, and sorts them into Apply, Maybe and Skip with quotes from each posting.",
+  "keywords": [
+    "jobs",
+    "job-search",
+    "job-board",
+    "remote-jobs",
+    "cli",
+    "agent",
+    "llm",
+    "context.dev"
+  ],
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/handshek/job-screener.git"
+  },
   "type": "module",
   "bin": {
     "rolepick": "bin/rolepick.js",
@@ -11,8 +26,7 @@
     "bin/",
     "src/",
     "dist/web/",
-    "boards.json",
-    "profile.json"
+    "boards.json"
   ],
   "engines": {
     "node": ">=18"

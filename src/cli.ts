@@ -4,11 +4,13 @@
 // rolepick web: the same, in a page on this computer.
 // rolepick resume [run folder]: pick up a run whose process died (its terminal closed, a crash).
 // rolepick keys: change the keys saved on this computer (keys.ts).
+// rolepick profile: change the roles and countries the terminal looks for (profile.ts).
 // rolepick service install|uninstall|status|logs: keep the page running from login (see service.ts).
 // (job-screener is the same command, and `bun run screen …` inside the repo.) Runs from any folder; files stay in
 // the data folder: the repo for a checkout, ~/.rolepick for an installed package (options.ts).
 
-import { copyFileSync, existsSync, mkdirSync, readFileSync, watch } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, watch } from "node:fs";
+import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { createColors } from "picocolors";
 import { allBoards, loadSaved, pickedBoards, saveSaved, type BoardRef } from "./boards.ts";
@@ -20,7 +22,9 @@ import { LiveView } from "./ui.ts";
 import { DATA, parseOptions, REPO, USAGE, type Options } from "./options.ts";
 import { SAVED, Session } from "./session.ts";
 import { runCap } from "./estimate.ts";
-import { DEFAULT_WHERE, phrases, type Where } from "./search.ts";
+import { cleanWhere, DEFAULT_WHERE, phrases, type Region, type Where } from "./search.ts";
+import { askProfile, saveProfile, withAnswers } from "./profile.ts";
+import type { Profile } from "./types.ts";
 import { resumable } from "./past-runs.ts";
 import type { RunReport } from "./run.ts";
 import { parseService, runService, runsAsService, SERVICE_USAGE } from "./service.ts";
@@ -42,6 +46,7 @@ const tty = !!process.stdin.isTTY && !!process.stderr.isTTY;
 const color = !("NO_COLOR" in process.env);
 const io = { input: process.stdin, out: process.stderr };
 if (argv[0] === "keys") await changeKeys();
+if (argv[0] === "profile") await changeProfile();
 
 // `rolepick` alone, at a terminal, asks where to run. Any word or option after it says, and skips the question.
 const asks = argv.length === 0 && tty && !process.env.JOB_SCREENER_WORKER;
@@ -66,6 +71,7 @@ useDataFolder();
 if (resumeMode) await resumeRun();
 if (!process.env.JOB_SCREENER_WORKER) await askForKeys(o);
 if (asks) webMode = (await chooseWhere()) === "browser";
+if (!webMode && o.needsProfile) await askForProfile(o);
 
 // Missing keys fail here, before anything starts, as one line.
 let session: Session;
@@ -225,15 +231,61 @@ function nextChange(dir: string): Promise<void> {
   });
 }
 
-/**
- * Runs, data/ and the page cache are written in the data folder, wherever the command was typed. An installed
- * package gets its own copy of the profile there, to edit.
- */
+/** Runs, data/ and the page cache are written in the data folder, wherever the command was typed. */
 function useDataFolder() {
   mkdirSync(DATA, { recursive: true });
-  const profile = join(DATA, "profile.json");
-  if (DATA !== REPO && !existsSync(profile)) copyFileSync(join(REPO, "profile.json"), profile);
   process.chdir(DATA);
+}
+
+/** The first terminal run of an installed RolePick: the roles and countries to look for, saved in the data folder. */
+async function askForProfile(o: Options) {
+  if (!tty) {
+    console.error(`✖ No profile yet. Run rolepick profile in a terminal, or pass --role "AI engineer" (and --country de).`);
+    process.exit(2);
+  }
+  const a = await askOrQuit({ roles: [], regions: [] });
+  const p = withAnswers(undefined, a);
+  saveProfile(join(DATA, "profile.json"), p);
+  const countryGiven = optArgs.some((x) => /^--country(=|$)/.test(x));
+  o.profile = countryGiven ? { ...p, where: o.profile.where } : p;
+  o.needsProfile = false;
+  process.stderr.write(`\n ${createColors(color).green("✔")} Saved. ${createColors(color).dim("rolepick profile changes it.")}\n`);
+}
+
+/** `rolepick profile`: the roles and countries again, the saved ones ticked. Everything else in the profile stays. */
+async function changeProfile(): Promise<never> {
+  if (argv.length > 1) {
+    console.error(`✖ rolepick profile takes nothing after it, got "${argv.slice(1).join(" ")}"`);
+    process.exit(2);
+  }
+  if (!tty) {
+    console.error("✖ rolepick profile asks in a terminal. In a script, pass --role and --country, or --profile FILE.");
+    process.exit(2);
+  }
+  const file = join(DATA, "profile.json");
+  let now: Profile | undefined;
+  try {
+    now = existsSync(file) ? (JSON.parse(readFileSync(file, "utf8")) as Profile) : undefined;
+  } catch {
+    console.error(`✖ ${file} isn't valid JSON. Fix it or remove it, then run rolepick profile again.`);
+    process.exit(2);
+  }
+  // A profile with no "where" has always meant remote from India (DEFAULT_WHERE).
+  const a = await askOrQuit({ roles: now?.roles ?? [], regions: now ? cleanWhere(now.where ?? DEFAULT_WHERE).regions : [] });
+  mkdirSync(DATA, { recursive: true });
+  saveProfile(file, withAnswers(now, a));
+  process.stderr.write(`\n ${createColors(color).green("✔")} Saved to ${file.replace(homedir(), "~")}.\n`);
+  process.exit(0);
+}
+
+async function askOrQuit(now: { roles: string[]; regions: Region[] }) {
+  try {
+    return await askProfile(io, now, color);
+  } catch (e) {
+    if (!(e instanceof Quit)) throw e;
+    process.stderr.write(" Nothing saved.\n");
+    process.exit(130);
+  }
 }
 
 /** The keys this run is missing, asked for at a terminal. A script gets one line naming the variables to set. */
