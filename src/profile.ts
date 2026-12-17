@@ -8,7 +8,7 @@ import type { Profile } from "./types.ts";
 import { ROLE_GROUPS } from "./role-list.ts";
 import { AREAS, cleanWhere, REGIONS, type Region, type Where } from "./search.ts";
 import { KeyReader, Quit, type KeyIO } from "./keys.ts";
-import { writeAtomic } from "./web.ts";
+import { writeAtomic } from "./write-atomic.ts";
 import { fit } from "./ui.ts";
 
 /** A profile that says nothing about the person: their roles, any level, remote from their countries. */

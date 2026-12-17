@@ -19,7 +19,7 @@ import type { BoardRun } from "./run.ts";
 import type { SeenEntry } from "./seen.ts";
 import type { LevelId } from "./levels.ts";
 import type { Where } from "./search.ts";
-import { writeAtomic } from "./web.ts";
+import { writeAtomic } from "./write-atomic.ts";
 import { urlKey } from "./verify.ts";
 import { spawnSync } from "./runtime.ts";
 import { randomUUID } from "node:crypto";
