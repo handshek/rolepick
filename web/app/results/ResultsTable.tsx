@@ -1,7 +1,7 @@
 // The jobs as one table, grouped under a header per verdict. A view of the verdicts, a search and a board narrow it;
 // a row opens the job in the drawer.
 
-import { useMemo, useState, type KeyboardEvent, type MouseEvent } from "react";
+import { useMemo, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
 import type { Bucket, CheckId } from "../../../src/types.ts";
 import { cn } from "@/lib/quartz/utils";
 import { Button } from "@/components/quartz/ui/button";
@@ -19,6 +19,9 @@ import { ApplyLink, Boards, boardsOf, GroupTitle, GROUPS, JobSheet, SaveButton, 
 export type View = "act" | Bucket;
 
 const VIEWS: { view: View; label: string; buckets: Bucket[] }[] = [{ view: "act", label: "To act on", buckets: ["apply", "maybe"] }, ...GROUPS.map((g) => ({ view: g.bucket, label: g.title, buckets: [g.bucket] }))];
+
+/** What a view with no jobs says when no search or board narrowed it. */
+const NONE: Record<View, string> = { act: "No jobs to act on", apply: "No jobs to apply to", maybe: "No jobs to ask about", skip: "No skipped jobs" };
 
 /** `board` is a board's full name ("We Work Remotely · Front-end"); null is every board. */
 export type Filter = { view: View; query: string; board: string | null };
@@ -55,7 +58,21 @@ export function ResultsTable({ rows, checks, from }: { rows: Row[]; checks: Chec
 
   const boards = useMemo(() => [...new Set(rows.flatMap(boardsOf))].sort((a, b) => a.localeCompare(b)), [rows]);
   const pay = rows.some((r) => r.pay);
-  const table = { checks, pay, from, query: filter.query.trim() || undefined };
+  const table = { checks, pay, from };
+  const empty =
+    query.trim() || board !== null ? (
+      <TableEmpty
+        title="No jobs match"
+        query={query.trim() || undefined}
+        action={
+          <Button variant="secondary" size="sm" onClick={() => setFilter({ view, query: "", board: null })}>
+            Clear filters
+          </Button>
+        }
+      />
+    ) : (
+      <TableEmpty title={NONE[view]} />
+    );
 
   return (
     <div className="flex flex-col gap-3">
@@ -78,10 +95,10 @@ export function ResultsTable({ rows, checks, from }: { rows: Row[]; checks: Chec
 
       {/* The frame shown stretches to the cell, so its edge stays put too, not only what's under it. */}
       <div className="grid *:col-start-1 *:row-start-1">
-        <JobsTable {...table} fill groups={groupsFor(view)} selectedId={selectedId} onOpen={setSelectedId} onClear={() => setFilter(firstFilter(rows))} />
+        <JobsTable {...table} fill groups={groupsFor(view)} empty={empty} selectedId={selectedId} onOpen={setSelectedId} />
         {sizers.map((v) => (
           <div key={v} data-sizer={v} aria-hidden="true" inert className="pointer-events-none invisible">
-            <JobsTable {...table} groups={groupsFor(v)} selectedId={null} onOpen={() => {}} onClear={() => {}} />
+            <JobsTable {...table} groups={groupsFor(v)} empty={empty} selectedId={null} onOpen={() => {}} />
           </div>
         ))}
       </div>
@@ -104,7 +121,7 @@ const FOLD = { xl: "max-xl:w-0 max-xl:px-0 *:max-xl:hidden", md: "max-md:w-0 max
  * One view's jobs. The layout is fixed and every column but Job has a width, so the table always fits the page
  * and Job takes what's left. Below xl, Board and Pay fold into the Job cell; below md, the checks do too.
  */
-function JobsTable({ groups, checks, pay, from, query, fill, selectedId, onOpen, onClear }: { groups: Group[]; checks: CheckColumn[]; pay: boolean; from?: SavedFrom; query?: string; fill?: boolean; selectedId: string | null; onOpen: (id: string) => void; onClear: () => void }) {
+function JobsTable({ groups, checks, pay, from, empty, fill, selectedId, onOpen }: { groups: Group[]; checks: CheckColumn[]; pay: boolean; from?: SavedFrom; empty: ReactNode; fill?: boolean; selectedId: string | null; onOpen: (id: string) => void }) {
   const columns = 3 + checks.length + (pay ? 1 : 0);
   return (
     <Table aria-label="Jobs" className="table-fixed" frameClassName={fill ? "h-full" : undefined}>
@@ -145,17 +162,7 @@ function JobsTable({ groups, checks, pay, from, query, fill, selectedId, onOpen,
       {!groups.length && (
         <TableBody>
           <tr>
-            <td colSpan={columns}>
-              <TableEmpty
-                title="No jobs match"
-                query={query}
-                action={
-                  <Button variant="secondary" size="sm" onClick={onClear}>
-                    Clear filters
-                  </Button>
-                }
-              />
-            </td>
+            <td colSpan={columns}>{empty}</td>
           </tr>
         </TableBody>
       )}
