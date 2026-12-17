@@ -11,25 +11,22 @@ import { contextAround } from "./verify.ts";
 import { DEFAULT_WHERE, type Where } from "./search.ts";
 
 export async function judge(c: Candidate, out: AgentOutput, model: LanguageModel, usage: Usage, trace: (e: Omit<TraceEvent, "t">) => void = () => {}, where: Where = DEFAULT_WHERE): Promise<JobResult> {
-  const r = toResult(c, out, undefined, where);
+  // `basis` holds only the quotes the bucket rests on: not a tag, a board's apply button or a conflict the rules set aside.
+  const { bucket, basis } = decide(out.claims, c.job, where);
 
-  if (r.bucket === "apply") {
-    // Only the quotes the apply rests on: not a tag or a board's apply button the rules set aside.
-    const { basis } = decide(out.claims, c.job, where);
+  if (bucket === "apply") {
     trace({ job: c.job.url, kind: "quote_check_start" });
     const qc = await quotesSupport(basis, model, usage, "meets", undefined, where);
     trace({ job: c.job.url, kind: "quote_check", side: "meets", ...qc });
-    return qc.ok ? r : toResult(c, out, { bucket: "maybe", reason: qc.problems.join("; ") }, where);
+    if (!qc.ok) return toResult(c, out, { bucket: "maybe", reason: qc.problems.join("; ") }, where);
   }
 
-  if (r.bucket === "skip") {
-    // Only the conflicts the skip actually rests on, not ones the rules already overruled.
-    const { basis } = decide(out.claims, c.job, where);
+  if (bucket === "skip") {
     trace({ job: c.job.url, kind: "quote_check_start" });
     const qc = await quotesSupport(basis, model, usage, "conflicts", (x) => contextAround(x.quote, out.pages), where);
     trace({ job: c.job.url, kind: "quote_check", side: "conflicts", ok: qc.supported.some(Boolean), problems: qc.problems, supported: qc.supported });
     if (!qc.supported.some(Boolean))
       return toResult(c, out, { bucket: "maybe", reason: `the quote behind Skip doesn't hold up: ${qc.problems.join("; ")}` }, where);
   }
-  return r;
+  return toResult(c, out, undefined, where);
 }
