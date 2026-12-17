@@ -125,11 +125,13 @@ export async function deepCheck(c: Candidate, d: AgentDeps): Promise<AgentOutput
   let modelCalls = 0;
   let challenged = false;
   let final: { claims: Claim[]; summary: string } | undefined;
+  const paidLeft = () => Math.min(d.maxTools - toolCalls, d.web.budget.left);
+  const evidence = () => uniquePages([...(boardListing ? [boardListing] : []), ...pages.values()]);
 
   for (let step = 0; step < d.maxSteps && !final && !d.signal?.aborted; step++) {
-    const paidLeft = Math.min(d.maxTools - toolCalls, d.web.budget.left);
-    const mustFinish = step === d.maxSteps - 1 || paidLeft <= 0;
-    if (mustFinish) messages.push({ role: "user", content: `[app] ${paidLeft <= 0 ? "No paid calls left." : "This is your last turn."} Call finish now with your best answer for every check.` });
+    const outOfCalls = paidLeft() <= 0;
+    const mustFinish = step === d.maxSteps - 1 || outOfCalls;
+    if (mustFinish) messages.push({ role: "user", content: `[app] ${outOfCalls ? "No paid calls left." : "This is your last turn."} Call finish now with your best answer for every check.` });
 
     tr({ kind: "thinking", step });
     const r = await generateText({ model: d.model, system: system(d.profile), messages, tools, toolChoice: "auto", maxOutputTokens: 8_000, abortSignal: d.signal });
@@ -168,13 +170,8 @@ export async function deepCheck(c: Candidate, d: AgentDeps): Promise<AgentOutput
 
       if (call.toolName === "finish") {
         const payload = input as { claims: Claim[]; summary: string };
-        const evidence = [...(boardListing ? [boardListing] : []), ...pages.values()];
-        const verified = verifyClaims(complete(payload.claims), evidence, snippets);
-        // A key check is "open" if none of its claims survived verification as meets/conflicts.
-        const open = (ruleOf(d.profile.where ?? DEFAULT_WHERE).off ? (["live"] as const) : (["location", "live"] as const))
-          .filter((ch) => !verified.some((v) => v.check === ch && v.status !== "unknown"))
-          .map((ch) => verified.find((v) => v.check === ch)!);
-        const leftNow = Math.min(d.maxTools - toolCalls, d.web.budget.left);
+        const open = unsettled(verifyClaims(complete(payload.claims), evidence(), snippets), d.profile.where ?? DEFAULT_WHERE);
+        const leftNow = paidLeft();
         // Stopping policy: push back ONCE if a key check is still open and real budget remains.
         if (!challenged && !mustFinish && open.length && leftNow >= 2) {
           challenged = true;
@@ -250,17 +247,22 @@ export async function deepCheck(c: Candidate, d: AgentDeps): Promise<AgentOutput
     return `[app] Unknown tool ${name}.`;
   }
 
-  const evidence = [...(boardListing ? [boardListing] : []), ...pages.values()];
-  const claims = verifyClaims(complete(final?.claims ?? []), uniquePages(evidence), snippets);
+  const read = evidence();
   const out: AgentOutput = {
-    claims,
+    claims: verifyClaims(complete(final?.claims ?? []), read, snippets),
     summary: final?.summary ?? "The agent ran out of steps before finishing; every check is unknown.",
-    pages: uniquePages(evidence),
+    pages: read,
     snippets,
     stats: { toolCalls, modelCalls, credits: meter.credits, ms: Date.now() - t0, finished: !!final, challenged },
   };
   tr({ kind: "verified", claims: out.claims, stats: out.stats });
   return out;
+}
+
+/** The key checks no claim settled with a quote found on a page: what a push-back names. Only "live" when no place is ticked. */
+function unsettled(verified: VerifiedClaim[], where: Where): VerifiedClaim[] {
+  const key = ruleOf(where).off ? (["live"] as const) : (["location", "live"] as const);
+  return key.filter((ch) => !verified.some((v) => v.check === ch && v.status !== "unknown")).map((ch) => verified.find((v) => v.check === ch)!);
 }
 
 /** Every check gets at least one claim (missing → unknown). Several claims per check are kept: that's how disagreements show up. */
