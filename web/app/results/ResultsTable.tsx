@@ -1,7 +1,7 @@
 // The jobs as one table, grouped under a header per verdict. A view of the verdicts, a search and a board narrow it;
 // a row opens the job in the drawer.
 
-import { useMemo, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
+import { useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
 import type { Bucket, CheckId } from "../../../src/types.ts";
 import { cn } from "@/lib/quartz/utils";
 import { Button } from "@/components/quartz/ui/button";
@@ -42,6 +42,7 @@ const firstFilter = (rows: Row[]): Filter => ({ view: rows.some((r) => r.bucket 
 export function ResultsTable({ rows, checks, from }: { rows: Row[]; checks: CheckColumn[]; from?: SavedFrom }) {
   const [filter, setFilter] = useState<Filter>(() => firstFilter(rows));
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const viewsBox = useSidewaysFade<HTMLDivElement>();
   const selected = selectedId === null ? undefined : rows.find((r) => r.id === selectedId);
 
   const { view, query, board } = filter;
@@ -77,8 +78,8 @@ export function ResultsTable({ rows, checks, from }: { rows: Row[]; checks: Chec
   return (
     <div className="flex flex-col gap-3">
       <div className="flex flex-wrap items-center gap-3">
-        {/* On a phone the four views don't fit: they scroll sideways in their own box. */}
-        <div className="max-sm:max-w-full max-sm:overflow-x-auto">
+        {/* On a phone the four views don't fit: they scroll sideways in their own box, faded where more is behind an edge. */}
+        <div ref={viewsBox} className="fade-x max-sm:max-w-full max-sm:overflow-x-auto">
           <SegmentedControl aria-label="Verdict" value={filter.view} onValueChange={(v) => setFilter({ ...filter, view: v as View })} countMax={rows.length} className="max-w-none">
             {VIEWS.map((v) => (
               <SegmentedControlItem key={v.view} value={v.view} count={narrowed.filter((r) => v.buckets.includes(r.bucket)).length}>
@@ -275,4 +276,30 @@ function BoardOption({ name }: { name: string }) {
       {section && <span className="truncate text-text-3">{section}</span>}
     </span>
   );
+}
+
+/** Quartz's useScrollFade measures only up and down. This is the same for a box that scrolls sideways, for fade-x. */
+function useSidewaysFade<E extends HTMLElement>() {
+  const ref = useRef<E | null>(null);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const update = () => {
+      const start = el.scrollLeft > 1;
+      const end = el.scrollLeft + el.clientWidth < el.scrollWidth - 1;
+      const fade = start && end ? "both" : start ? "start" : end ? "end" : "";
+      if (fade) el.dataset.fade = fade;
+      else delete el.dataset.fade;
+    };
+    update();
+    el.addEventListener("scroll", update, { passive: true });
+    const ro = new ResizeObserver(update);
+    ro.observe(el);
+    for (const child of Array.from(el.children)) ro.observe(child);
+    return () => {
+      el.removeEventListener("scroll", update);
+      ro.disconnect();
+    };
+  }, []);
+  return ref;
 }
