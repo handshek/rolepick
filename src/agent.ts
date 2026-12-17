@@ -218,7 +218,7 @@ export async function deepCheck(c: Candidate, d: AgentDeps): Promise<AgentOutput
       snippets.push(...hits);
       tr({ kind: "tool", tool: "search", query: q, results: hits.length });
       if (!hits.length) return "No results.";
-      // Point out the company's own pages: the answer is usually there, and the agent skipped them (Fly.io).
+      // Point out the company's own pages: the answer is usually there, and the model tends to skip them.
       const mark = (u: string) => (isAtsUrl(u) ? " [the company's own job system: read this first]" : isCompanySource(u, c.job.company) ? " [the company's own site]" : "");
       return hits.map((h, i) => `${i + 1}. ${defang(h.title)} | ${h.url}${mark(h.url)}\n   ${defang(h.description).slice(0, 300)}`).join("\n");
     }

@@ -19,7 +19,7 @@ export const norm = (s: string) =>
     .replace(/[–—]/g, "-")
     .replace(/[*_`#>\[\]()\\|]/g, " ")
     .replace(/\s+/g, " ")
-    // "**Bangalore, Mumbai or Delhi**." must still match "...or Delhi." (live: OpenAI's posting)
+    // "**Bangalore, Mumbai or Delhi**." must still match "...or Delhi."
     .replace(/ ([.,;:!?])/g, "$1")
     .trim();
 
