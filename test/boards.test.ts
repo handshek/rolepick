@@ -295,7 +295,7 @@ describe("the results: what to do, first (live: 'an extremely overwhelming amoun
   const cellsRe = (...cells: string[]) => new RegExp("│\\s*" + cells.map((x) => x.replace(/[.*+?^${}()|[\]\\$]/g, "\\$&")).join("\\s*│\\s*") + "\\s*│");
 
   test("one line of what's ready, then a boxed table: numbered rows to act on, dim skips, links by number", () => {
-    const out = terminal({ ...base, results: [result("apply", "FE", { claims: [claim("Open to candidates from all countries.")] }), result("maybe", "PE", { reasons: ["location not confirmed"], toCheck: "The posting never says where you can work from. Ask whether they hire in India." }), result("skip", "BE"), result("skip", "BE"), result("skip", "QA", { reasons: ['closed: "no longer accepting"'] })] });
+    const out = terminal({ ...base, results: [result("apply", "FE", { claims: [claim("Open to candidates from all countries.")] }), result("maybe", "PE", { reasons: ["location not confirmed: remote from India"], toCheck: "The posting never says where you can work from. Ask whether they hire in India." }), result("skip", "BE"), result("skip", "BE"), result("skip", "QA", { reasons: ['closed: "no longer accepting"'] })] });
     const lines = out.split("\n").filter(Boolean);
     expect(lines[0]).toMatch(/1 to apply to\s+·\s+1 to ask about\s+·\s+2 skipped/); // the BE listed twice counts once
     expect(lines[1]).toMatch(/^ ┌─+┬/);

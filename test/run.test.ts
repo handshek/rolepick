@@ -109,7 +109,7 @@ describe("screenBoard", () => {
     const answers = (says: boolean[]) => scriptedModel(() => [json({ answers: says.map((supports, n) => ({ n, supports, why: supports ? "yes" : "says remote, not where" })) })]).model;
     expect((await quotesSupport(claims, answers([true, false, true]), new Usage("x"))).ok).toBe(true);
     const none = await quotesSupport(claims, answers([false, false, true]), new Usage("x"));
-    expect([none.ok, none.problems]).toEqual([false, ["location: quote doesn't support it (says remote, not where)"]]);
+    expect([none.ok, none.doubts]).toEqual([false, [{ check: "location", why: "says remote, not where" }]]);
   });
 
   test("Ctrl+C keeps the jobs already finished: no new ones start, and the report comes back at once", async () => {

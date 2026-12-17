@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { ground, urlKey, verifyClaims } from "../src/verify.ts";
-import { decide, parsePayUsd, rank } from "../src/verdict.ts";
+import { decide as decideReasons, parsePayUsd, rank } from "../src/verdict.ts";
+import { reasonText } from "../src/reasons.ts";
 import type { VerifiedClaim, JobResult } from "../src/types.ts";
 
 const page = { url: "https://jobs.example.com/a?gh_jid=1", title: "A", markdown: "We are **fully remote**. Candidates must be US citizens only. Apply now — we’re hiring!" };
@@ -64,6 +65,11 @@ describe("quote grounding", () => {
   });
 });
 
+/** decide() with its reasons as the words a person reads, so these tests pin the text too. */
+const decide = (...args: Parameters<typeof decideReasons>) => {
+  const d = decideReasons(...args);
+  return { ...d, reasons: d.reasons.map(reasonText) };
+};
 const vc = (check: VerifiedClaim["check"], status: VerifiedClaim["status"]): VerifiedClaim => ({ check, status, quote: "We hire from anywhere in the world.", note: "", grounding: "grounded", modelStatus: status });
 
 describe("verdict", () => {
@@ -202,15 +208,15 @@ describe("verdict", () => {
     expect(toResult(cand, out([tag])).toCheck).toBe('Only a location tag says you can work from India ("Anywhere in the World"); the posting\'s own text doesn\'t. Ask if they hire in India. Also check it\'s still open.');
     const disagree = [vc("location", "meets"), { ...vc("location", "conflicts"), quote: "Must live in the US." }, vc("live", "meets")];
     expect(toResult(cand, out(disagree)).toCheck).toBe('Two sources disagree on where you can work from ("We hire from anywhere in the world." vs "Must live in the US."). Ask which is right.');
-    expect(toResult(cand, out([vc("location", "meets"), vc("live", "meets")]), { bucket: "maybe", reason: "location: quote doesn't support it (x)" }).toCheck).toBe('The quote saying you can work from India didn\'t hold up on a second look ("We hire from anywhere in the world."). Ask if they hire in India.');
-    expect(toResult(cand, out([vc("location", "meets"), { ...vc("live", "meets"), quote: "Apply right here:" }]), { bucket: "maybe", reason: "live: quote doesn't support it (x)" }).toCheck).toBe('The quote for still open didn\'t hold up on a second look ("Apply right here:"). Open the link to check it\'s still taking applications.');
+    expect(toResult(cand, out([vc("location", "meets"), vc("live", "meets")]), { bucket: "maybe", reason: { code: "apply-quote-failed", doubts: [{ check: "location", why: "x" }] } }).toCheck).toBe('The quote saying you can work from India didn\'t hold up on a second look ("We hire from anywhere in the world."). Ask if they hire in India.');
+    expect(toResult(cand, out([vc("location", "meets"), { ...vc("live", "meets"), quote: "Apply right here:" }]), { bucket: "maybe", reason: { code: "apply-quote-failed", doubts: [{ check: "live", why: "x" }] } }).toCheck).toBe('The quote for still open didn\'t hold up on a second look ("Apply right here:"). Open the link to check it\'s still taking applications.');
     expect(toResult(cand, out([vc("location", "meets"), vc("live", "meets")])).toCheck).toBe(undefined);
     // Saved HN run: Evaboot had "Telecommuting is OK" and "REMOTE worldwide"; show the one that says worldwide.
     const two = [{ ...tag, quote: "Telecommuting is OK" }, { ...tag, quote: "Agentic Python Engineer | REMOTE worldwide" }];
     expect(toResult(cand, out(two)).toCheck).toContain('("Agentic Python Engineer | REMOTE worldwide")');
     // Saved HN run: Fly.io was a Skip whose quote didn't clearly rule India out.
     const flyQuote = "We currently focus our hiring in Australia, Brazil, Canada";
-    expect(toResult(cand, out([{ ...vc("location", "conflicts"), quote: flyQuote }]), { bucket: "maybe", reason: "the quote behind Skip doesn't hold up: remote: quote doesn't support it" }).toCheck).toBe(`It looked like a Skip, but this quote doesn't clearly rule you out: "${flyQuote}". Read it and decide.`);
+    expect(toResult(cand, out([{ ...vc("location", "conflicts"), quote: flyQuote }]), { bucket: "maybe", reason: { code: "skip-quote-failed", doubts: [{ check: "location", why: "x" }] } }).toCheck).toBe(`It looked like a Skip, but this quote doesn't clearly rule you out: "${flyQuote}". Read it and decide.`);
   });
 
   test("Maybes closest to Apply come first: remote and open quoted, then one of them, then neither", () => {
