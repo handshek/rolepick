@@ -16,7 +16,7 @@ import { join } from "node:path";
 import type { Candidate, JobResult, Page } from "./types.ts";
 import type { BoardRef } from "./boards.ts";
 import type { BoardRun } from "./run.ts";
-import type { SeenEntry } from "./seen.ts";
+import { lock, type SeenEntry } from "./seen.ts";
 import type { LevelId } from "./levels.ts";
 import type { Where } from "./search.ts";
 import { writeAtomic } from "./web.ts";
@@ -139,12 +139,19 @@ export function readRun(dir: string, isAlive: (owner: Owner) => boolean = alive)
  * next check appends on a line of its own. Undefined when the run isn't interrupted.
  */
 export function takeOver(dir: string, isAlive: (owner: Owner) => boolean = alive): Extract<RunOnDisk, { status: "interrupted" }> | undefined {
-  const run = readRun(dir, isAlive);
-  if (run?.status !== "interrupted") return undefined;
-  const file = join(dir, CHECKS);
-  if (existsSync(file) && !endsWithNewline(file)) appendFileSync(file, "\n");
-  writeAtomic(join(dir, RECORD), JSON.stringify({ ...run.record, ...thisProcess() } satisfies RunRecord));
-  return run;
+  // Two servers can resume the same run at once. The lock makes the read and the write one step, so the second
+  // reads the first as the run's live owner and leaves it.
+  const unlock = lock(join(dir, "takeover.lock"));
+  try {
+    const run = readRun(dir, isAlive);
+    if (run?.status !== "interrupted") return undefined;
+    const file = join(dir, CHECKS);
+    if (existsSync(file) && !endsWithNewline(file)) appendFileSync(file, "\n");
+    writeAtomic(join(dir, RECORD), JSON.stringify({ ...run.record, ...thisProcess() } satisfies RunRecord));
+    return run;
+  } finally {
+    unlock();
+  }
 }
 
 /** What the run had spent when it stopped: the running spend, else the newest check's, else the drawn shortlist's. */
