@@ -83,11 +83,6 @@ type Keep = { drawn(d: Drawn): void; checked(r: CheckedJob, error?: string): voi
 /** A run picked up again (Resume): its shortlist, if it had drawn one, and the checks that finished. */
 export type Resumed = { startedAt: string; drawn?: Drawn; checks: { result: CheckedJob; error?: string }[] };
 
-/** One pasted link. */
-export function screenBoard(board: string, deps: Deps, o: RunOptions): Promise<RunReport> {
-  return screenBoards([{ name: board, url: board }], deps, o);
-}
-
 /**
  * Several boards, one run: each is read (at once), their jobs pooled, and one shortlist drawn
  * from all of them. A job two boards list is one job. A board that fails doesn't stop the others.
