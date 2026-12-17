@@ -9,12 +9,13 @@
 
 import ContextDev from "context.dev";
 import { createHash } from "node:crypto";
-import { mkdirSync, readFileSync, writeFileSync, appendFileSync, existsSync, renameSync } from "node:fs";
+import { readFileSync, appendFileSync, existsSync } from "node:fs";
 import { homedir } from "node:os";
-import { dirname, join } from "node:path";
+import { join } from "node:path";
 import type { Page, SearchHit } from "./types.ts";
 import { publicFetch } from "./public-fetch.ts";
 import { sleep } from "./runtime.ts";
+import { writeAtomic } from "./write-atomic.ts";
 
 /** Per-job credit counter. The run's Budget is shared by jobs running in parallel, so it can't tell them apart. */
 export type Meter = { credits: number };
@@ -306,14 +307,6 @@ function readCache<T>(file: string): { at: number; value: T } | undefined {
   } catch {
     return undefined;
   }
-}
-
-/** Write to a temp file, then rename: a crash leaves the old file or the new one, never half of one. */
-export function writeAtomic(file: string, text: string) {
-  mkdirSync(dirname(file), { recursive: true });
-  const tmp = `${file}.${process.pid}.tmp`;
-  writeFileSync(tmp, text);
-  renameSync(tmp, file);
 }
 
 /** Where the Context.dev key is saved, under the home folder. `rolepick keys` writes it (keys.ts). */

@@ -16,7 +16,7 @@ import { createColors } from "picocolors";
 import { allBoards, loadSaved, pickedBoards, saveSaved, type BoardRef } from "./boards.ts";
 import { pickBoards } from "./picker.ts";
 import { urlKey } from "./verify.ts";
-import { writeAtomic } from "./web.ts";
+import { writeAtomic } from "./write-atomic.ts";
 import { terminal } from "./report.ts";
 import { LiveView } from "./ui.ts";
 import { DATA, parseOptions, REPO, USAGE, type Options } from "./options.ts";

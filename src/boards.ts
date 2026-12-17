@@ -3,7 +3,7 @@
 
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { writeAtomic } from "./web.ts";
+import { writeAtomic } from "./write-atomic.ts";
 import { isLevel } from "./levels.ts";
 import { cleanRoles, cleanSearch, emptySearch, type Search } from "./search.ts";
 import type { BoardRegion } from "./recommend.ts";
