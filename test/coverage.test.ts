@@ -5,14 +5,14 @@ import { describe, expect, test } from "bun:test";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { screenBoard, type RunReport } from "../src/run.ts";
+import type { RunReport } from "../src/run.ts";
 import { readBoard } from "../src/board.ts";
 import { Usage } from "../src/llm.ts";
 import { parseFeed } from "../src/feed.ts";
 import { terminal } from "../src/report.ts";
 import { Seen } from "../src/seen.ts";
 import { Budget, ContextWeb } from "../src/web.ts";
-import { FakeWeb, json, scriptedModel } from "./fakes.ts";
+import { FakeWeb, json, screenBoard, scriptedModel } from "./fakes.ts";
 
 const profile = { about: "", roles: ["frontend engineer"], levels: ["mid-level"], notLevels: ["senior"], location: "Remote from India", pay: "show it" };
 const opts = { maxJobs: 5, maxPages: 3, maxToolsPerJob: 4, maxStepsPerJob: 6, concurrency: 1 };

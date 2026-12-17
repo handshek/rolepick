@@ -5,12 +5,11 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { RunReport } from "../src/run.ts";
-import { screenBoard } from "../src/run.ts";
 import { terminal } from "../src/report.ts";
 import { cleanUrl, ground } from "../src/verify.ts";
 import { Seen } from "../src/seen.ts";
 import { Budget } from "../src/web.ts";
-import { FakeWeb, json, scriptedModel } from "./fakes.ts";
+import { FakeWeb, json, screenBoard, scriptedModel } from "./fakes.ts";
 
 const profile = { about: "", roles: ["frontend engineer"], levels: ["mid-level"], notLevels: ["senior"], location: "Remote from India", pay: "show it" };
 const base: RunReport = {
