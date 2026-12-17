@@ -64,7 +64,7 @@ export class Seen {
 }
 
 /** Exclusive-create a lock file; a lock older than 10 s was left by a crashed run and is taken over. */
-function lock(path: string): () => void {
+export function lock(path: string): () => void {
   mkdirSync(dirname(path), { recursive: true });
   for (let tries = 0; ; tries++) {
     try {
