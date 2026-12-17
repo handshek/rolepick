@@ -90,8 +90,12 @@ if (webMode) {
     process.exit(2);
   }
   const { serve, RESTART } = await import("./server.ts");
-  if (process.env.JOB_SCREENER_WORKER) await serve(o, { session, watch: true });
-  else await supervise(RESTART, ["web", ...optArgs]);
+  if (process.env.JOB_SCREENER_WORKER) {
+    // The IPC channel to the supervisor closes however the supervisor ends, SIGKILL included, so the worker never
+    // outlives it and keeps the port.
+    process.on("disconnect", () => process.exit(0));
+    await serve(o, { session, watch: true });
+  } else await supervise(RESTART, ["web", ...optArgs]);
 } else {
   await terminalRun();
 }
