@@ -3,6 +3,7 @@
 import type { createColors } from "picocolors";
 import type { Bucket } from "./types.ts";
 import { stringWidth } from "./runtime.ts";
+import { readReason } from "./reasons.ts";
 
 export type Colors = ReturnType<typeof createColors>;
 
@@ -38,19 +39,25 @@ export function cleanTitle(title: string, company: string): string {
 
 export const cut = (s: string, n: number) => (s.length > n ? s.slice(0, n - 1) + "…" : s);
 
-/**
- * The verdict's first reason, shortened for one line: `not remote from the US: "…"` → `not remote from the US · "…"`.
- * Matches the wording verdict.ts writes; an unknown reason passes through unchanged.
- */
-export function shortReason(r: string) {
-  return r
-    .replace(/^closed: /, "closed · ")
-    .replace(/^location: sources disagree$/, "sources disagree on location")
-    .replace(/^live: sources disagree$/, "sources disagree on open/closed")
-    .replace(/^location not confirmed: (.+)$/, "$1 not confirmed")
-    .replace(/^only a board tag says (.+); the posting doesn't$/, "only the board's tag says $1")
-    // A Skip on location: `not remote from the US: "…"`, `office not in India: "…"`.
-    .replace(/^([a-z][^:"]{2,80}): (?=")/, "$1 · ");
+/** The verdict's first reason, shortened for one line: `not remote from the US: "…"` → `not remote from the US · "…"`. */
+export function shortReason(text: string) {
+  const r = readReason(text);
+  switch (r?.code) {
+    case "closed":
+      return `closed · "${r.quote}"`;
+    case "dead-link":
+      return `closed · the posting's link is dead (HTTP ${r.status})`;
+    case "sources-disagree":
+      return r.check === "location" ? "sources disagree on location" : "sources disagree on open/closed";
+    case "location-unconfirmed":
+      return `${r.place} not confirmed`;
+    case "only-board-tag":
+      return `only the board's tag says ${r.place}`;
+    case "location-rules-out":
+      return `${r.rule} · "${r.quote}"`;
+    default:
+      return text;
+  }
 }
 
 /**
