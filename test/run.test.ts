@@ -2,13 +2,12 @@
 
 import { describe, expect, test } from "bun:test";
 import { rmSync } from "node:fs";
-import { screenBoard } from "../src/run.ts";
 import { extract } from "../src/board.ts";
 import { checkRun } from "../src/invariants.ts";
 import { Usage } from "../src/llm.ts";
 import { Seen } from "../src/seen.ts";
 import { Budget } from "../src/web.ts";
-import { FakeWeb, json, promptText, scriptedModel, toolCall } from "./fakes.ts";
+import { FakeWeb, json, promptText, screenBoard, scriptedModel, toolCall } from "./fakes.ts";
 import { MockLanguageModelV4 } from "ai/test";
 
 const profile = { about: "", roles: ["frontend engineer"], levels: ["mid-level"], notLevels: ["senior"], location: "Remote from India", pay: "show it" };

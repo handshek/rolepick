@@ -3,6 +3,7 @@
 import { MockLanguageModelV4 } from "ai/test";
 import type { Page, SearchHit } from "../src/types.ts";
 import { Budget, type Web } from "../src/web.ts";
+import { screenBoards } from "../src/run.ts";
 
 export class FakeWeb implements Web {
   calls: string[] = [];
@@ -85,3 +86,6 @@ export function scriptedModel(handler: (system: string, all: string, i: number) 
 
 /** Replies from a fixed list, in order (the last one repeats). */
 export const sequence = (...steps: Content[]) => scriptedModel((_s, _a, i) => steps[Math.min(i, steps.length - 1)]!);
+
+/** A run of one pasted board. */
+export const screenBoard = (board: string, deps: Parameters<typeof screenBoards>[1], o: Parameters<typeof screenBoards>[2]) => screenBoards([{ name: board, url: board }], deps, o);
