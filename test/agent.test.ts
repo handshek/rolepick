@@ -47,6 +47,25 @@ describe("deep check loop", () => {
     expect(seen[1]).toContain("Not accepted yet");
   });
 
+  test("no push-back when fewer than 2 paid calls are left: the early finish is accepted", async () => {
+    const web = new FakeWeb({ [URL_]: "Fully remote. Applications open." });
+    const { model } = sequence([toolCall("read_page", { url: URL_ })], finish([{ check: "location", status: "unknown", note: "?" }]));
+    const out = await deepCheck(cand, deps(web, model, { maxTools: 2 }));
+    expect(out.stats).toMatchObject({ challenged: false, finished: true, modelCalls: 2 });
+  });
+
+  test("with no place ticked, only an unconfirmed 'still open' gets a push-back", async () => {
+    const web = new FakeWeb({ [URL_]: "Applications are open now for this role." });
+    const anywhere = { ...profile, where: { workplaces: [], regions: [] } };
+    const live = { check: "live", status: "meets", quote: "Applications are open now", url: URL_, note: "" };
+    const settled = sequence([toolCall("read_page", { url: URL_ })], finish([live]));
+    expect((await deepCheck(cand, deps(web, settled.model, { profile: anywhere }))).stats.challenged).toBe(false);
+    const open = sequence(finish([{ check: "location", status: "meets", quote: "Applications are open now", url: URL_, note: "" }]), finish([]));
+    const out = await deepCheck(cand, deps(web, open.model, { profile: anywhere }));
+    expect(out.stats.challenged).toBe(true);
+    expect(open.seen[1]).toContain("Not accepted yet. Still open: live.");
+  });
+
   test("a quote that isn't on any page turns into unknown", async () => {
     const web = new FakeWeb({ [URL_]: "We hire in the US." });
     const { model } = sequence(
