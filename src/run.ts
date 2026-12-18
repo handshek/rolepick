@@ -6,7 +6,7 @@ import type { LanguageModel } from "ai";
 import type { Candidate, Job, JobResult, Page, Profile, TraceEvent } from "./types.ts";
 import type { Web } from "./web.ts";
 import { Usage } from "./llm.ts";
-import { readBoard } from "./board.ts";
+import { readBoard, type BoardResult } from "./board.ts";
 import { pickJobs } from "./filter.ts";
 import { deepCheck } from "./agent.ts";
 import { toResult, rank } from "./verdict.ts";
@@ -17,7 +17,7 @@ import type { BoardRef } from "./boards.ts";
 import { urlKey } from "./verify.ts";
 import type { LevelId } from "./levels.ts";
 import { pagesPerBoard } from "./estimate.ts";
-import { DEFAULT_WHERE, type Region, type Workplace } from "./search.ts";
+import { DEFAULT_WHERE, type Region, type Where, type Workplace } from "./search.ts";
 import { whyOf } from "./summary.ts";
 import { explainError } from "./explain.ts";
 import type { CheckedJob, Drawn } from "./run-record.ts";
@@ -83,10 +83,8 @@ type Keep = { drawn(d: Drawn): void; checked(r: CheckedJob, error?: string): voi
 /** A run picked up again (Resume): its shortlist, if it had drawn one, and the checks that finished. */
 export type Resumed = { startedAt: string; drawn?: Drawn; checks: { result: CheckedJob; error?: string }[] };
 
-/** One pasted link. */
-export function screenBoard(board: string, deps: Deps, o: RunOptions): Promise<RunReport> {
-  return screenBoards([{ name: board, url: board }], deps, o);
-}
+/** What every step of a run shares: the run's web (stoppable), model, cost meter, search and trace. */
+type Ctx = Pick<Deps, "model" | "modelId" | "profile" | "trace" | "signal"> & { web: Web; usage: Usage; where: Where };
 
 /**
  * Several boards, one run: each is read (at once), their jobs pooled, and one shortlist drawn
@@ -95,9 +93,11 @@ export function screenBoard(board: string, deps: Deps, o: RunOptions): Promise<R
 export async function screenBoards(refs: BoardRef[], deps: Deps, o: RunOptions, resumed?: Resumed): Promise<RunReport> {
   const t0 = Date.now();
   const single = refs.length === 1;
-  const usage = deps.usage ?? new Usage(deps.modelId); // passed in so a live view can show cost as it grows
-  const { model, profile, trace } = deps;
-  const web = stoppable(deps.web, deps.signal);
+  const { profile, trace } = deps;
+  const where = profile.where ?? DEFAULT_WHERE;
+  // usage is passed in so a live view can show cost as it grows.
+  const ctx: Ctx = { ...deps, web: stoppable(deps.web, deps.signal), usage: deps.usage ?? new Usage(deps.modelId), where };
+  const { web, usage } = ctx;
   const report: RunReport = {
     board: single ? refs[0]!.url : refs.map((r) => r.name).join(", "),
     boards: [],
@@ -113,10 +113,9 @@ export async function screenBoards(refs: BoardRef[], deps: Deps, o: RunOptions, 
     usage: { calls: 0, input: 0, output: 0 },
     ms: 0,
     violations: [],
-    workplaces: [...(profile.where ?? DEFAULT_WHERE).workplaces],
-    regions: [...(profile.where ?? DEFAULT_WHERE).regions],
+    workplaces: [...where.workplaces],
+    regions: [...where.regions],
   };
-  const where = profile.where ?? DEFAULT_WHERE;
   const boardUrls = new Set<string>();
   const listedOn = new Map<string, string[]>(); // job → the boards that listed it
   // Jobs land here as they finish, so a stop (Ctrl+C) can still report them.
@@ -127,27 +126,7 @@ export async function screenBoards(refs: BoardRef[], deps: Deps, o: RunOptions, 
   });
   // 1 + 2. Read the boards, then draw one shortlist from all of them. Undefined: stopped before the shortlist.
   const draw = async (): Promise<Drawn | undefined> => {
-    trace({ kind: "stage", stage: "board", boards: refs.map((r) => r.name) });
-    const pages = pagesPerBoard(refs.length, o.maxPages, o.maxJobs, web.budget.max);
-    // A hard cap too small for every board: read the first ones and leave the rest the checks' credits.
-    const readable = Math.max(1, web.budget.max - o.maxJobs * 3);
-    const read = await Promise.all(
-      refs.map(async (ref, i) => {
-        trace({ kind: "board_start", board: ref.name });
-        try {
-          if (i >= readable) throw new Error(`not read: the credit cap (${web.budget.max}) leaves room for ${readable} boards and the checks`);
-          const b = await readBoard(ref.url, { web, model, usage, profile, maxPages: pages, shared: pages < o.maxPages, trace });
-          trace({ kind: "board", board: ref.name, jobs: b.jobs.length, strategy: b.strategy, statedTotal: b.statedTotal, shortfall: b.shortfall });
-          return { ref, b, run: { name: ref.name, url: ref.url, jobs: b.jobs.length, strategy: b.strategy, shortfall: b.shortfall, movedTo: b.movedTo, unreadPages: b.unreadPages } as BoardRun };
-        } catch (e) {
-          // One board's failure (a 404, the credit cap) leaves the others; a run of one board fails as before.
-          if (single) throw e;
-          const error = explainError((e as Error).message, deps.modelId);
-          trace({ kind: "board_error", board: ref.name, error });
-          return { ref, run: { name: ref.name, url: ref.url, jobs: 0, strategy: [], error } as BoardRun };
-        }
-      }),
-    );
+    const read = await readBoards(refs, ctx, o);
     report.boards = read.map((r) => r.run);
     if (read.every((r) => r.run.error)) throw new Error(`couldn't read any of the ${refs.length} boards: ${read[0]!.run.error}`);
     const jobs = poolJobs(read.flatMap((r) => (r.b ? [{ name: r.ref.name, jobs: r.b.jobs }] : [])), single);
@@ -174,7 +153,7 @@ export async function screenBoards(refs: BoardRef[], deps: Deps, o: RunOptions, 
       return !s && !tooOld(j, now);
     });
     trace({ kind: "stage", stage: "filter", considered: fresh.length, seen: seenBefore.length });
-    const { picks, skipped } = await pickJobs(fresh, profile, model, usage, o.maxJobs);
+    const { picks, skipped } = await pickJobs(fresh, profile, ctx.model, usage, o.maxJobs);
     trace({ kind: "filter", considered: fresh.length, picked: picks.map((p) => ({ url: p.job.url, title: p.job.title, company: p.job.company, board: p.job.boards?.[0], fit: p.fit, why: p.why })) });
     const urls = [...picks.map((p) => p.job.url), ...seenBefore.map((s) => s.url)].map(urlKey);
     return { ...boards, seenBefore, ...(oldPosts ? { oldPosts } : {}), skippedNote: skipped, picks, listedOn: Object.fromEntries(urls.flatMap((k) => (listed.has(k) ? [[k, listed.get(k)!]] : []))) };
@@ -195,58 +174,21 @@ export async function screenBoards(refs: BoardRef[], deps: Deps, o: RunOptions, 
       finished.push(r);
       deps.keep?.checked(r, error);
     };
-
     // 3 + 4. Deep-check each pick (the agent), then the verdict (code) and a second look at its quotes.
     await pool(
       picks.filter((p) => !checked.has(urlKey(p.job.url))),
       o.concurrency,
-      async (c: Candidate) => {
-        if (deps.signal?.aborted) return; // no new jobs after a stop
-        trace({ job: c.job.url, kind: "job_start" });
-        try {
-          const out = await deepCheck(c, { web, model, usage, profile, maxTools: o.maxToolsPerJob, maxSteps: o.maxStepsPerJob, trace, signal: deps.signal });
-          if (deps.signal?.aborted) return; // stopped mid-check: no second look
-          const r = await judge(c, out, model, usage, trace, where);
-          if (deps.signal?.aborted) return; // finished after the stop: the report is already written
-          trace({ job: c.job.url, kind: "job_done", bucket: r.bucket, why: whyOf(r, where), reasons: r.reasons, stats: r.stats });
-          done({ ...r, pages: out.pages });
-        } catch (e) {
-          if (deps.signal?.aborted) return;
-          const error = explainError((e as Error).message, deps.modelId);
-          trace({ job: c.job.url, kind: "job_error", error });
-          done({ ...toResult(c, { claims: [], summary: `Check failed: ${error}`, pages: [], snippets: [], stats: { toolCalls: 0, modelCalls: 0, credits: 0, ms: 0, finished: false, challenged: false } }, undefined, where), pages: [] }, error);
-        }
-      },
+      (c) => checkJob(c, ctx, o, done),
     );
   };
   try {
     const w = work();
     w.catch(() => {}); // after a stop, a late failure in an unfinished job has nowhere to go
     if ((await Promise.race([w, stopped])) === "stopped") report.stopped = true;
-    // 5. A link you're told to apply to must open. A posting gone 404 is closed, whatever the
-    // check concluded from other pages (live: a YC posting 404'd and still came back Maybe).
-    if (!report.stopped) {
-      await Promise.all(
-        finished.filter((r) => r.bucket !== "skip").map(async (r) => {
-          r.job.applyUrl = applyLink(r.job.url, r.pages);
-          const s = await web.linkStatus?.(r.job.applyUrl ?? r.job.url);
-          if (s?.state !== "dead") return;
-          r.reasons = [`closed: the posting's link is dead (HTTP ${s.status})`, ...r.reasons];
-          r.bucket = "skip";
-          r.toCheck = undefined;
-          trace({ job: r.job.url, kind: "dead_link", status: s.status });
-        }),
-      );
-    }
+    if (!report.stopped) await closeDeadLinks(finished, web, trace);
     report.results = rank(finished) as RunReport["results"];
     for (const r of report.results) if (r.stats.finished) deps.seen.add(r);
-    for (const b of report.boards ?? []) {
-      if (b.error) continue;
-      const counts = { apply: 0, maybe: 0, skip: 0 };
-      for (const x of [...report.results.map((r) => ({ url: r.job.url, bucket: r.bucket })), ...report.seenBefore])
-        if (listedOn.get(urlKey(x.url))?.includes(b.name)) counts[x.bucket]++;
-      b.counts = counts;
-    }
+    for (const b of report.boards ?? []) if (!b.error) b.counts = countFor(b.name, report, listedOn);
   } catch (e) {
     report.error = explainError((e as Error).message, deps.modelId);
     trace({ kind: "run_error", error: report.error });
@@ -256,6 +198,77 @@ export async function screenBoards(refs: BoardRef[], deps: Deps, o: RunOptions, 
   report.ms = Date.now() - t0;
   report.violations = checkRun({ results: report.results, creditsSpent: report.creditsSpent, creditCap: report.creditCap, boardUrls, where });
   return report;
+}
+
+/** 1. Every board, read at once. One board's failure (a 404, the credit cap) leaves the others; a run of one board fails. */
+async function readBoards(refs: BoardRef[], ctx: Ctx, o: RunOptions): Promise<{ ref: BoardRef; b?: BoardResult; run: BoardRun }[]> {
+  const { web, trace } = ctx;
+  trace({ kind: "stage", stage: "board", boards: refs.map((r) => r.name) });
+  const pages = pagesPerBoard(refs.length, o.maxPages, o.maxJobs, web.budget.max);
+  // A hard cap too small for every board: read the first ones and leave the rest the checks' credits.
+  const readable = Math.max(1, web.budget.max - o.maxJobs * 3);
+  return Promise.all(
+    refs.map(async (ref, i) => {
+      trace({ kind: "board_start", board: ref.name });
+      try {
+        if (i >= readable) throw new Error(`not read: the credit cap (${web.budget.max}) leaves room for ${readable} boards and the checks`);
+        const b = await readBoard(ref.url, { web, model: ctx.model, usage: ctx.usage, profile: ctx.profile, maxPages: pages, shared: pages < o.maxPages, trace });
+        trace({ kind: "board", board: ref.name, jobs: b.jobs.length, strategy: b.strategy, statedTotal: b.statedTotal, shortfall: b.shortfall });
+        return { ref, b, run: { name: ref.name, url: ref.url, jobs: b.jobs.length, strategy: b.strategy, shortfall: b.shortfall, movedTo: b.movedTo, unreadPages: b.unreadPages } };
+      } catch (e) {
+        if (refs.length === 1) throw e;
+        const error = explainError((e as Error).message, ctx.modelId);
+        trace({ kind: "board_error", board: ref.name, error });
+        return { ref, run: { name: ref.name, url: ref.url, jobs: 0, strategy: [], error } };
+      }
+    }),
+  );
+}
+
+/** 3 + 4. One pick: the agent's check, then the verdict (code) and a second look at its quotes. A stopped run hands in nothing more. */
+async function checkJob(c: Candidate, ctx: Ctx, o: RunOptions, done: (r: CheckedJob, error?: string) => void): Promise<void> {
+  const { signal, trace, where } = ctx;
+  if (signal?.aborted) return; // no new jobs after a stop
+  trace({ job: c.job.url, kind: "job_start" });
+  try {
+    const out = await deepCheck(c, { web: ctx.web, model: ctx.model, usage: ctx.usage, profile: ctx.profile, maxTools: o.maxToolsPerJob, maxSteps: o.maxStepsPerJob, trace, signal });
+    if (signal?.aborted) return; // stopped mid-check: no second look
+    const r = await judge(c, out, ctx.model, ctx.usage, trace, where);
+    if (signal?.aborted) return; // finished after the stop: the report is already written
+    trace({ job: c.job.url, kind: "job_done", bucket: r.bucket, why: whyOf(r, where), reasons: r.reasons, stats: r.stats });
+    done({ ...r, pages: out.pages });
+  } catch (e) {
+    if (signal?.aborted) return;
+    const error = explainError((e as Error).message, ctx.modelId);
+    trace({ job: c.job.url, kind: "job_error", error });
+    done({ ...toResult(c, { claims: [], summary: `Check failed: ${error}`, pages: [], snippets: [], stats: { toolCalls: 0, modelCalls: 0, credits: 0, ms: 0, finished: false, challenged: false } }, undefined, where), pages: [] }, error);
+  }
+}
+
+/**
+ * 5. A link you're told to apply to must open. A posting gone 404 is closed, whatever the check
+ * concluded from other pages.
+ */
+async function closeDeadLinks(results: CheckedJob[], web: Web, trace: Ctx["trace"]): Promise<void> {
+  await Promise.all(
+    results.filter((r) => r.bucket !== "skip").map(async (r) => {
+      r.job.applyUrl = applyLink(r.job.url, r.pages);
+      const s = await web.linkStatus?.(r.job.applyUrl ?? r.job.url);
+      if (s?.state !== "dead") return;
+      r.reasons = [`closed: the posting's link is dead (HTTP ${s.status})`, ...r.reasons];
+      r.bucket = "skip";
+      r.toCheck = undefined;
+      trace({ job: r.job.url, kind: "dead_link", status: s.status });
+    }),
+  );
+}
+
+/** How one board's jobs came out, counting ones checked in an earlier run at their earlier result. */
+function countFor(board: string, report: Pick<RunReport, "results" | "seenBefore">, listedOn: Map<string, string[]>): BoardRun["counts"] {
+  const counts = { apply: 0, maybe: 0, skip: 0 };
+  for (const x of [...report.results.map((r) => ({ url: r.job.url, bucket: r.bucket })), ...report.seenBefore])
+    if (listedOn.get(urlKey(x.url))?.includes(board)) counts[x.bucket]++;
+  return counts;
 }
 
 /** Company job systems: a link to one of these from a posting is where you apply. */
