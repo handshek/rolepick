@@ -64,7 +64,7 @@ function score(b: Suitable, groups: Set<string>, reach: Set<BoardRegion>): numbe
   if (b.own) return 3; // the person added it
   const roleFit = !b.fits?.length || b.fits.some((f) => groups.has(f));
   // A worldwide board suits every search. A board for a place suits only a search that reaches it: with no place
-  // picked, none does (a recruiter search used to tick every region's boards).
+  // picked, none does, so a search with no place doesn't tick every region's boards.
   const regionFit = !b.regions?.length || b.regions.some((r) => r === "anywhere" || reach.has(r));
   if (!roleFit || !regionFit) return -1;
   return b.fits?.length ? 2 : b.regions?.length ? 1 : 0;

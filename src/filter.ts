@@ -3,8 +3,8 @@
 // ("Remote (US)", "on-site London") is a reason to skip too, but a missing label is not.
 //
 // Two passes run at once and are merged. The model's answer varies from run to run (Haiku ignores
-// temperature): a live moaijobs run picked 0 of 88 jobs where eight replays picked the same 3.
-// A second pass costs about $0.002 and makes a miss like that much less likely.
+// temperature), and one pass can pick none of a board's fits. A second pass costs about $0.002 and
+// makes that much less likely.
 
 import { generateText, Output, type LanguageModel } from "ai";
 import { z } from "zod";
@@ -49,7 +49,7 @@ Keep jobs whose location is missing, unclear, or mixed (e.g. "HQ: United States"
 A company's HQ city is not, by itself, a rule about where you must live.
 Don't list a job that only matches loosely just to fill the list: fewer good matches beat a full list.`,
     output: Output.object({ schema: Picks }),
-    // A board of 1,000 titles once ran a pass out of room at 4,000 (the run lost that pass's picks).
+    // A board of 1,000 titles can need more than 4,000, and a pass cut short loses all its picks.
     maxOutputTokens: 8_000,
     prompt: `Target roles: ${profile.roles.join("; ")}
 Target levels: ${profile.levels.join("; ")}
