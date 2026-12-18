@@ -25,7 +25,7 @@ export class Seen {
     try {
       this.data = JSON.parse(readFileSync(file, "utf8"));
     } catch {
-      // A crash mid-save used to leave this file half-written, and every later run died on it.
+      // A half-written file must not stop every later run: set it aside and start fresh.
       const aside = `${file}.broken-${Date.now()}`;
       renameSync(file, aside);
       this.warning = `data in ${file} was unreadable; moved it to ${aside} and started fresh`;

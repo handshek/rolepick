@@ -115,7 +115,7 @@ export async function readBoard(boardUrl: string, d: BoardDeps): Promise<BoardRe
   if (movedTo) strategy.push(`the link opened ${movedTo} instead`);
 
   // b) the board's own filter, but only when you pasted the board's front page. If you pasted a
-  //    category or a search, that IS your filter (first live run: it swapped "front-end" for "full-stack").
+  //    category or a search, that IS your filter, and a "front-end" link must not become "full-stack".
   if (ex.filterUrl && isFrontPage(boardUrl) && urlKey(ex.filterUrl) !== urlKey(boardUrl) && sameSite(ex.filterUrl, boardUrl)) {
     try {
       const fPage = await d.web.scrape(ex.filterUrl);
@@ -478,9 +478,8 @@ const sameSite = (a: string, b: string) => {
  * Verbatim board text for ONE job: evidence the deep check can quote from.
  *
  * Most boards put title, company, location and pay inside the job's link text, so that's used
- * when it's there. Otherwise it's the text around the link, cut at the neighbouring jobs' links.
- * (It used to be a fixed window of 600 chars before and 1,200 after, which on moaijobs pulled the
- * next job's "Remote" badge and city into Harvey's evidence.)
+ * when it's there. Otherwise it's the text around the link, cut at the neighbouring jobs' links, so
+ * the next job's "Remote" badge or city never lands in this one's evidence.
  */
 export function listingAround(md: string, url: string, otherUrls: string[] = []): string | undefined {
   let at = md.indexOf(url);
