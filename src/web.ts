@@ -1,20 +1,22 @@
 // The only file that talks to Context.dev. Everything else depends on the small `Web`
 // interface, so tests can swap in a fake web with planted pages (see test/fakes.ts).
 //
-// Three jobs live here:
+// Four jobs live here:
 //   1. Budget: refuse a call before it would go over the run's credit cap.
 //   2. Cache: the same URL or query within 24h is served from disk for 0 credits.
 //      Context.dev charges for its own cache hits, so this local cache is what saves credits.
 //   3. Ledger: one line per paid call in data/ledger.jsonl, so spend can be audited.
+//   4. Gate: no more requests at once than the plan allows, and a 429 is waited out.
 
 import ContextDev from "context.dev";
 import { createHash } from "node:crypto";
-import { mkdirSync, readFileSync, writeFileSync, appendFileSync, existsSync, renameSync } from "node:fs";
+import { readFileSync, appendFileSync, existsSync } from "node:fs";
 import { homedir } from "node:os";
-import { dirname, join } from "node:path";
+import { join } from "node:path";
 import type { Page, SearchHit } from "./types.ts";
 import { publicFetch } from "./public-fetch.ts";
 import { sleep } from "./runtime.ts";
+import { writeAtomic } from "./write-atomic.ts";
 
 /** Per-job credit counter. The run's Budget is shared by jobs running in parallel, so it can't tell them apart. */
 export type Meter = { credits: number };
@@ -186,11 +188,8 @@ export class ContextWeb implements Web {
 
   async fetchRaw(url: string, opts: RawOptions = {}): Promise<Raw | null> {
     const file = this.cacheFile("raw", opts.body === undefined ? url : `${url}|${opts.body}`);
-    const hit = readCache<Raw>(file);
-    if (hit && (this.opts.cacheOnly || Date.now() - hit.at < DAY)) {
-      this.opts.onCall?.({ kind: "raw", key: url, credits: 0, cached: true });
-      return hit.value;
-    }
+    const hit = this.fromCache<Raw>(file, "raw", url);
+    if (hit) return hit.value;
     if (this.opts.cacheOnly) return null; // a replay makes no calls at all, paid or free
     const t0 = Date.now();
     try {
@@ -233,58 +232,44 @@ export class ContextWeb implements Web {
     if (typeof meta?.credits_remaining === "number") this.balance = meta.credits_remaining;
   }
 
+  /** A cached answer, if it is under a day old (any age in a replay). */
+  private fromCache<T>(file: string, kind: string, key: string): { value: T } | undefined {
+    const hit = readCache<T>(file);
+    if (!hit || (!this.opts.cacheOnly && Date.now() - hit.at >= DAY)) return undefined;
+    this.opts.onCall?.({ kind, key, credits: 0, cached: true });
+    return hit;
+  }
+
+  /** From the cache, or one paid call: a credit reserved first, the charge settled after, and a line in the ledger. */
   private async cached<T>(kind: string, key: string, meter: Meter | undefined, fetcher: () => Promise<{ credits: number; value: T }>): Promise<T> {
     const file = this.cacheFile(kind, key);
-    const hit = readCache<T>(file);
-    if (hit) {
-      if (this.opts.cacheOnly || Date.now() - hit.at < DAY) {
-        this.opts.onCall?.({ kind, key, credits: 0, cached: true });
-        return hit.value;
-      }
-    }
+    const hit = this.fromCache<T>(file, kind, key);
+    if (hit) return hit.value;
     if (this.opts.cacheOnly) {
       const error = "not in the local cache (--cache-only makes no paid calls)";
       this.opts.onCall?.({ kind, key, credits: 0, cached: false, ok: false, error });
       throw new Error(error);
     }
     this.budget.reserve();
-    const gate = this.opts.gate ?? contextDevGate;
-    const giveUp = Date.now() + (this.opts.busyFor ?? BUSY_FOR);
     let t0 = 0;
     // A failed request may still be charged (a 404 page costs 1), so count 1 on failure.
     let credits = 1;
     let error: string | undefined;
     try {
-      // Each try waits for a free place in the gate. A 429 (another process on the same account, or a cap lower
-      // than the gate thought) costs nothing: wait as long as it asks, and go again.
-      for (;;) {
-        try {
-          const { credits: c, value } = await gate.run(async () => {
-            if (this.budget.stopped) throw Object.assign(new Error("the run was stopped"), { unsent: true });
-            if (!t0) {
-              t0 = Date.now();
-              this.opts.onStart?.({ kind, key });
-            }
-            return fetcher();
-          });
-          credits = c;
-          writeAtomic(file, JSON.stringify({ at: Date.now(), value }));
-          return value;
-        } catch (e) {
-          const busy = busyAnswer(e);
-          if (!busy) throw e;
-          if (busy.limit) gate.resize(busy.limit);
-          if (Date.now() + busy.wait > giveUp) throw Object.assign(new Error("Context.dev stayed busy, so this page wasn't read."), { status: 429 });
-          await sleep(busy.wait + Math.random() * 250);
+      const answer = await this.waitOutBusy(async () => {
+        if (this.budget.stopped) throw Object.assign(new Error("the run was stopped"), { unsent: true });
+        if (!t0) {
+          t0 = Date.now();
+          this.opts.onStart?.({ kind, key });
         }
-      }
+        return fetcher();
+      });
+      credits = answer.credits;
+      writeAtomic(file, JSON.stringify({ at: Date.now(), value: answer.value }));
+      return answer.value;
     } catch (e) {
       error = (e as Error).message;
-      // Nothing is charged for a request never sent or never connected, a rejected key, or a 429
-      // (docs.context.dev/account/credits). A timeout may have reached Context.dev, so it still counts.
-      const status = (e as { status?: number }).status;
-      const unsent = (e as { unsent?: boolean }).unsent || (e instanceof ContextDev.APIConnectionError && !(e instanceof ContextDev.APIConnectionTimeoutError));
-      if (unsent || status === 401 || status === 429) credits = 0;
+      if (isFree(e)) credits = 0;
       throw e;
     } finally {
       this.budget.settle(credits);
@@ -296,6 +281,36 @@ export class ContextWeb implements Web {
       }
     }
   }
+
+  /**
+   * Sends through the gate. A 429 (another process on the same account, or a cap lower than the gate thought) costs
+   * nothing: wait as long as it asks, and send again, for up to BUSY_FOR.
+   */
+  private async waitOutBusy<R>(send: () => Promise<R>): Promise<R> {
+    const gate = this.opts.gate ?? contextDevGate;
+    const giveUp = Date.now() + (this.opts.busyFor ?? BUSY_FOR);
+    for (;;) {
+      try {
+        return await gate.run(send);
+      } catch (e) {
+        const busy = busyAnswer(e);
+        if (!busy) throw e;
+        if (busy.limit) gate.resize(busy.limit);
+        if (Date.now() + busy.wait > giveUp) throw Object.assign(new Error("Context.dev stayed busy, so this page wasn't read."), { status: 429 });
+        await sleep(busy.wait + Math.random() * 250);
+      }
+    }
+  }
+}
+
+/**
+ * Nothing is charged for a request never sent or never connected, a rejected key, or a 429
+ * (docs.context.dev/account/credits). A timeout may have reached Context.dev, so it still counts.
+ */
+function isFree(e: unknown): boolean {
+  const status = (e as { status?: number }).status;
+  const unsent = (e as { unsent?: boolean }).unsent || (e instanceof ContextDev.APIConnectionError && !(e instanceof ContextDev.APIConnectionTimeoutError));
+  return !!unsent || status === 401 || status === 429;
 }
 
 /** A cache file a crash left half-written counts as a miss (it gets rewritten on the next paid read). */
@@ -306,14 +321,6 @@ function readCache<T>(file: string): { at: number; value: T } | undefined {
   } catch {
     return undefined;
   }
-}
-
-/** Write to a temp file, then rename: a crash leaves the old file or the new one, never half of one. */
-export function writeAtomic(file: string, text: string) {
-  mkdirSync(dirname(file), { recursive: true });
-  const tmp = `${file}.${process.pid}.tmp`;
-  writeFileSync(tmp, text);
-  renameSync(tmp, file);
 }
 
 /** Where the Context.dev key is saved, under the home folder. `rolepick keys` writes it (keys.ts). */

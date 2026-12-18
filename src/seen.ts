@@ -5,7 +5,7 @@ import { closeSync, existsSync, mkdirSync, openSync, readFileSync, renameSync, r
 import { dirname } from "node:path";
 import type { Bucket, JobResult } from "./types.ts";
 import { urlKey } from "./verify.ts";
-import { writeAtomic } from "./web.ts";
+import { writeAtomic } from "./write-atomic.ts";
 import { sleepSync } from "./runtime.ts";
 
 export type SeenEntry = { at: string; bucket: Bucket; title: string; company: string; url: string; reasons: string[] };
