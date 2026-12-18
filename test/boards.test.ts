@@ -10,6 +10,7 @@ import type { LevelId } from "../src/levels.ts";
 import type { Region, Workplace } from "../src/search.ts";
 import { screenBoards, type RunReport } from "../src/run.ts";
 import { terminal } from "../src/report.ts";
+import { readReason } from "../src/reasons.ts";
 import { Seen } from "../src/seen.ts";
 import { Budget } from "../src/web.ts";
 import { REPO } from "../src/options.ts";
@@ -406,6 +407,8 @@ test("a posting whose link is dead (404) is a Skip, never an Apply or Maybe (liv
   expect(r.results).toHaveLength(1);
   expect(r.results[0]!.bucket).toBe("skip");
   expect(r.results[0]!.reasons[0]).toBe("closed: the posting's link is dead (HTTP 404)");
+  // run.ts writes this text itself; it must stay the named reason the page reads (src/reasons.ts).
+  expect(readReason(r.results[0]!.reasons[0]!)).toEqual({ code: "dead-link", status: 404 });
   expect(events.some((e) => e.kind === "dead_link")).toBe(true);
   expect(terminal(r)).toMatch(/skip\s*│.*│\s*Dead link\s*│/);
 });
