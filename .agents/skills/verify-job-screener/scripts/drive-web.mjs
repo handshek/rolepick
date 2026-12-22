@@ -104,9 +104,9 @@ async function shot(page, name, what, fullPage = false) {
 const path = (page) => page.evaluate(() => location.pathname);
 const theme = (page) => page.evaluate(() => document.documentElement.dataset.theme);
 
-/** Picks the theme with the top bar's Light/Dark control, as the owner does. */
+/** Picks the theme with the top bar's last button, as the owner does. It has no name until hover. */
 async function setTheme(page, want) {
-  if ((await theme(page)) !== want) await page.click(`::-p-aria([name="${want === "dark" ? "Dark" : "Light"}"][role="radio"])`);
+  if ((await theme(page)) !== want) await (await page.$$("header button")).at(-1).click();
   await page.waitForFunction((t) => document.documentElement.dataset.theme === t, { timeout: 3000 }, want);
 }
 
@@ -137,10 +137,10 @@ const runHref = pick ? `/runs/${encodeURIComponent(pick.dir)}` : "";
 
 /** "/" shows the server's last run once one ran; New run goes back to the search, as it does for the owner. */
 async function goHome(page) {
-  await page.waitForFunction(() => document.querySelector('ul[aria-label="Boards"] li') || document.querySelector('[aria-label="This run"]') || document.querySelector('[aria-label="Progress"]'), { timeout: 15000 });
+  await page.waitForFunction(() => document.querySelector('section[aria-labelledby="boards-title"] li') || document.querySelector('[aria-label="This run"]') || document.querySelector('[aria-label="Progress"]'), { timeout: 15000 });
   if (await page.$('[aria-label="Progress"]')) throw new Error("a run is going on this server; wait for it or restart the server");
-  if (!(await page.$('ul[aria-label="Boards"] li'))) await page.click("::-p-aria([name='New run'][role='button'])");
-  await page.waitForSelector('ul[aria-label="Boards"] li', { timeout: 5000 });
+  if (!(await page.$('section[aria-labelledby="boards-title"] li'))) await page.click("::-p-aria([name='New run'][role='button'])");
+  await page.waitForSelector('section[aria-labelledby="boards-title"] li', { timeout: 5000 });
 }
 
 let savedRole = "";
@@ -159,7 +159,7 @@ async function pass(width, want, first) {
       await goHome(page);
       check(`${tag} theme choice survives a reload`, (await theme(page)) === want);
     }
-    const boards = await page.$$eval('ul[aria-label="Boards"] li', (l) => l.length);
+    const boards = await page.$$eval('section[aria-labelledby="boards-title"] li', (l) => l.length);
     check(`${tag} home lists boards and the search bar`, boards > 0 && (await page.$('form[aria-label="Search"]')), `${boards} boards`);
     await settle(page);
     await noSideways(page, `${tag} home`);
@@ -173,6 +173,8 @@ async function pass(width, want, first) {
     await clickMenuLink(page, "/runs");
     current = `${tag} /runs`;
     await page.waitForSelector('[aria-label="Past runs"] a[href^="/runs/"]', { timeout: 8000 });
+    const showAll = await page.$("::-p-aria([name='Show all runs'][role='button'])");
+    if (showAll) await showAll.click();
     const listed = await page.$$eval('[aria-label="Past runs"] a[href^="/runs/"]', (a) => a.length);
     check(`${tag} /runs lists every run`, listed === runs.length, `${listed} of ${runs.length}`);
     await settle(page);
