@@ -147,7 +147,6 @@ bun run build                # builds the npm package into dist/
 - `web/`: the page, built on [Quartz](https://design.how/systems/quartz)
 - `boards.json`: the board list
 - [`docs/how-it-works.md`](docs/how-it-works.md): a walk through the app
-- [`docs/build-notes.md`](docs/build-notes.md): how it decides, test runs, and bugs fixed along the way
 
 </details>
 
