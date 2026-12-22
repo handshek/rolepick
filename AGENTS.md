@@ -1,6 +1,6 @@
 # Agents working here
 
-Read `README.md`, `CONTEXT.md` and, for any UI work, `web/DESIGN.md` and `.claude/skills/quartz/SKILL.md`.
+Read `README.md`, `CONTEXT.md` and, for any UI work, `web/DESIGN.md` and `.agents/skills/quartz/SKILL.md`.
 Before you finish: `bun run typecheck`, `bun run lint:web`, `bun test`.
 
 ## Rules and what enforces them

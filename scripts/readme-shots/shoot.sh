@@ -32,8 +32,8 @@ mkdir -p "$WORK"
 cd "$ROOT"
 
 die() { echo "✖ $*" >&2; exit 1; }
-[[ -d runs && -d .cache/web ]] || die "no runs/ or .cache/web here: run .claude/skills/verify-job-screener/scripts/prepare.sh first"
-export PUPPETEER_NODE_MODULES="${PUPPETEER_NODE_MODULES:-$("$ROOT/.claude/skills/verify-job-screener/scripts/puppeteer.sh" --install)}"
+[[ -d runs && -d .cache/web ]] || die "no runs/ or .cache/web here: run .agents/skills/verify-job-screener/scripts/prepare.sh first"
+export PUPPETEER_NODE_MODULES="${PUPPETEER_NODE_MODULES:-$("$ROOT/.agents/skills/verify-job-screener/scripts/puppeteer.sh" --install)}"
 
 free_port() {
   local p=$1

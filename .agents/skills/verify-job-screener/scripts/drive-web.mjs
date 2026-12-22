@@ -187,18 +187,17 @@ async function pass(width, want, first) {
     await page.waitForFunction((h) => location.pathname === h, { timeout: 4000 }, runHref);
     await page.waitForSelector('[aria-label="This run"]', { timeout: 10000 });
     const title = await page.$eval("main h1", (h) => h.textContent);
-    const cards = await page.$$eval("main [aria-label*=' at ']", (c) => c.length);
-    check(`${tag} results show the run`, cards > 0 || /Show \d+ skipped/.test(await page.$eval("main", (m) => m.innerText)), `"${title}", ${cards} cards`);
+    const jobRows = await page.$$eval("main tr[aria-label*=' at ']", (c) => c.length);
+    check(`${tag} results show the run`, jobRows > 0, `"${title}", ${jobRows} rows`);
     await settle(page);
     await noSideways(page, `${tag} results`);
     await shot(page, `${tag}-results`, `Results of ${pick.dir} at ${width}px, ${want}`, true);
 
-    // The job drawer from the first card's Findings.
+    // The job drawer from the first row, clicked on its title.
     current = `${tag} drawer`;
-    const showSkipped = await page.$("::-p-text(skipped)");
-    if (!(await page.$("::-p-aria([name='Findings'][role='button'])")) && showSkipped) await showSkipped.click();
-    await page.click("::-p-aria([name='Findings'][role='button'])");
+    await page.click("main tr[aria-label*=' at '] td");
     await page.waitForSelector('[role="dialog"]', { visible: true, timeout: 5000 });
+    check(`${tag} the open job's row is highlighted`, await page.$("main tr[aria-current='true']"));
     await settle(page);
     const role = await page.$eval('[role="dialog"] h2', (h) => h.textContent);
     check(`${tag} job drawer opens with the job`, role, role);

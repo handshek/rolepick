@@ -1,7 +1,7 @@
 # job-screener verification map
 
 The maintained source for verifying what the owner sees in job-screener. Read this index, then use the matching file
-as the recipe. `S=.claude/skills/verify-job-screener/scripts`, run from the worktree root.
+as the recipe. `S=.agents/skills/verify-job-screener/scripts`, run from the worktree root.
 
 ## Baseline preconditions
 
