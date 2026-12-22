@@ -7,7 +7,7 @@
 // rolepick profile: change the roles and countries the terminal looks for (profile.ts).
 // rolepick forget: delete the keys, runs and profile saved on this computer (forget.ts).
 // rolepick service install|uninstall|status|logs: keep the page running from login (see service.ts).
-// (job-screener is the same command, and `bun run screen …` inside the repo.) Runs from any folder; files stay in
+// (`bun run screen …` is the same inside the repo.) Runs from any folder; files stay in
 // the data folder: the repo for a checkout, ~/.rolepick for an installed package (options.ts).
 
 import { existsSync, mkdirSync, readFileSync, watch } from "node:fs";
@@ -166,7 +166,7 @@ async function follow(s: Session, what: { boards: BoardRef[]; roles?: string[]; 
   const view = new LiveView({ board, model: s.o.model, maxJobs: what.maxJobs ?? s.o.maxJobs, budget: s.budget, usage: s.usage, cacheOnly: s.o.cacheOnly, roles: what.roles, where: phrases(what.where).fit });
 
   // Ctrl+C once: start no new jobs and write the report with the finished ones. Twice: quit now, and the run is left
-  // interrupted for job-screener resume.
+  // interrupted for rolepick resume.
   const stop = new AbortController();
   process.on("SIGINT", () => {
     if (stop.signal.aborted) {
@@ -203,7 +203,7 @@ async function supervise(RESTART: number, args: string[]) {
   const service = runsAsService();
   // Every worker after the first runs new server code, and says so.
   let restart = false;
-  if (service) console.log(`${new Date().toISOString()} Starting job-screener web on http://localhost:${process.env.JOB_SCREENER_PORT}`);
+  if (service) console.log(`${new Date().toISOString()} Starting rolepick web on http://localhost:${process.env.JOB_SCREENER_PORT}`);
   for (;;) {
     const child = spawn([process.execPath, fileURLToPath(import.meta.url), ...args], {
       stdio: "inherit",

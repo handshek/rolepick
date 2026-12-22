@@ -1,4 +1,4 @@
-// `job-screener service`: keeps `job-screener web` running as a macOS LaunchAgent, so it starts at login
+// `rolepick service`: keeps `rolepick web` running as a macOS LaunchAgent, so it starts at login
 // and outlives the terminal. launchd restarts it when it dies. Keys stay in ~/.config: the plist holds
 // only paths, the port and the web flags.
 
@@ -16,15 +16,15 @@ export const DEFAULT_PORT = 4317;
 /** launchd waits this long between starts, so a server that can't start retries slowly instead of spinning. */
 export const THROTTLE_SECONDS = 10;
 
-export const SERVICE_USAGE = `Usage: job-screener service install [--port 4317] [web options]   run the page in the background, from login
-       job-screener service status
-       job-screener service logs
-       job-screener service uninstall
+export const SERVICE_USAGE = `Usage: rolepick service install [--port 4317] [web options]   run the page in the background, from login
+       rolepick service status
+       rolepick service logs
+       rolepick service uninstall
 
 --public-host rolepick.example.com lets the page answer at that name too, over https,
 for a tunnel (like Cloudflare Tunnel) that forwards it here. Anyone with the link can
 then start runs on your keys.
-Web options are the ones job-screener web takes, like --model anthropic/claude-haiku-5.5.
+Web options are the ones rolepick web takes, like --model anthropic/claude-haiku-5.5.
 Keys are read from ~/.config/job-screener/ and ~/.config/context-dev/, not from the shell.`;
 
 type Install = { kind: "install"; port: number; webArgs: string[]; publicHost?: string };
@@ -212,22 +212,22 @@ const COMMANDS: { [K in ServiceCommand["kind"]]: (p: Paths, c: Extract<ServiceCo
     const port = existsSync(p.plist) ? plistPort(readFileSync(p.plist, "utf8")) : undefined;
     const url = `http://localhost:${port ?? DEFAULT_PORT}`;
     if (s.kind === "absent") {
-      console.log(existsSync(p.plist) ? `${p.label} is installed but not loaded: it starts at next login, or now with job-screener service install.` : `${p.label} isn't installed: job-screener service install starts it.`);
+      console.log(existsSync(p.plist) ? `${p.label} is installed but not loaded: it starts at next login, or now with rolepick service install.` : `${p.label} isn't installed: rolepick service install starts it.`);
       return 1;
     }
     if (s.kind === "stopped") {
-      console.log(`${p.label} is installed but not running (last exit code ${s.exitCode ?? "unknown"}). See job-screener service logs.`);
+      console.log(`${p.label} is installed but not running (last exit code ${s.exitCode ?? "unknown"}). See rolepick service logs.`);
       return 1;
     }
     const up = await answers(url, 2000);
-    console.log(up ? `${p.label} is running at ${url} (pid ${s.pid}). Log: ${display(p.log)}` : `${p.label} is running (pid ${s.pid}) but ${url} doesn't answer yet. See job-screener service logs.`);
+    console.log(up ? `${p.label} is running at ${url} (pid ${s.pid}). Log: ${display(p.log)}` : `${p.label} is running (pid ${s.pid}) but ${url} doesn't answer yet. See rolepick service logs.`);
     return up ? 0 : 1;
   },
 
   async install(p, command) {
     const parsed = parseOptions(command.webArgs);
     if (!parsed.ok) {
-      console.error(`✖ ${"usage" in parsed ? "service install takes the options job-screener web takes, see --help" : parsed.error}`);
+      console.error(`✖ ${"usage" in parsed ? "service install takes the options rolepick web takes, see --help" : parsed.error}`);
       return 2;
     }
     if (parsed.opts.board) {
@@ -271,7 +271,7 @@ const COMMANDS: { [K in ServiceCommand["kind"]]: (p: Paths, c: Extract<ServiceCo
       return 1;
     }
     if (!(await answers(url, 30_000))) {
-      console.error(`✖ Installed ${p.label}, but ${url} doesn't answer after 30 s. See job-screener service logs.`);
+      console.error(`✖ Installed ${p.label}, but ${url} doesn't answer after 30 s. See rolepick service logs.`);
       return 1;
     }
     const also = command.publicHost ? ` and answers at https://${command.publicHost}` : "";
@@ -282,7 +282,7 @@ const COMMANDS: { [K in ServiceCommand["kind"]]: (p: Paths, c: Extract<ServiceCo
 
 export async function runService(command: ServiceCommand): Promise<number> {
   if (process.platform !== "darwin") {
-    console.error("✖ job-screener service needs macOS: it runs the page with launchd.");
+    console.error("✖ rolepick service needs macOS: it runs the page with launchd.");
     return 2;
   }
   const run = COMMANDS[command.kind] as (p: Paths, c: ServiceCommand) => Promise<number>;

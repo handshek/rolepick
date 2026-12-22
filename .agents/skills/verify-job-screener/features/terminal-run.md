@@ -13,7 +13,7 @@ writes `runs/<time>/report.md`.
 
 ## How to get to it (user POV)
 
-- `job-screener <board-link> --cache-only` (the installed command).
+- `rolepick <board-link> --cache-only` (the installed command).
 - `bun src/cli.ts <board-link> --cache-only` or `bun run screen <board-link> --cache-only` inside the repo.
 
 ## Driving it with verify-job-screener

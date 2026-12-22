@@ -103,7 +103,7 @@ All in `scripts/`, all executable, all derive paths from the checkout they run i
 - `prepare.sh` copies runs/, data/, .cache/ from the main checkout when missing, removes `data/.restart-run.json`
   (a run the owner's server kept would be restored into ours), runs `bun install --frozen-lockfile` if needed.
 - `puppeteer.sh [--install]` prints a node_modules holding puppeteer-core. It looks in `$PUPPETEER_NODE_MODULES`, the
-  repo, `~/.cache/job-screener-verify`, and a scratch folder on the owner's machine. `--install` adds
+  repo and `~/.cache/job-screener-verify`. `--install` adds
   `puppeteer-core@24.43.1` to `~/.cache/job-screener-verify`. The repo's package.json is never changed.
 - `drive-web.mjs` is the browser driver (Node, puppeteer-core). `web.sh` calls it with the right arguments; its
   header shows how to call it by hand.

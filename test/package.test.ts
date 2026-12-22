@@ -35,7 +35,7 @@ test("the owner's profile.json is not in the package, nor runs, data, keys or .e
   expect(pkg.files).toEqual(["bin/", "dist/", "boards.json"]);
   expect(pkg.license).toBe("MIT");
   expect(readFileSync(join(REPO, "LICENSE"), "utf8")).toStartWith("MIT License");
-  expect(pkg.bin).toEqual({ rolepick: "bin/rolepick.js", "job-screener": "bin/rolepick.js" });
+  expect(pkg.bin).toEqual({ rolepick: "bin/rolepick.js" });
   expect(pkg.scripts.prepack).toBe("bun scripts/build.ts --pack");
   expect(pkg.scripts.postpack).toBe("bun scripts/build.ts --unpack");
 });
@@ -59,7 +59,7 @@ test("npm gets a short README; the repo keeps its guide, even after a pack that 
   const lines = short.trimEnd().split("\n").length;
   expect(lines).toBeGreaterThanOrEqual(40);
   expect(lines).toBeLessThanOrEqual(60);
-  for (const must of ["npx rolepick", "bunx rolepick", "Node", "22", "Context.dev", "Anthropic", "OpenRouter", "only on this computer", "rolepick keys", "rolepick profile", "rolepick web", "rolepick screen", "rolepick resume", "~/.rolepick", "MIT", "https://github.com/handshek/job-screener"]) expect([must, short.includes(must)]).toEqual([must, true]);
+  for (const must of ["npx rolepick", "bunx rolepick", "Node", "22", "Context.dev", "Anthropic", "OpenRouter", "only on this computer", "rolepick keys", "rolepick profile", "rolepick web", "rolepick screen", "rolepick resume", "~/.rolepick", "MIT", "https://github.com/handshek/rolepick"]) expect([must, short.includes(must)]).toEqual([must, true]);
   expect(short).not.toMatch(/[—·]/);
 
   const dir = mkdtempSync(join(tmpdir(), "rolepick-readme-"));

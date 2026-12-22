@@ -1,4 +1,4 @@
-// `job-screener web`: the same runs as the terminal, in a page on this computer. It serves the page
+// `rolepick web`: the same runs as the terminal, in a page on this computer. It serves the page
 // (built from web/ at start) and a small JSON API. It listens on 127.0.0.1 only and refuses
 // requests from other sites, since a run spends credits. The one exception is a public host name the
 // owner names for a tunnel (service install --public-host), served over https.

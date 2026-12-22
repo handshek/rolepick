@@ -15,12 +15,11 @@
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/handshek/job-screener.git"
+    "url": "git+https://github.com/handshek/rolepick.git"
   },
   "type": "module",
   "bin": {
-    "rolepick": "bin/rolepick.js",
-    "job-screener": "bin/rolepick.js"
+    "rolepick": "bin/rolepick.js"
   },
   "files": [
     "bin/",

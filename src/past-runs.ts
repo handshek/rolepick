@@ -181,7 +181,7 @@ export function pastRun(root: string, dir: string, isAlive = alive): RunView | u
 }
 
 /**
- * The run `job-screener resume` picks up: the one named (its folder, or a path ending in it), else the newest run when
+ * The run `rolepick resume` picks up: the one named (its folder, or a path ending in it), else the newest run when
  * it was interrupted. Otherwise one line saying why there's nothing to resume.
  */
 export function resumable(root: string, name?: string, isAlive = alive): Extract<RunOnDisk, { status: "interrupted" }> | { error: string } {

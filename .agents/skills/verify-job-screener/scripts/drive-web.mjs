@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Drives `job-screener web` in headless Chrome the way the owner uses it, and writes proof to an evidence folder.
+// Drives `rolepick web` in headless Chrome the way the owner uses it, and writes proof to an evidence folder.
 // Run it through web.sh, or by hand once web-start.sh is up:
 //   node drive-web.mjs --url http://localhost:4406 --out <dir> --root <repo> --modules <node_modules with puppeteer-core>
 //     [--widths 1440,390] [--themes light,dark] [--run] [--board "We Work Remotely · Front-end"]
