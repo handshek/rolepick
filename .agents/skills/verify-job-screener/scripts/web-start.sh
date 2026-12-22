@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Starts `job-screener web --cache-only` from this worktree on a free port, in the background, and waits until
+# Starts `rolepick web --cache-only` from this worktree on a free port, in the background, and waits until
 # it answers. Usage: web-start.sh [--port N]   (default: first free port from 4400; never 4317)
 # Writes the PID, port and evidence folder to the state folder; web-stop.sh reads them.
 source "$(dirname "$0")/lib.sh"

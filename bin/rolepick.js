@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// `rolepick` and `job-screener`. The package runs its bundle, dist/cli.js, on Node or on Bun (`bunx rolepick`).
+// The package runs its bundle, dist/cli.js, on Node or on Bun (`bunx rolepick`).
 // A checkout has src/ and runs it on Bun, as `bun src/cli.ts` would: under Node, with the `bun` on the PATH.
 
 import { spawn } from "node:child_process";

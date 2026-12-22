@@ -1,4 +1,4 @@
-// `job-screener service`: the arguments, the LaunchAgent it writes, and how it reads launchd's answer.
+// `rolepick service`: the arguments, the LaunchAgent it writes, and how it reads launchd's answer.
 
 import { describe, expect, test } from "bun:test";
 import { parseLaunchctl, parseService, plist, plistPort } from "../src/service.ts";

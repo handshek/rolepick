@@ -41,7 +41,7 @@ Each key is checked with a free call to its own provider, saved only on this com
 | `npx rolepick forget` | delete the keys, profile and runs saved on this computer |
 | `npx rolepick --help` | examples, and where results and keys go |
 
-The page runs on this computer only. `job-screener` is the same command.
+The page runs on this computer only.
 
 ## Where your data lives
 
@@ -49,6 +49,6 @@ Your profile, runs, the page cache and your boards are in `~/.rolepick`. `ROLEPI
 
 ## More
 
-Screenshots, the full guide, how it works and what it can't do are on [GitHub](https://github.com/handshek/job-screener).
+Screenshots, the full guide, how it works and what it can't do are on [GitHub](https://github.com/handshek/rolepick).
 
 MIT license.

@@ -183,7 +183,7 @@ describe("the terminal, Dec 12", () => {
     expect(terminal({ ...base, error: "Couldn't reach Context.dev. Check the internet connection, then run it again" }, { reportPath })).not.toContain("Quotes and reasons");
   });
 
-  test("help fits 80 columns, and `job-screener help` shows it", () => {
+  test("help fits 80 columns, and `rolepick help` shows it", () => {
     const wide = USAGE.split("\n").filter((l) => !l.trim().endsWith("/runs/") && Bun.stringWidth(l) > 80);
     expect(wide).toEqual([]);
     expect(parseOptions(["help"])).toEqual({ ok: false, usage: true, exitCode: 0 });

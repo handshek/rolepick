@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# The board checklist through a pseudo-terminal (expect), as the owner sees it after typing `job-screener`.
+# The board checklist through a pseudo-terminal (expect), as the owner sees it after typing `rolepick`.
 # Usage: checklist.sh            open it, move, tick and untick, quit with q (no run, no model calls)
 #        checklist.sh --start    tick only the default board, start from the "same board as last time?"
 #                                prompt, and check the run's summary (cache-only; model calls cost cents)
