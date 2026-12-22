@@ -99,16 +99,12 @@ The server also watches its own files. Edit something in `web/` and it rebuilds 
 
 ## Why it's built this way
 
-The record for these reasons is the git history, the README and code comments, all written in agent sessions you steered. Your own conversations weren't searchable.
-
-- **Pipeline plus one agent.** [`board.ts`](../src/board.ts) states the rule: "use an agent only where the path isn't known in advance." Nothing in the record says an earlier one-big-agent version failed.
+- **Pipeline plus one agent.** [`board.ts`](../src/board.ts) states the rule: "use an agent only where the path isn't known in advance."
 - **Code decides the verdict.** The stated reason is a lesson from the first version: "The model is overconfident." Later bugs added a second one. In one replay, the same quote gave Apply once and Maybe once, because the model labelled it differently each time. That label is now decided by code.
 - **Quotes word for word.** It separates "the model said so" from "the page says so". It proves the words exist, not what they mean, which is why the second look exists.
 - **The second look.** It started on Apply only. It was extended to Skip after a live run skipped Tutor Intelligence on the quote "Regular in-office meals and team social events".
 - **The dead-link step.** It came from a live run where 4 of the 5 jobs left to act on were postings already taken down.
-- **Local only.** "Since a run spends credits." Hosting it was never discussed in the record.
-
-Every real failure and its fix is listed in the README under "Failures found and fixed". That list is the best history of why each rule exists.
+- **Local only.** "Since a run spends credits."
 
 ## Where to look when something seems wrong
 

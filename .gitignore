@@ -11,3 +11,4 @@ data/.restart-run.json
 data/icons/
 dist/
 eval/results/
+docs/build-notes.md

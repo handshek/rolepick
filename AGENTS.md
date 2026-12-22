@@ -17,7 +17,7 @@ or a test whose message names the fix. A rule with nothing in the second column 
 | Notes written for the terminal don't point to the report on the page | `web/test/server-text.test.tsx` | 9a9f33a |
 | The built page links everything from the root, so `/runs/<time>` loads | `test/page-links.test.ts` builds the page | ff3f66a |
 | Keep Quartz's focus ring | Quartz's `no-outline-none` for class names; `test/focus-ring.test.ts` for web/app's CSS | 85fc257 (kept, dated) |
-| The model never decides the verdict; the second look only moves a job to Maybe | `decide()` in `src/verdict.ts` is the one place a bucket is chosen; `toResult`'s override type is `"maybe"`; the repro tests from each fix in `test/verify.test.ts` and `test/agent.test.ts` | README failures 3, 16, 21 |
+| The model never decides the verdict; the second look only moves a job to Maybe | `decide()` in `src/verdict.ts` is the one place a bucket is chosen; `toResult`'s override type is `"maybe"`; the repro tests from each fix in `test/verify.test.ts` and `test/agent.test.ts` | `test/verify.test.ts`, `test/agent.test.ts` |
 | The results table never scrolls sideways, and switching its views doesn't move the page | `web/test/results-table.test.tsx`: fixed layout with a width on every column but Job, columns folded at no width (not hidden) below xl and md, and hidden copies of the tallest views holding the height | this change |
 | An exception has a reason and an end date | `test/lint-rules.test.ts` fails on an `eslint-disable` for a `job-screener/` rule, or an `allow-focus-off`, without a reason and a future `until YYYY-MM-DD` | |
 
