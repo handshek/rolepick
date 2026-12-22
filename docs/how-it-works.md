@@ -81,7 +81,7 @@ This is also where most jobs fall away. On the boards we read, most remote jobs 
 
 ## The two front ends
 
-The terminal (`job-screener`) and the page (`job-screener web`) are thin. Both build a `Session` ([`session.ts`](../src/session.ts)) and call `session.run`, and both draw results from the same `summarize()` ([`summary.ts`](../src/summary.ts)), so they say the same things.
+The terminal (`rolepick`) and the page (`rolepick web`) are thin. Both build a `Session` ([`session.ts`](../src/session.ts)) and call `session.run`, and both draw results from the same `summarize()` ([`summary.ts`](../src/summary.ts)), so they say the same things.
 
 ```mermaid
 flowchart LR
@@ -95,20 +95,16 @@ The page talks to a small server on your computer ([`server.ts`](../src/server.t
 
 Results outlive the run that found them. Two menus in the top bar hold them. The bookmark lists the jobs you saved with the bookmark on a job card (or Save in its drawer). They live in this browser's localStorage ([`saved.ts`](../web/lib/saved.ts)), each with its result as it was when saved (the verdict, the quotes, pay) and the run, search and model it came from. The clock lists past runs, read from the `runs/` folders on disk ([`past-runs.ts`](../src/past-runs.ts)), so runs from the terminal are there too. Each run opens at `/runs/<time>`, its results rebuilt from `run.json` with the same `summarize()`. Both menus end in a link to a page with all of them: `/saved` and `/runs`, where Search again fills the home page with a run's search.
 
-The server also watches its own files. Edit something in `web/` and it rebuilds the page and the open tab reloads. Edit something in `src/` and it restarts itself on the same port, but only when no run is going. A run in progress finishes first, and its results stay on screen after the restart. To make that possible, `job-screener web` runs the real server as a child process and starts it again when it asks.
+The server also watches its own files. Edit something in `web/` and it rebuilds the page and the open tab reloads. Edit something in `src/` and it restarts itself on the same port, but only when no run is going. A run in progress finishes first, and its results stay on screen after the restart. To make that possible, `rolepick web` runs the real server as a child process and starts it again when it asks.
 
 ## Why it's built this way
 
-The record for these reasons is the git history, the README and code comments, all written in agent sessions you steered. Your own conversations weren't searchable.
-
-- **Pipeline plus one agent.** [`board.ts`](../src/board.ts) states the rule: "use an agent only where the path isn't known in advance." Nothing in the record says an earlier one-big-agent version failed.
+- **Pipeline plus one agent.** [`board.ts`](../src/board.ts) states the rule: "use an agent only where the path isn't known in advance."
 - **Code decides the verdict.** The stated reason is a lesson from the first version: "The model is overconfident." Later bugs added a second one. In one replay, the same quote gave Apply once and Maybe once, because the model labelled it differently each time. That label is now decided by code.
 - **Quotes word for word.** It separates "the model said so" from "the page says so". It proves the words exist, not what they mean, which is why the second look exists.
 - **The second look.** It started on Apply only. It was extended to Skip after a live run skipped Tutor Intelligence on the quote "Regular in-office meals and team social events".
 - **The dead-link step.** It came from a live run where 4 of the 5 jobs left to act on were postings already taken down.
-- **Local only.** "Since a run spends credits." Hosting it was never discussed in the record.
-
-Every real failure and its fix is listed in the README under "Failures found and fixed". That list is the best history of why each rule exists.
+- **Local only.** "Since a run spends credits."
 
 ## Where to look when something seems wrong
 

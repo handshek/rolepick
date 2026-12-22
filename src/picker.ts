@@ -1,4 +1,4 @@
-// The board checklist: what `job-screener` opens when it's typed with no link.
+// The board checklist: what `rolepick` opens when it's typed with no link.
 //
 //   Same 2 boards as last time? …   → enter starts, e edits
 //   the checklist                   → ↑↓ move, space ticks, enter starts, a adds your own, x removes it

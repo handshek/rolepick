@@ -16,10 +16,11 @@ Finds jobs worth applying to. Pick job boards, and RolePick finds the jobs that 
 ## Quick start
 
 ```sh
-npx rolepick        # or: bunx rolepick
+npx rolepick          # or: bunx rolepick
+npx rolepick forget   # when you're done: delete your keys and runs
 ```
 
-Needs [Node](https://nodejs.org) 22+ or [Bun](https://bun.sh). No clone, no hosting.
+Nothing is installed. npx downloads RolePick (about 0.5 MB, no dependencies) and runs it. When you're done, `npx rolepick forget` deletes the keys, profile and runs it saved, and npx's copy. Needs [Node](https://nodejs.org) 22+ or [Bun](https://bun.sh).
 
 The first run asks for two keys, your roles and your country. Then pick **Run in the terminal** or **Open in the browser**.
 
@@ -68,6 +69,7 @@ Every result shows its evidence: the quote, the page it came from, and a short n
 | `npx rolepick keys` | change your keys |
 | `npx rolepick profile` | change your roles and country |
 | `npx rolepick resume` | continue a run that was cut off |
+| `npx rolepick forget` | delete everything RolePick saved on this computer |
 
 ## More
 
@@ -96,6 +98,7 @@ Every result shows its evidence: the quote, the page it came from, and a short n
 - **Ctrl+C once** stops and writes the report with the jobs already checked. **Twice** quits right away.
 - A run cut off by a crash or a closed terminal can be picked up with `npx rolepick resume`, or with **Resume** on the page.
 - Everything is saved in `~/.rolepick/`. Each run gets its own folder with a readable `report.md`.
+- `npx rolepick forget` deletes it all, keys included.
 
 </details>
 
@@ -144,7 +147,6 @@ bun run build                # builds the npm package into dist/
 - `web/`: the page, built on [Quartz](https://design.how/systems/quartz)
 - `boards.json`: the board list
 - [`docs/how-it-works.md`](docs/how-it-works.md): a walk through the app
-- [`docs/build-notes.md`](docs/build-notes.md): how it decides, test runs, and bugs fixed along the way
 
 </details>
 

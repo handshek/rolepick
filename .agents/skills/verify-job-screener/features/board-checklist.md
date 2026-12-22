@@ -1,6 +1,6 @@
 # Board checklist
 
-`job-screener` with no link opens a checklist of boards. With boards ticked last time it first asks
+`rolepick` with no link opens a checklist of boards. With boards ticked last time it first asks
 `Same N boards as last time?` (enter starts, e changes boards, q quits). The checklist moves with arrow keys or j/k,
 ticks with space, starts with enter, adds a board with a, and quits with q (`Nothing started.`).
 
@@ -13,7 +13,7 @@ ticks with space, starts with enter, adds a board with a, and quits with q (`Not
 
 ## How to get to it (user POV)
 
-- `job-screener` or `bun src/cli.ts` in a terminal, here always with `--cache-only`.
+- `rolepick` or `bun src/cli.ts` in a terminal, here always with `--cache-only`.
 - A script without a TTY gets the help text instead (exit 1); the checklist needs a pseudo-terminal.
 
 ## Driving it with verify-job-screener

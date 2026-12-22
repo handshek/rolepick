@@ -1,4 +1,4 @@
-// The web version (`job-screener web`): the run's progress from events, the summary the page
+// The web version (`rolepick web`): the run's progress from events, the summary the page
 // shows, and the local server's guard against other sites.
 
 import { describe, expect, test } from "bun:test";
