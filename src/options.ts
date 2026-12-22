@@ -70,6 +70,7 @@ Usage: rolepick                     choose the terminal or the browser
        rolepick web                 the same in a page at http://localhost:4317
        rolepick keys                change the keys saved on this computer
        rolepick profile             change the roles and countries to look for
+       rolepick forget              delete the keys, runs and profile saved here
        rolepick service             keep that page running from login
                                     (rolepick service --help)
 

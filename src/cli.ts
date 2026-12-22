@@ -5,6 +5,7 @@
 // rolepick resume [run folder]: pick up a run whose process died (its terminal closed, a crash).
 // rolepick keys: change the keys saved on this computer (keys.ts).
 // rolepick profile: change the roles and countries the terminal looks for (profile.ts).
+// rolepick forget: delete the keys, runs and profile saved on this computer (forget.ts).
 // rolepick service install|uninstall|status|logs: keep the page running from login (see service.ts).
 // (job-screener is the same command, and `bun run screen …` inside the repo.) Runs from any folder; files stay in
 // the data folder: the repo for a checkout, ~/.rolepick for an installed package (options.ts).
@@ -32,6 +33,7 @@ import { choose, introFor, KeyReader, missingKeys, missingMessage, needFor, Quit
 import { defaultModel } from "./llm.ts";
 import { spawn } from "./runtime.ts";
 import { fileURLToPath } from "node:url";
+import { forget, leftovers } from "./forget.ts";
 
 const argv = process.argv.slice(2);
 if (argv[0] === "service") {
@@ -49,6 +51,7 @@ const color = !("NO_COLOR" in process.env);
 const io = { input: process.stdin, out: process.stderr };
 if (argv[0] === "keys") await changeKeys();
 if (argv[0] === "profile") await changeProfile();
+if (argv[0] === "forget") await forgetAll();
 
 // `rolepick` alone, at a terminal, asks where to run. Any word or option after it says, and skips the question.
 const asks = argv.length === 0 && tty && !process.env.JOB_SCREENER_WORKER;
@@ -282,6 +285,49 @@ async function changeProfile(): Promise<never> {
   mkdirSync(DATA, { recursive: true });
   saveProfile(file, withAnswers(now, a));
   process.stderr.write(`\n ${createColors(color).green("✔")} Saved to ${file.replace(homedir(), "~")}.\n`);
+  process.exit(0);
+}
+
+/** `rolepick forget`: lists what RolePick saved on this computer, and deletes it once you say yes (or with --yes). */
+async function forgetAll(): Promise<never> {
+  const rest = argv.slice(1);
+  const yes = rest.some((x) => x === "--yes" || x === "-y");
+  const extra = rest.filter((x) => x !== "--yes" && x !== "-y");
+  if (extra.length) {
+    console.error(`✖ rolepick forget takes only --yes, got "${extra.join(" ")}"`);
+    process.exit(2);
+  }
+  const c = createColors(color);
+  const where = { data: DATA, repo: REPO, home: homedir() };
+  const paths = leftovers(where);
+  const inEnv = ["CONTEXT_DEV_API_KEY", "ANTHROPIC_API_KEY", "OPENROUTER_API_KEY"].filter((v) => process.env[v]);
+  const envLine = inEnv.length ? ` ${c.dim(`${inEnv.join(" and ")} ${inEnv.length > 1 ? "are" : "is"} set in your shell, not by RolePick, so ${inEnv.length > 1 ? "they stay" : "it stays"}.`)}\n` : "";
+  if (!paths.length) {
+    process.stderr.write(` Nothing from RolePick is saved on this computer.\n${envLine}`);
+    process.exit(0);
+  }
+  process.stderr.write(`\n ${c.bold("RolePick saved these on this computer:")}\n${paths.map((p) => `   ${p.startsWith(homedir() + "/") ? "~" + p.slice(homedir().length) : p}`).join("\n")}\n\n`);
+  if (!yes) {
+    if (!tty) {
+      console.error("✖ rolepick forget asks first, in a terminal. In a script, run rolepick forget --yes.");
+      process.exit(2);
+    }
+    const keys = new KeyReader(io);
+    let go = false;
+    try {
+      go = (await choose<"keep" | "delete">(keys, process.stderr, { question: "Delete them?", options: [{ id: "keep", label: "No, keep them" }, { id: "delete", label: "Yes, delete them" }], color, quit: true })) === "delete";
+    } catch (e) {
+      if (!(e instanceof Quit)) throw e;
+    } finally {
+      keys.close();
+    }
+    if (!go) {
+      process.stderr.write(" Nothing deleted.\n");
+      process.exit(0);
+    }
+  }
+  forget(paths, where);
+  process.stderr.write(`\n ${c.green("✔")} Deleted.${DATA === REPO ? " The runs in this checkout stay." : ""}\n${envLine}`);
   process.exit(0);
 }
 
