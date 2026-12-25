@@ -1,10 +1,12 @@
 // `rolepick service`: keeps `rolepick web` running as a macOS LaunchAgent, so it starts at login
 // and outlives the terminal. launchd restarts it when it dies. Keys stay in ~/.config: the plist holds
-// only paths, the port and the web flags.
+// only paths, the port and the web flags. The access link's key isn't in it either (login.ts).
 
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { get } from "node:http";
 import { homedir } from "node:os";
 import { dirname, isAbsolute, join, resolve } from "node:path";
+import { loginKey, loginLink, newLoginKey } from "./login.ts";
 import { ENTRY, parseOptions, REPO } from "./options.ts";
 import { Session } from "./session.ts";
 import { serve, sleep, spawnSync } from "./runtime.ts";
@@ -19,16 +21,18 @@ export const THROTTLE_SECONDS = 10;
 export const SERVICE_USAGE = `Usage: rolepick service install [--port 4317] [web options]   run the page in the background, from login
        rolepick service status
        rolepick service logs
+       rolepick service link [--new]                             show the public address's access link
        rolepick service uninstall
 
 --public-host rolepick.example.com lets the page answer at that name too, over https,
-for a tunnel (like Cloudflare Tunnel) that forwards it here. Anyone with the link can
-then start runs on your keys.
+for a tunnel (like Cloudflare Tunnel) that forwards it here under that same host name.
+It opens only with its access link: anyone who has the link can start runs on your keys.
+service link --new makes another link and cancels the old one everywhere it was opened.
 Web options are the ones rolepick web takes, like --model anthropic/claude-haiku-5.5.
 Keys are read from ~/.config/job-screener/ and ~/.config/context-dev/, not from the shell.`;
 
 type Install = { kind: "install"; port: number; webArgs: string[]; publicHost?: string };
-export type ServiceCommand = Install | { kind: "uninstall" } | { kind: "status" } | { kind: "logs" };
+export type ServiceCommand = Install | { kind: "uninstall" } | { kind: "status" } | { kind: "logs" } | { kind: "link"; fresh: boolean };
 
 /** `bun` is the runtime that runs `entry` (src/cli.ts in a checkout, the bundle in the package): Bun, or Node. */
 export type ServiceSpec = { label: string; bun: string; repo: string; entry?: string; port: number; webArgs: string[]; log: string; publicHost?: string };
@@ -49,7 +53,11 @@ export function parseService(argv: string[], cwd = process.cwd()): { ok: true; c
   if (kind === "uninstall" || kind === "status" || kind === "logs") {
     return rest.length ? { ok: false, error: `service ${kind} takes no options, got "${rest.join(" ")}"` } : { ok: true, command: { kind } };
   }
-  if (kind !== "install") return { ok: false, error: `unknown service command "${kind}": use install, uninstall, status or logs` };
+  if (kind === "link") {
+    const other = rest.filter((a) => a !== "--new");
+    return other.length ? { ok: false, error: `service link takes only --new, got "${other.join(" ")}"` } : { ok: true, command: { kind, fresh: rest.length > 0 } };
+  }
+  if (kind !== "install") return { ok: false, error: `unknown service command "${kind}": use install, link, uninstall, status or logs` };
   let port = DEFAULT_PORT;
   let publicHost: string | undefined;
   const webArgs: string[] = [];
@@ -130,6 +138,8 @@ export function plistPort(text: string): number | undefined {
   return m ? Number(m[1]) : undefined;
 }
 
+export const plistPublicHost = (text: string): string | undefined => text.match(new RegExp(`<key>${PUBLIC_HOST_ENV}</key>\\s*<string>([^<]+)</string>`))?.[1];
+
 /** Reads `launchctl print gui/<uid>/<label>`; a failed print means launchd doesn't have the job. */
 export function parseLaunchctl(text: string | undefined): ServiceState {
   if (text === undefined) return { kind: "absent" };
@@ -176,6 +186,20 @@ async function answers(url: string, ms: number): Promise<boolean> {
   return false;
 }
 
+/** The page running now has no login: a version from before the access link, not restarted since. */
+const openToAll = (port: number, host: string) =>
+  new Promise<boolean>((done) => {
+    // fetch on Node doesn't let a caller set Host.
+    get({ hostname: "127.0.0.1", port, headers: { host }, signal: AbortSignal.timeout(2000) }, (r) => {
+      r.resume();
+      done(r.statusCode === 200);
+    }).on("error", () => done(false));
+  });
+
+/** Printed in the terminal only: the server's own output goes to a log. */
+const showLink = (host: string, key = loginKey() ?? newLoginKey()) =>
+  console.log(`Open https://${host} with this access link, once in each browser. Anyone who has it can start runs on your keys.\n\n  ${loginLink(host, key)}\n\nTo cancel it and make another: rolepick service link --new`);
+
 const display = (p: string) => p.replace(homedir(), "~");
 
 const COMMANDS: { [K in ServiceCommand["kind"]]: (p: Paths, c: Extract<ServiceCommand, { kind: K }>) => Promise<number> } = {
@@ -185,6 +209,21 @@ const COMMANDS: { [K in ServiceCommand["kind"]]: (p: Paths, c: Extract<ServiceCo
       return 0;
     }
     process.stdout.write(readFileSync(p.log, "utf8").split("\n").slice(-200).join("\n"));
+    return 0;
+  },
+
+  async link(p, command) {
+    const text = existsSync(p.plist) ? readFileSync(p.plist, "utf8") : "";
+    const host = plistPublicHost(text);
+    if (!host) {
+      console.error("✖ The page has no public address: rolepick service install --public-host rolepick.example.com gives it one.");
+      return 1;
+    }
+    if (await openToAll(plistPort(text) ?? DEFAULT_PORT, host)) {
+      console.error(`✖ https://${host} is still open to everyone: the running page is an older version. Run rolepick service install again, with the options you used, to restart it.`);
+      return 1;
+    }
+    showLink(host, command.fresh ? newLoginKey() : undefined);
     return 0;
   },
 
@@ -209,7 +248,9 @@ const COMMANDS: { [K in ServiceCommand["kind"]]: (p: Paths, c: Extract<ServiceCo
 
   async status(p) {
     const s = state(p.target);
-    const port = existsSync(p.plist) ? plistPort(readFileSync(p.plist, "utf8")) : undefined;
+    const text = existsSync(p.plist) ? readFileSync(p.plist, "utf8") : "";
+    const port = plistPort(text);
+    const host = plistPublicHost(text);
     const url = `http://localhost:${port ?? DEFAULT_PORT}`;
     if (s.kind === "absent") {
       console.log(existsSync(p.plist) ? `${p.label} is installed but not loaded: it starts at next login, or now with rolepick service install.` : `${p.label} isn't installed: rolepick service install starts it.`);
@@ -221,6 +262,7 @@ const COMMANDS: { [K in ServiceCommand["kind"]]: (p: Paths, c: Extract<ServiceCo
     }
     const up = await answers(url, 2000);
     console.log(up ? `${p.label} is running at ${url} (pid ${s.pid}). Log: ${display(p.log)}` : `${p.label} is running (pid ${s.pid}) but ${url} doesn't answer yet. See rolepick service logs.`);
+    if (host) console.log(`https://${host} opens with its access link: rolepick service link`);
     return up ? 0 : 1;
   },
 
@@ -247,8 +289,9 @@ const COMMANDS: { [K in ServiceCommand["kind"]]: (p: Paths, c: Extract<ServiceCo
     const text = plist({ label: p.label, bun: process.execPath, repo: REPO, entry: ENTRY, port: command.port, webArgs: command.webArgs, log: p.log, publicHost: command.publicHost });
     const before = state(p.target);
     const old = existsSync(p.plist) ? readFileSync(p.plist, "utf8") : undefined;
-    if (before.kind === "running" && old === text) {
+    if (before.kind === "running" && old === text && !(command.publicHost && (await openToAll(command.port, command.publicHost)))) {
       console.log(`Already installed and running at ${url}.`);
+      if (command.publicHost) showLink(command.publicHost);
       return 0;
     }
     const ours = before.kind !== "absent" && old !== undefined && plistPort(old) === command.port;
@@ -276,6 +319,7 @@ const COMMANDS: { [K in ServiceCommand["kind"]]: (p: Paths, c: Extract<ServiceCo
     }
     const also = command.publicHost ? ` and answers at https://${command.publicHost}` : "";
     console.log(`${old === undefined ? "Installed" : "Reinstalled"} ${p.label}: running at ${url}${also}, and starts at login. Log: ${display(p.log)}`);
+    if (command.publicHost) showLink(command.publicHost);
     return 0;
   },
 };

@@ -7,6 +7,7 @@ import { join } from "node:path";
 import { forget, leftovers, npxFolder } from "../src/forget.ts";
 import { KEYS } from "../src/keys.ts";
 import { PROVIDER_FILE } from "../src/llm.ts";
+import { LOGIN_KEY_FILE } from "../src/login.ts";
 
 const put = (file: string, text = "x\n") => {
   mkdirSync(join(file, ".."), { recursive: true });
@@ -14,7 +15,7 @@ const put = (file: string, text = "x\n") => {
 };
 const home = () => mkdtempSync(join(tmpdir(), "rolepick-forget-"));
 const saveKeys = (h: string) => {
-  for (const f of [KEYS.context.file, KEYS.anthropic.file, KEYS.openrouter.file, PROVIDER_FILE]) put(join(h, f));
+  for (const f of [KEYS.context.file, KEYS.anthropic.file, KEYS.openrouter.file, PROVIDER_FILE, LOGIN_KEY_FILE]) put(join(h, f));
 };
 
 describe("rolepick forget", () => {

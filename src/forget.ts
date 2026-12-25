@@ -6,6 +6,7 @@ import { existsSync, readdirSync, rmdirSync, rmSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { KEYS } from "./keys.ts";
 import { PROVIDER_FILE } from "./llm.ts";
+import { LOGIN_KEY_FILE } from "./login.ts";
 
 /** What a data folder holds. The default ~/.rolepick goes whole; a folder named by ROLEPICK_HOME loses only these. */
 const DATA_ENTRIES = ["profile.json", "runs", "data"];
@@ -18,7 +19,7 @@ export function npxFolder(repo: string): string | undefined {
 
 /** Every path forget would delete that exists now, keys first. */
 export function leftovers(o: { data: string; repo: string; home: string }): string[] {
-  const keys = [KEYS.context.file, KEYS.anthropic.file, KEYS.openrouter.file, PROVIDER_FILE].map((f) => join(o.home, f));
+  const keys = [KEYS.context.file, KEYS.anthropic.file, KEYS.openrouter.file, PROVIDER_FILE, LOGIN_KEY_FILE].map((f) => join(o.home, f));
   const data = o.data === o.repo ? [] : o.data === join(o.home, ".rolepick") ? [o.data] : DATA_ENTRIES.map((e) => join(o.data, e));
   const npx = npxFolder(o.repo);
   return [...keys, ...data, ...(npx ? [npx] : [])].filter((p) => existsSync(p));

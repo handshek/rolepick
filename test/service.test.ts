@@ -1,7 +1,7 @@
 // `rolepick service`: the arguments, the LaunchAgent it writes, and how it reads launchd's answer.
 
 import { describe, expect, test } from "bun:test";
-import { parseLaunchctl, parseService, plist, plistPort } from "../src/service.ts";
+import { parseLaunchctl, parseService, plist, plistPort, plistPublicHost } from "../src/service.ts";
 
 describe("service arguments", () => {
   test("install takes a port and passes every other flag to web", () => {
@@ -22,7 +22,7 @@ describe("service arguments", () => {
     expect(parseService(["install", "--port", "http"])).toEqual({ ok: false, error: `--port must be a port number from 1 to 65535, got "http"` });
     expect(parseService(["install", "--port", "70000"])).toEqual({ ok: false, error: `--port must be a port number from 1 to 65535, got "70000"` });
     expect(parseService(["install", "--port"])).toEqual({ ok: false, error: "--port needs a value" });
-    expect(parseService(["start"])).toEqual({ ok: false, error: `unknown service command "start": use install, uninstall, status or logs` });
+    expect(parseService(["start"])).toEqual({ ok: false, error: `unknown service command "start": use install, link, uninstall, status or logs` });
     expect(parseService(["status", "--port", "1"])).toEqual({ ok: false, error: `service status takes no options, got "--port 1"` });
   });
   test("--public-host is for the plist, not for web, and must be a bare host name", () => {
@@ -35,6 +35,11 @@ describe("service arguments", () => {
       expect(parseService(["install", "--public-host", bad])).toEqual({ ok: false, error: `--public-host must be a host name like rolepick.example.com (no https://, port or path), got "${bad}"` });
     }
     expect(parseService(["install", "--public-host"])).toEqual({ ok: false, error: "--public-host needs a value" });
+  });
+  test("link shows the access link; --new makes another", () => {
+    expect(parseService(["link"])).toEqual({ ok: true, command: { kind: "link", fresh: false } });
+    expect(parseService(["link", "--new"])).toEqual({ ok: true, command: { kind: "link", fresh: true } });
+    expect(parseService(["link", "--port", "1"])).toEqual({ ok: false, error: `service link takes only --new, got "--port 1"` });
   });
   test("the other commands, and help", () => {
     expect(parseService(["uninstall"])).toEqual({ ok: true, command: { kind: "uninstall" } });
@@ -98,6 +103,8 @@ describe("the LaunchAgent", () => {
     <string>rolepick.example.com</string>
   </dict>`);
     expect(plistPort("<plist></plist>")).toBe(undefined);
+    expect(plistPublicHost(plist({ ...spec, publicHost: "rolepick.example.com" }))).toBe("rolepick.example.com");
+    expect(plistPublicHost(plist(spec))).toBe(undefined);
   });
 });
 
