@@ -111,7 +111,7 @@ export function isBusy(e: unknown): boolean {
 const isSpendCap = (e: unknown) =>
   (e as { data?: { error?: { details?: { error_code?: string } } } })?.data?.error?.details?.error_code === "enforced_spend_limit_reached";
 
-/** The longest one wait the API may ask for. */
+/** The longest one wait the API may ask for, and the waiting in all after which a call gives up. */
 const MAX_WAIT_MS = 60_000;
 
 /** The wait the API asks for in its retry-after header, in ms; 0 when it doesn't say. */
@@ -119,17 +119,20 @@ const askedWait = (e: unknown) => Math.min((Number((e as APICallError)?.response
 
 /**
  * Runs a call through the gate; when the API says it's busy, waits (1s, 2s, 4s… or longer if it asks) and tries again,
- * 7 times in all. generateText then retries a 429 or 5xx twice more, each time through here.
+ * until it has waited over a minute. generateText then retries a 429 or 5xx twice more, each time through here.
  */
 export async function gated<T>(gate: Gate, f: () => PromiseLike<T>, sleep = (ms: number) => pause(ms)): Promise<T> {
+  let waited = 0;
   for (let wait = 1000; ; wait *= 2) {
     try {
       return await gate.run(f);
     } catch (e) {
       // A plain Error, because the AI SDK retries every 429 that reaches it as its own APICallError.
       if (isSpendCap(e)) throw new Error((e as Error).message, { cause: e });
-      if (!isBusy(e) || wait > 32_000) throw e;
-      await sleep(Math.max(wait, askedWait(e)) + Math.random() * 500);
+      if (!isBusy(e) || waited > MAX_WAIT_MS) throw e;
+      const ms = Math.max(wait, askedWait(e));
+      waited += ms;
+      await sleep(ms + Math.random() * 500);
     }
   }
 }

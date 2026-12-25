@@ -51,6 +51,21 @@ test("a busy API that says how long to wait gets that long, up to a minute", asy
   expect(await waitFor(429, "soon")).toBe(1);
 });
 
+test("a busy API that never clears is given up on within about two minutes, however long it asks for", async () => {
+  const waitedFor = async (retryAfter: string) => {
+    let waited = 0;
+    const busy = new APICallError({ message: "", url: "", requestBodyValues: {}, statusCode: 429, responseHeaders: { "retry-after": retryAfter } });
+    await gated(new Gate(1), () => Promise.reject(busy), async (ms) => void (waited += ms)).catch(() => {});
+    return waited / 1000;
+  };
+  // 7 tries at a minute each was 6 minutes, and generateText repeats it twice.
+  for (const asked of ["", "20", "60", "3600"]) {
+    const s = await waitedFor(asked);
+    expect(s).toBeGreaterThan(60);
+    expect(s).toBeLessThan(125);
+  }
+});
+
 /** One generateText through the real model and SDK. The API answers `first` once, then with an answer. */
 async function callsAfter(first: Response) {
   const real = { fetch: globalThis.fetch, key: process.env.ANTHROPIC_API_KEY };
