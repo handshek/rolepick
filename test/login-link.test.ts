@@ -15,7 +15,16 @@ const LABEL = "dev.job-screener.test-link";
 
 // Stands in for the page the service runs: with a login it answers 401 there, an older one answers 200.
 let status = 401;
-const page = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: (r) => new Response("", { status: r.headers.get("host") === PUB ? status : 200 }) });
+let wait = 0; // ms before it answers there
+const page = Bun.serve({
+  hostname: "127.0.0.1",
+  port: 0,
+  async fetch(r) {
+    if (r.headers.get("host") !== PUB) return new Response("");
+    await Bun.sleep(wait);
+    return new Response("", { status });
+  },
+});
 afterAll(() => page.stop(true));
 
 const home = (publicHost?: string) => {
@@ -98,6 +107,37 @@ mac("install prints the link, and restarts a version without a login even when n
     status = 401;
   }
 });
+
+// Only a 401 proves the login is on. A slow answer, a broken one or none at all proves nothing.
+for (const [name, answer, ms] of [["too slow an answer", 200, 2350], ["a broken answer", 500, 0]] as const) {
+  mac(`${name} isn't taken for a login: install restarts, status and link say it's unknown`, async () => {
+    const h = home(PUB);
+    mkdirSync(join(h, ".config/job-screener"), { recursive: true });
+    writeFileSync(join(h, ".config/job-screener/anthropic.key"), "not a real key\n");
+    const install = () => service(h, "install", "--port", String(page.port), "--public-host", PUB, "--cache-only");
+    await install();
+    const restarts = () => readFileSync(join(h, "launchctl"), "utf8").split("\n").filter((l) => l === "bootstrap").length;
+    expect(restarts()).toBe(1);
+    [status, wait] = [answer, ms];
+    try {
+      expect((await install()).out).not.toContain("Already installed");
+      expect(restarts()).toBe(2);
+
+      const shown = await service(h, "status");
+      expect(shown.out).not.toContain("opens with its access link");
+      expect(shown.err).toContain("Couldn't tell");
+
+      // The link still comes: a page that's stopped or stuck is no reason to keep the owner from cancelling the old one.
+      const old = loginKey(h)!;
+      const next = await link(h, "--new");
+      expect(next.err).toContain("Couldn't tell");
+      expect(loginKey(h)).not.toBe(old);
+      expect(next.out).toContain(loginLink(PUB, loginKey(h)!));
+    } finally {
+      [status, wait] = [401, 0];
+    }
+  }, 30_000);
+}
 
 mac("without a public address there's no link to give", async () => {
   const h = home();

@@ -187,17 +187,21 @@ async function answers(url: string, ms: number): Promise<boolean> {
   return false;
 }
 
-/** The page running now has no login: a version from before the access link, not restarted since. */
-const openToAll = (port: number, host: string) =>
-  new Promise<boolean>((done) => {
+/**
+ * What the page running now does at the public address without the cookie. Only a 401 proves its login is on. "open" is a
+ * version from before the access link, not restarted since. No answer in time, or any other one, proves nothing.
+ */
+const publicLogin = (port: number, host: string) =>
+  new Promise<"on" | "open" | "unknown">((done) => {
     // fetch on Node doesn't let a caller set Host.
     get({ hostname: "127.0.0.1", port, headers: { host }, signal: AbortSignal.timeout(2000) }, (r) => {
       r.resume();
-      done(r.statusCode === 200);
-    }).on("error", () => done(false));
+      done(r.statusCode === 401 ? "on" : r.statusCode === 200 ? "open" : "unknown");
+    }).on("error", () => done("unknown"));
   });
 
 const stillOpen = (host: string) => `✖ https://${host} is still open to everyone: the running page is an older version. Run rolepick service install again, with the options you used, to restart it.`;
+const maybeOpen = (host: string) => `✖ Couldn't tell whether https://${host} asks for its access link: the page gave no clear answer. If it's running, it may be an older version that is open to everyone. Run rolepick service install again, with the options you used, to restart it.`;
 
 /** Printed in the terminal only: the server's own output goes to a log. */
 const showLink = (host: string, key = loginKey() ?? newLoginKey()) =>
@@ -222,10 +226,13 @@ const COMMANDS: { [K in ServiceCommand["kind"]]: (p: Paths, c: Extract<ServiceCo
       console.error("✖ The page has no public address: rolepick service install --public-host rolepick.example.com gives it one.");
       return 1;
     }
-    if (await openToAll(plistPort(text) ?? DEFAULT_PORT, host)) {
+    const login = await publicLogin(plistPort(text) ?? DEFAULT_PORT, host);
+    if (login === "open") {
       console.error(stillOpen(host));
       return 1;
     }
+    // Still given: with the page stopped or stuck, the owner can cancel the old link all the same.
+    if (login === "unknown") console.error(maybeOpen(host));
     showLink(host, command.fresh ? newLoginKey() : undefined);
     return 0;
   },
@@ -265,8 +272,11 @@ const COMMANDS: { [K in ServiceCommand["kind"]]: (p: Paths, c: Extract<ServiceCo
     }
     const up = await answers(url, 2000);
     console.log(up ? `${p.label} is running at ${url} (pid ${s.pid}). Log: ${display(p.log)}` : `${p.label} is running (pid ${s.pid}) but ${url} doesn't answer yet. See rolepick service logs.`);
-    if (host && (await openToAll(port ?? DEFAULT_PORT, host))) console.error(stillOpen(host));
-    else if (host) console.log(`https://${host} opens with its access link: rolepick service link`);
+    if (host) {
+      const login = await publicLogin(port ?? DEFAULT_PORT, host);
+      if (login === "on") console.log(`https://${host} opens with its access link: rolepick service link`);
+      else console.error(login === "open" ? stillOpen(host) : maybeOpen(host));
+    }
     return up ? 0 : 1;
   },
 
@@ -293,7 +303,7 @@ const COMMANDS: { [K in ServiceCommand["kind"]]: (p: Paths, c: Extract<ServiceCo
     const text = plist({ label: p.label, bun: process.execPath, repo: REPO, entry: ENTRY, port: command.port, webArgs: command.webArgs, log: p.log, publicHost: command.publicHost });
     const before = state(p.target);
     const old = existsSync(p.plist) ? readFileSync(p.plist, "utf8") : undefined;
-    if (before.kind === "running" && old === text && !(command.publicHost && (await openToAll(command.port, command.publicHost)))) {
+    if (before.kind === "running" && old === text && (!command.publicHost || (await publicLogin(command.port, command.publicHost)) === "on")) {
       console.log(`Already installed and running at ${url}.`);
       if (command.publicHost) showLink(command.publicHost);
       return 0;
