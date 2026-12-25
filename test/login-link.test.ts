@@ -1,7 +1,8 @@
-// `rolepick service link` as the owner runs it, in a home folder of its own. Nothing here talks to launchd.
+// `rolepick service link`, install and status as the owner runs them, in a home folder of its own. Nothing here talks to
+// launchd: a launchctl that says the service is running stands in for it.
 
 import { afterAll, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { loginKey, loginLink } from "../src/login.ts";
@@ -23,10 +24,13 @@ const home = (publicHost?: string) => {
   writeFileSync(join(h, "Library/LaunchAgents", `${LABEL}.plist`), plist({ label: LABEL, bun: "bun", repo: h, port: page.port!, webArgs: [], log: join(h, "log"), publicHost }));
   return h;
 };
-const link = async (h: string, ...args: string[]) => {
-  const p = Bun.spawn(["bun", cli, "service", "link", ...args], { env: { ...process.env, HOME: h, JOB_SCREENER_SERVICE_LABEL: LABEL }, stdin: "ignore", stdout: "pipe", stderr: "pipe" });
+const bin = mkdtempSync(join(tmpdir(), "rolepick-launchctl-"));
+writeFileSync(join(bin, "launchctl"), `#!/bin/sh\necho "$1" >> "$HOME/launchctl"\nprintf '\\tstate = running\\n\\tpid = 1\\n'\n`, { mode: 0o755 });
+const service = async (h: string, ...args: string[]) => {
+  const p = Bun.spawn([process.execPath, cli, "service", ...args], { env: { ...process.env, HOME: h, PATH: `${bin}:${process.env.PATH}`, JOB_SCREENER_SERVICE_LABEL: LABEL }, stdin: "ignore", stdout: "pipe", stderr: "pipe" });
   return { out: await new Response(p.stdout).text(), err: await new Response(p.stderr).text(), code: await p.exited };
 };
+const link = (h: string, ...args: string[]) => service(h, "link", ...args);
 const mac = test.skipIf(process.platform !== "darwin");
 
 mac("the first link is made when asked for, stays the same, and --new makes another", async () => {
@@ -52,6 +56,44 @@ mac("a service still running the version without a login is named, with the way 
     expect(r.code).toBe(1);
     expect(r.err).toContain("still open to everyone");
     expect(r.err).toContain("rolepick service install again");
+  } finally {
+    status = 401;
+  }
+});
+
+mac("status doesn't say the login is on while the version without one still runs", async () => {
+  const h = home(PUB);
+  expect((await service(h, "status")).out).toContain(`https://${PUB} opens with its access link`);
+  status = 200;
+  try {
+    const r = await service(h, "status");
+    expect(r.out).not.toContain("opens with its access link");
+    expect(r.err).toContain("still open to everyone");
+  } finally {
+    status = 401;
+  }
+});
+
+mac("install prints the link, and restarts a version without a login even when nothing else changed", async () => {
+  const h = home(PUB);
+  mkdirSync(join(h, ".config/job-screener"), { recursive: true });
+  writeFileSync(join(h, ".config/job-screener/anthropic.key"), "not a real key\n");
+  const install = () => service(h, "install", "--port", String(page.port), "--public-host", PUB, "--cache-only");
+  const first = await install();
+  expect([first.code, first.err]).toEqual([0, ""]);
+  const key = loginKey(h)!;
+  expect(first.out).toContain(loginLink(PUB, key));
+  expect(readFileSync(join(h, "Library/LaunchAgents", `${LABEL}.plist`), "utf8")).not.toContain(key);
+
+  const again = await install();
+  expect(again.out).toContain("Already installed");
+  expect(again.out).toContain(loginLink(PUB, key));
+  const restarts = () => readFileSync(join(h, "launchctl"), "utf8").split("\n").filter((l) => l === "bootstrap").length;
+  expect(restarts()).toBe(1);
+  status = 200;
+  try {
+    await install();
+    expect(restarts()).toBe(2);
   } finally {
     status = 401;
   }

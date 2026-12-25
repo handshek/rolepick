@@ -197,6 +197,8 @@ const openToAll = (port: number, host: string) =>
     }).on("error", () => done(false));
   });
 
+const stillOpen = (host: string) => `✖ https://${host} is still open to everyone: the running page is an older version. Run rolepick service install again, with the options you used, to restart it.`;
+
 /** Printed in the terminal only: the server's own output goes to a log. */
 const showLink = (host: string, key = loginKey() ?? newLoginKey()) =>
   console.log(`Open https://${host} with this access link, once in each browser. Anyone who has it can start runs on your keys.\n\n  ${loginLink(host, key)}\n\nTo cancel it and make another: rolepick service link --new`);
@@ -221,7 +223,7 @@ const COMMANDS: { [K in ServiceCommand["kind"]]: (p: Paths, c: Extract<ServiceCo
       return 1;
     }
     if (await openToAll(plistPort(text) ?? DEFAULT_PORT, host)) {
-      console.error(`✖ https://${host} is still open to everyone: the running page is an older version. Run rolepick service install again, with the options you used, to restart it.`);
+      console.error(stillOpen(host));
       return 1;
     }
     showLink(host, command.fresh ? newLoginKey() : undefined);
@@ -263,7 +265,8 @@ const COMMANDS: { [K in ServiceCommand["kind"]]: (p: Paths, c: Extract<ServiceCo
     }
     const up = await answers(url, 2000);
     console.log(up ? `${p.label} is running at ${url} (pid ${s.pid}). Log: ${display(p.log)}` : `${p.label} is running (pid ${s.pid}) but ${url} doesn't answer yet. See rolepick service logs.`);
-    if (host) console.log(`https://${host} opens with its access link: rolepick service link`);
+    if (host && (await openToAll(port ?? DEFAULT_PORT, host))) console.error(stillOpen(host));
+    else if (host) console.log(`https://${host} opens with its access link: rolepick service link`);
     return up ? 0 : 1;
   },
 
