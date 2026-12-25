@@ -110,7 +110,8 @@ export function isBusy(e: unknown): boolean {
  */
 export const isSpendLimit = (e: unknown): boolean =>
   (e as { data?: { error?: { details?: { error_code?: string } } } })?.data?.error?.details?.error_code === "enforced_spend_limit_reached" ||
-  /reached your (specified (workspace )?)?API usage limits/i.test(String((e as Error)?.message ?? e));
+  /reached your (specified (workspace )?)?API usage limits/i.test(String((e as Error)?.message ?? e)) ||
+  (e instanceof Error && e.cause !== undefined && isSpendLimit(e.cause)); // as gated throws it
 
 /** The longest one wait the API may ask for, and the waiting in all after which a call gives up. */
 const MAX_WAIT_MS = 60_000;

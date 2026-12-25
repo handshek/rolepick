@@ -2,10 +2,10 @@
 // verdict → checks. Each step lives in its own file; this one only wires them together.
 
 import { tooOld } from "./posted.ts";
-import type { LanguageModel } from "ai";
+import { wrapLanguageModel, type LanguageModel } from "ai";
 import type { Candidate, Job, JobResult, Page, Profile, TraceEvent } from "./types.ts";
 import type { Web } from "./web.ts";
-import { Usage } from "./llm.ts";
+import { isSpendLimit, Usage } from "./llm.ts";
 import { readBoard, type BoardResult } from "./board.ts";
 import { pickJobs } from "./filter.ts";
 import { deepCheck } from "./agent.ts";
@@ -65,6 +65,8 @@ export type RunReport = {
   error?: string;
   /** Stopped early (Ctrl+C): `results` holds only the jobs that finished. */
   stopped?: boolean;
+  /** Ended by the account's spending limit (`error` says which): `results` holds the jobs that finished, and Resume checks the rest. */
+  paused?: boolean;
   /** The roles this run looked for: the profile's, or the ones given for this run. */
   roles?: string[];
   /** The levels picked on the home page ([] = any level). Missing: the profile's own (the terminal). */
@@ -84,7 +86,7 @@ type Keep = { drawn(d: Drawn): void; checked(r: CheckedJob, error?: string): voi
 export type Resumed = { startedAt: string; drawn?: Drawn; checks: { result: CheckedJob; error?: string }[] };
 
 /** What every step of a run shares: the run's web (stoppable), model, cost meter, search and trace. */
-type Ctx = Pick<Deps, "model" | "modelId" | "profile" | "trace" | "signal"> & { web: Web; usage: Usage; where: Where };
+type Ctx = Pick<Deps, "model" | "modelId" | "profile" | "trace"> & { web: Web; usage: Usage; where: Where; signal: AbortSignal };
 
 /**
  * Several boards, one run: each is read (at once), their jobs pooled, and one shortlist drawn
@@ -95,8 +97,18 @@ export async function screenBoards(refs: BoardRef[], deps: Deps, o: RunOptions, 
   const single = refs.length === 1;
   const { profile, trace } = deps;
   const where = profile.where ?? DEFAULT_WHERE;
+  // Two things end a run early: a stop (Ctrl+C), and the account's spending limit. Both start nothing more and keep the finished checks.
+  const end = new AbortController();
+  if (deps.signal?.aborted) end.abort();
+  else deps.signal?.addEventListener("abort", () => end.abort(), { once: true });
+  let limit: Error | undefined;
+  const model = endAtLimit(deps.model, end.signal, (e) => {
+    if (end.signal.aborted) return;
+    limit = e;
+    end.abort();
+  });
   // usage is passed in so a live view can show cost as it grows.
-  const ctx: Ctx = { ...deps, web: stoppable(deps.web, deps.signal), usage: deps.usage ?? new Usage(deps.modelId), where };
+  const ctx: Ctx = { ...deps, model, signal: end.signal, web: stoppable(deps.web, end.signal), usage: deps.usage ?? new Usage(deps.modelId), where };
   const { web, usage } = ctx;
   const report: RunReport = {
     board: single ? refs[0]!.url : refs.map((r) => r.name).join(", "),
@@ -120,11 +132,15 @@ export async function screenBoards(refs: BoardRef[], deps: Deps, o: RunOptions, 
   const listedOn = new Map<string, string[]>(); // job → the boards that listed it
   // Jobs land here as they finish, so a stop (Ctrl+C) can still report them.
   const finished: RunReport["results"] = [];
-  const stopped = new Promise<"stopped">((res) => {
-    if (deps.signal?.aborted) res("stopped");
-    deps.signal?.addEventListener("abort", () => res("stopped"), { once: true });
+  const ended = new Promise<"ended">((res) => {
+    if (end.signal.aborted) res("ended");
+    end.signal.addEventListener("abort", () => res("ended"), { once: true });
   });
-  // 1 + 2. Read the boards, then draw one shortlist from all of them. Undefined: stopped before the shortlist.
+  const fail = (e: Error) => {
+    report.error = explainError(e.message, deps.modelId);
+    trace({ kind: "run_error", error: report.error });
+  };
+  // 1 + 2. Read the boards, then draw one shortlist from all of them. Undefined: ended before the shortlist.
   const draw = async (): Promise<Drawn | undefined> => {
     const read = await readBoards(refs, ctx, o);
     report.boards = read.map((r) => r.run);
@@ -141,7 +157,7 @@ export async function screenBoards(refs: BoardRef[], deps: Deps, o: RunOptions, 
     Object.assign(report, boards);
     trace({ kind: "boards", jobs: jobs.length, boards: refs.length, failed: report.boards.filter((b) => b.error).length });
 
-    if (deps.signal?.aborted) return; // stopped while the boards were read: no shortlist
+    if (end.signal.aborted) return; // ended while the boards were read: no shortlist
     // Skip jobs checked recently and board postings too old to still be open (posted.ts), then the cheap filter on the rest.
     const seenBefore: SeenEntry[] = [];
     let oldPosts = 0;
@@ -154,6 +170,7 @@ export async function screenBoards(refs: BoardRef[], deps: Deps, o: RunOptions, 
     });
     trace({ kind: "stage", stage: "filter", considered: fresh.length, seen: seenBefore.length });
     const { picks, skipped } = await pickJobs(fresh, profile, ctx.model, usage, o.maxJobs);
+    if (end.signal.aborted) return; // ended while it was drawn: maybe only one of its two passes answered
     trace({ kind: "filter", considered: fresh.length, picked: picks.map((p) => ({ url: p.job.url, title: p.job.title, company: p.job.company, board: p.job.boards?.[0], fit: p.fit, why: p.why })) });
     const urls = [...picks.map((p) => p.job.url), ...seenBefore.map((s) => s.url)].map(urlKey);
     return { ...boards, seenBefore, ...(oldPosts ? { oldPosts } : {}), skippedNote: skipped, picks, listedOn: Object.fromEntries(urls.flatMap((k) => (listed.has(k) ? [[k, listed.get(k)!]] : []))) };
@@ -183,15 +200,17 @@ export async function screenBoards(refs: BoardRef[], deps: Deps, o: RunOptions, 
   };
   try {
     const w = work();
-    w.catch(() => {}); // after a stop, a late failure in an unfinished job has nowhere to go
-    if ((await Promise.race([w, stopped])) === "stopped") report.stopped = true;
-    if (!report.stopped) await closeDeadLinks(finished, web, trace);
+    w.catch(() => {}); // after an early end, a late failure in an unfinished job has nowhere to go
+    if ((await Promise.race([w, ended])) !== "ended") await closeDeadLinks(finished, web, trace);
+    else if (limit) {
+      report.paused = true;
+      fail(limit);
+    } else report.stopped = true;
     report.results = rank(finished) as RunReport["results"];
     for (const r of report.results) if (r.stats.finished) deps.seen.add(r);
     for (const b of report.boards ?? []) if (!b.error) b.counts = countFor(b.name, report, listedOn);
   } catch (e) {
-    report.error = explainError((e as Error).message, deps.modelId);
-    trace({ kind: "run_error", error: report.error });
+    fail(e as Error);
   }
   report.creditsSpent = web.budget.spent;
   report.usage = { calls: usage.calls, input: usage.input, output: usage.output, dollars: usage.dollars };
@@ -216,7 +235,7 @@ async function readBoards(refs: BoardRef[], ctx: Ctx, o: RunOptions): Promise<{ 
         trace({ kind: "board", board: ref.name, jobs: b.jobs.length, strategy: b.strategy, statedTotal: b.statedTotal, shortfall: b.shortfall });
         return { ref, b, run: { name: ref.name, url: ref.url, jobs: b.jobs.length, strategy: b.strategy, shortfall: b.shortfall, movedTo: b.movedTo, unreadPages: b.unreadPages } };
       } catch (e) {
-        if (refs.length === 1) throw e;
+        if (refs.length === 1 || ctx.signal.aborted) throw e; // the run is over: it isn't this board's failure
         const error = explainError((e as Error).message, ctx.modelId);
         trace({ kind: "board_error", board: ref.name, error });
         return { ref, run: { name: ref.name, url: ref.url, jobs: 0, strategy: [], error } };
@@ -225,20 +244,20 @@ async function readBoards(refs: BoardRef[], ctx: Ctx, o: RunOptions): Promise<{ 
   );
 }
 
-/** 3 + 4. One pick: the agent's check, then the verdict (code) and a second look at its quotes. A stopped run hands in nothing more. */
+/** 3 + 4. One pick: the agent's check, then the verdict (code) and a second look at its quotes. A run that ended early hands in nothing more. */
 async function checkJob(c: Candidate, ctx: Ctx, o: RunOptions, done: (r: CheckedJob, error?: string) => void): Promise<void> {
   const { signal, trace, where } = ctx;
-  if (signal?.aborted) return; // no new jobs after a stop
+  if (signal.aborted) return; // no new jobs after an early end
   trace({ job: c.job.url, kind: "job_start" });
   try {
     const out = await deepCheck(c, { web: ctx.web, model: ctx.model, usage: ctx.usage, profile: ctx.profile, maxTools: o.maxToolsPerJob, maxSteps: o.maxStepsPerJob, trace, signal });
-    if (signal?.aborted) return; // stopped mid-check: no second look
+    if (signal.aborted) return; // ended mid-check: no second look
     const r = await judge(c, out, ctx.model, ctx.usage, trace, where);
-    if (signal?.aborted) return; // finished after the stop: the report is already written
+    if (signal.aborted) return; // finished after the end: the report is already written
     trace({ job: c.job.url, kind: "job_done", bucket: r.bucket, why: whyOf(r, where), reasons: r.reasons, stats: r.stats });
     done({ ...r, pages: out.pages });
   } catch (e) {
-    if (signal?.aborted) return;
+    if (signal.aborted) return;
     const error = explainError((e as Error).message, ctx.modelId);
     trace({ job: c.job.url, kind: "job_error", error });
     done({ ...toResult(c, { claims: [], summary: `Check failed: ${error}`, pages: [], snippets: [], stats: { toolCalls: 0, modelCalls: 0, credits: 0, ms: 0, finished: false, challenged: false } }, undefined, where), pages: [] }, error);
@@ -333,11 +352,31 @@ function poolJobs(lists: { name: string; jobs: Job[] }[], single: boolean): Job[
 }
 
 /**
- * The run's web, refusing paid calls once the run is stopped. The web server outlives a stopped run,
+ * The run's model. Any call that hits the account's spending limit tells `onLimit`, even one whose failure the step that
+ * made it would live with (a board's second page). `signal` drops the calls still waiting for their turn.
+ */
+function endAtLimit(model: LanguageModel, signal: AbortSignal, onLimit: (e: Error) => void): LanguageModel {
+  return wrapLanguageModel({
+    model: model as Exclude<LanguageModel, string>,
+    middleware: {
+      transformParams: async ({ params }) => ({ ...params, abortSignal: params.abortSignal ?? signal }),
+      wrapGenerate: async ({ doGenerate }) => {
+        try {
+          return await doGenerate();
+        } catch (e) {
+          if (isSpendLimit(e)) onLimit(e as Error);
+          throw e;
+        }
+      },
+    },
+  });
+}
+
+/**
+ * The run's web, refusing paid calls once the run has ended early. The web server outlives the run,
  * so a board still being read or a check still going would otherwise keep spending credits.
  */
-function stoppable(web: Web, signal?: AbortSignal): Web {
-  if (!signal) return web;
+function stoppable(web: Web, signal: AbortSignal): Web {
   // A read already waiting for its turn at Context.dev (web.ts, Gate) checks the budget when its turn comes.
   if (signal.aborted) web.budget.stop();
   else signal.addEventListener("abort", () => web.budget.stop(), { once: true });
