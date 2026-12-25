@@ -1,9 +1,14 @@
 // The free direct fetches (feeds, raw board pages, dead-link checks, favicons) go out from this computer,
 // to links that board pages and feeds chose. So they may only reach the public internet: never this
-// computer, the home network, or a link-local address. Each redirect is checked the same way.
+// computer, the home network, or a link-local address. Each redirect is checked the same way, and each
+// request connects to the address that was checked.
 
 import { lookup } from "node:dns/promises";
+import { type IncomingMessage, request as httpRequest } from "node:http";
+import { request as httpsRequest } from "node:https";
 import { isIP } from "node:net";
+import { pipeline, Readable } from "node:stream";
+import { constants, createBrotliDecompress, createGunzip } from "node:zlib";
 
 type Lookup = (host: string) => Promise<string[]>;
 
@@ -46,16 +51,18 @@ function ipv6Groups(ip: string): number[] {
   return tail === undefined ? h : [...h, ...Array(8 - h.length - t.length).fill(0), ...t];
 }
 
-/** May a direct fetch go to this link? Only http(s) to a host whose every address is public. */
-export async function isPublicUrl(url: string, resolve: Lookup = dnsLookup): Promise<boolean> {
+/** The addresses a direct fetch may connect to for this link: none unless it's http(s) to a host whose every address is public. */
+export async function publicAddresses(url: string, resolve: Lookup = dnsLookup): Promise<string[]> {
   const u = URL.parse(url);
-  if (!u || (u.protocol !== "http:" && u.protocol !== "https:")) return false;
-  const host = u.hostname.replace(/^\[|\]$/g, "").replace(/\.$/, "").toLowerCase();
-  if (!host || host === "localhost" || host.endsWith(".localhost")) return false;
-  if (isIP(host)) return !isPrivateIp(host);
-  const addrs = await resolve(host).catch(() => [] as string[]);
-  return addrs.length > 0 && addrs.every((a) => !isPrivateIp(a));
+  if (!u || (u.protocol !== "http:" && u.protocol !== "https:")) return [];
+  const host = hostOf(u).replace(/\.$/, "").toLowerCase();
+  if (!host || host === "localhost" || host.endsWith(".localhost")) return [];
+  const addrs = isIP(host) ? [host] : await resolve(host).catch(() => [] as string[]);
+  return addrs.every((a) => !isPrivateIp(a)) ? addrs : [];
 }
+
+/** A link's host, an IPv6 address without its brackets. */
+const hostOf = (u: URL) => u.hostname.replace(/^\[|\]$/g, "");
 
 export class PrivateAddressError extends Error {}
 
@@ -65,12 +72,13 @@ const MAX_REDIRECTS = 10;
  * fetch(), refused before it connects to anything but a public address, and following redirects
  * itself so each hop is checked too. The returned response's `url` is the last hop's.
  */
-export async function publicFetch(url: string, init: RequestInit = {}, allowed: (url: string) => Promise<boolean> = isPublicUrl): Promise<Response> {
+export async function publicFetch(url: string, init: RequestInit = {}, addressesOf: (url: string) => Promise<string[]> = publicAddresses): Promise<Response> {
   let at = url;
-  let req: RequestInit = { ...init, redirect: "manual" };
+  let req = init;
   for (let hop = 0; ; hop++) {
-    if (!(await allowed(at))) throw new PrivateAddressError(`refused: ${URL.parse(at)?.host ?? "that link"} is not a public address`);
-    const r = await fetch(at, req);
+    const addresses = await addressesOf(at);
+    if (!addresses.length) throw new PrivateAddressError(`refused: ${URL.parse(at)?.host ?? "that link"} is not a public address`);
+    const r = await fetchFrom(addresses, at, req);
     const to = r.status >= 300 && r.status < 400 ? r.headers.get("location") : null;
     if (!to || init.redirect === "manual") return r;
     await r.body?.cancel();
@@ -83,4 +91,54 @@ export async function publicFetch(url: string, init: RequestInit = {}, allowed: 
       req = { ...req, method: "GET", body: undefined, headers };
     }
   }
+}
+
+// Set to pass on what a decoder has at the end: some sites mark an empty body as gzip.
+const DECODERS = {
+  gzip: () => createGunzip({ finishFlush: constants.Z_SYNC_FLUSH }),
+  br: () => createBrotliDecompress({ finishFlush: constants.BROTLI_OPERATION_FLUSH }),
+};
+
+/**
+ * One request, no redirects, sent to one of these addresses. fetch() can't be told where to connect: it looks the
+ * name up again, and a hostile name can answer differently the second time.
+ */
+async function fetchFrom(addresses: string[], url: string, init: RequestInit): Promise<Response> {
+  const u = new URL(url);
+  const host = hostOf(u);
+  const asked = new Request(url, init); // fetch's own reading of the method, headers and body
+  const body = asked.body ? Buffer.from(await asked.arrayBuffer()) : undefined;
+  init.signal?.throwIfAborted(); // the name's lookup may have used up the time
+  const res = await new Promise<IncomingMessage>((done, fail) => {
+    const secure = u.protocol === "https:";
+    (secure ? httpsRequest : httpRequest)({
+      // Not the real name: an old Bun that ignores `lookup` then fails, instead of looking the name up again.
+      hostname: isIP(host) ? host : "checked.invalid",
+      lookup: (_name, _options, found) => found(null, addresses.map((address) => ({ address, family: isIP(address) }))), // tried in turn
+      ...(secure && !isIP(host) ? { servername: host } : {}), // the name the certificate must be for
+      port: u.port,
+      path: u.pathname + u.search,
+      method: asked.method,
+      headers: { accept: "*/*", "accept-encoding": "gzip, br", ...Object.fromEntries(asked.headers), host: u.host },
+      agent: false, // a connection of its own, never one opened for another name
+      signal: init.signal ?? undefined,
+    })
+      .on("response", done)
+      .on("error", (e) => fail(init.signal?.aborted ? init.signal.reason : e))
+      .end(body);
+  });
+
+  const status = res.statusCode!;
+  if (status > 599) {
+    res.destroy(); // LinkedIn's 999: a Response can't hold it
+    throw new Error(`the site answered ${status}`);
+  }
+  const headers = new Headers();
+  for (let i = 0; i < res.rawHeaders.length; i += 2) headers.append(res.rawHeaders[i]!, res.rawHeaders[i + 1]!);
+  const decoder = DECODERS[headers.get("content-encoding")?.toLowerCase() as keyof typeof DECODERS];
+  const stream = decoder ? pipeline(res, decoder(), () => {}) : res; // an error also reaches whoever reads the stream
+  const empty = status === 204 || status === 304;
+  if (empty) res.resume();
+  const r = new Response(empty ? null : (Readable.toWeb(stream) as unknown as ReadableStream), { status, statusText: res.statusMessage, headers });
+  return Object.defineProperty(r, "url", { value: u.href });
 }
