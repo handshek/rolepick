@@ -111,6 +111,7 @@ async function fetchFrom(addresses: string[], url: string, init: RequestInit): P
   init.signal?.throwIfAborted(); // the name's lookup may have used up the time
   const res = await new Promise<IncomingMessage>((done, fail) => {
     const secure = u.protocol === "https:";
+    const failed = (e: Error) => fail(init.signal?.aborted ? init.signal.reason : e);
     (secure ? httpsRequest : httpRequest)({
       // Not the real name: an old Bun that ignores `lookup` then fails, instead of looking the name up again.
       hostname: isIP(host) ? host : "checked.invalid",
@@ -124,7 +125,8 @@ async function fetchFrom(addresses: string[], url: string, init: RequestInit): P
       signal: init.signal ?? undefined,
     })
       .on("response", done)
-      .on("error", (e) => fail(init.signal?.aborted ? init.signal.reason : e))
+      .on("error", failed)
+      .on("close", () => failed(new Error("the site gave no answer"))) // a 101 closes with no response and no error
       .end(body);
   });
 

@@ -39,6 +39,7 @@ const site: RequestListener = (req, res) => {
   if (path === "/br") return res.writeHead(200, { "content-encoding": "br" }).end(brotliCompressSync("squeezed"));
   if (path === "/gzip-empty") return res.writeHead(200, { "content-encoding": "gzip" }).end();
   if (path === "/none") return res.writeHead(204).end();
+  if (path === "/upgrade") return req.socket.end("HTTP/1.1 101 Switching Protocols\r\nConnection: Upgrade\r\nUpgrade: websocket\r\n\r\n");
   if (path === "/odd-status") return res.writeHead(999).end();
   if (path === "/hang") return;
   if (path === "/stall") return res.on("close", () => closed()).writeHead(200).write("the start");
@@ -97,6 +98,7 @@ out.gzip = await get(`${G}/gzip`).then(text, failed);
 out.br = await get(`${G}/br`).then(text, failed);
 out.gzipEmpty = await get(`${G}/gzip-empty`).then(text, failed);
 out.none = await get(`${G}/none`).then(async (r) => [r.status, await r.text()], failed);
+out.upgrade = await Promise.race([get(`${G}/upgrade`).then(text, (e: Error) => e.message), new Promise((done) => setTimeout(done, 6000, "hung"))]);
 out.oddStatus = await get(`${G}/odd-status`).then(text, (e: Error) => e.message);
 
 out.timeout = await get(`${G}/hang`, { signal: brief() }).then(text, (e: Error) => e.name);

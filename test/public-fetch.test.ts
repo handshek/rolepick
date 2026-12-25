@@ -53,6 +53,7 @@ for (const runtime of ["bun", "node"]) {
         br: "squeezed",
         gzipEmpty: "",
         none: [204, ""],
+        upgrade: "the site gave no answer",
         oddStatus: "the site answered 999",
 
         timeout: "TimeoutError",
