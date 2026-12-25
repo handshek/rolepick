@@ -14,6 +14,7 @@ import type { BoardRow, State, TryResult } from "./api.ts";
 import { boardIcon, iconHost, iconResponse, type Icon } from "./icons.ts";
 import { cleanSearch } from "./search.ts";
 import { readResume, resumeFile } from "./resume.ts";
+import { explainError } from "./explain.ts";
 import { isRunDir, listRuns, pastRun } from "./past-runs.ts";
 import { LiveRun } from "./live-run.ts";
 import { buildIdOf, buildPage, DIST, PAGE_SOURCE, pageFile, PREBUILT } from "./page.ts";
@@ -204,7 +205,7 @@ export class App {
         const link = cleanLink(body.url);
         if (!link) return json({ error: "Paste a web link starting with http:// or https://" }, 400);
         const jobs = await this.session.tryBoard(link).catch((e: Error) => {
-          throw new Error(`Couldn't read that page: ${e.message.split("\n")[0]}`);
+          throw new Error(`Couldn't read that page: ${explainError(e.message, this.o.model).split("\n")[0]}`);
         });
         return json({ name: nameFor(link), url: link, jobs } satisfies TryResult);
       }
@@ -244,7 +245,7 @@ export class App {
         const file = resumeFile(body);
         if (typeof file === "string") return json({ error: file }, 400);
         const read = await readResume(file, this.session.model, this.session.usage).catch((e: Error) => {
-          throw new Error(`Couldn't read that resume: ${e.message.split("\n")[0]}`);
+          throw new Error(`Couldn't read that resume: ${explainError(e.message, this.o.model).split("\n")[0]}`);
         });
         return json(read);
       }

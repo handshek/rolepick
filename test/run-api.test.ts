@@ -5,6 +5,7 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { MockLanguageModelV4 } from "ai/test";
 import { App } from "../src/server.ts";
 import { LiveRun, type RunSession } from "../src/live-run.ts";
 import { parseOptions } from "../src/options.ts";
@@ -92,5 +93,24 @@ describe("one run at a time, and a viewer that comes back", () => {
     expect((await ask("2026-12-11T10-00-00-000Z")).status).toBe(409);
     expect((await ask("../data")).status).toBe(400);
     expect(idle.run.view()).toBeUndefined();
+  });
+});
+
+describe("a resume or a board that can't be read because of the model's account", () => {
+  const cap = new Error("You have reached your API usage limits: your organization has crossed its monthly API usage threshold. You will regain access on 2027-01-01 at 00:00 UTC.");
+  const session = { model: new MockLanguageModelV4({ doGenerate: async () => Promise.reject(cap) }), tryBoard: async () => Promise.reject(cap) } as unknown as Session;
+  const said = "Your Anthropic account has reached its monthly spending cap. Ask for a higher tier at platform.claude.com/spending/rate-limits, or wait until 2027-01-01 at 00:00 UTC";
+  const post = async (path: string, body: unknown) => {
+    const page = new App(o, session, "", new LiveRun(o, standIn, "/nonexistent-runs"));
+    const res = await page.handle(new Request(`http://localhost:${port}${path}`, { method: "POST", body: JSON.stringify(body), headers: { host: `localhost:${port}`, origin: `http://localhost:${port}`, "content-type": "application/json" } }), "/nonexistent-dist", port);
+    return ((await res.json()) as { error: string }).error;
+  };
+
+  test("reading a resume says it in plain words", async () => {
+    expect(await post("/api/resume", { name: "cv.txt", data: btoa("Frontend engineer, five years of React.") })).toBe(`Couldn't read that resume: ${said}`);
+  });
+
+  test("trying a board says it in plain words", async () => {
+    expect(await post("/api/boards/try", { url: "https://board.example.com/jobs" })).toBe(`Couldn't read that page: ${said}`);
   });
 });
