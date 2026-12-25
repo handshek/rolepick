@@ -62,6 +62,7 @@ const NAMES: Record<string, string[]> = {
   "six.example": ["::1"],
   "refused-first.example": ["::1", "127.0.0.1"],
   "silent-first.example": [PUBLIC, "127.0.0.1"],
+  "silent.example": [PUBLIC],
   "all-refused.example": ["::1", "127.0.0.1"],
   "[::1]": ["::1"],
   "127.0.0.1": ["127.0.0.1"],
@@ -94,7 +95,11 @@ out.post = await get(`${G}/`, { method: "POST", body: "é", headers: { "content-
 out.sixName = await get(`http://six.example:${plain6}/`).then(text, failed);
 out.sixLiteral = await get(`http://[::1]:${plain6}/`).then(text, failed);
 out.refusedFirst = await get(`http://refused-first.example:${plain}/`).then(text, failed);
+// A silent address may only be far away, so it gets a second. (Offline there is no route to it, and it fails at once.)
+const offline = await get("http://silent.example/", { signal: brief() }).then(text, (e: Error) => e.name !== "TimeoutError");
+const asked = Date.now();
 out.silentFirst = await get(`http://silent-first.example:${plain}/`).then(text, failed);
+out.silentWait = offline || Date.now() - asked > 900 ? "a second" : `${Date.now() - asked} ms`;
 out.allRefused = await get("http://all-refused.example:1/").then(text, () => "failed");
 
 out.gzip = await get(`${G}/gzip`).then(text, failed);

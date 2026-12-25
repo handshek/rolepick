@@ -47,6 +47,7 @@ for (const runtime of ["bun", "node"]) {
         sixLiteral: "GET [::1]:PORT/ ",
         refusedFirst: "GET refused-first.example:PORT/ ",
         silentFirst: "GET silent-first.example:PORT/ ",
+        silentWait: "a second",
         allRefused: "failed",
 
         gzip: "squeezed",
