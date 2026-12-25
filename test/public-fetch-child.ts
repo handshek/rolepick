@@ -63,6 +63,7 @@ const NAMES: Record<string, string[]> = {
   "refused-first.example": ["::1", "127.0.0.1"],
   "silent-first.example": [PUBLIC, "127.0.0.1"],
   "silent.example": [PUBLIC],
+  "no-route.example": ["255.255.255.255"], // the system won't connect there: it says no at once, as it does with no route
   "all-refused.example": ["::1", "127.0.0.1"],
   "[::1]": ["::1"],
   "127.0.0.1": ["127.0.0.1"],
@@ -101,6 +102,8 @@ const asked = Date.now();
 out.silentFirst = await get(`http://silent-first.example:${plain}/`).then(text, failed);
 out.silentWait = offline || Date.now() - asked > 900 ? "a second" : `${Date.now() - asked} ms`;
 out.allRefused = await get("http://all-refused.example:1/").then(text, () => "failed");
+out.noRoute = await get("http://no-route.example/").then(text, () => "failed");
+out.noRouteHttps = await get("https://no-route.example/").then(text, () => "failed");
 
 out.gzip = await get(`${G}/gzip`).then(text, failed);
 out.br = await get(`${G}/br`).then(text, failed);

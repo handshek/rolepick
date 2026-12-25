@@ -49,6 +49,8 @@ for (const runtime of ["bun", "node"]) {
         silentFirst: "GET silent-first.example:PORT/ ",
         silentWait: "a second",
         allRefused: "failed",
+        noRoute: "failed",
+        noRouteHttps: "failed",
 
         gzip: "squeezed",
         br: "squeezed",

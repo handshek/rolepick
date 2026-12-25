@@ -118,7 +118,9 @@ async function fetchFrom(addresses: string[], url: string, init: RequestInit): P
     (secure ? httpsRequest : httpRequest)({
       // Not the real name: an old Bun that ignores `lookup` then fails, instead of looking the name up again.
       hostname: isIP(host) ? host : "checked.invalid",
-      lookup: (_name, _options, found) => found(null, addresses.map((address) => ({ address, family: isIP(address) }))), // tried in turn
+      // Tried in turn. Answered a moment later, as a real lookup is: a connection refused at once (no route) would
+      // otherwise fail before Node listens for errors, and end the process.
+      lookup: (_name, _options, found) => void setImmediate(found, null, addresses.map((address) => ({ address, family: isIP(address) }))),
       ...(secure && !isIP(host) ? { servername: host } : {}), // the name the certificate must be for
       port: u.port,
       path: u.pathname + u.search,
