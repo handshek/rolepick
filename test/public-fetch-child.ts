@@ -11,13 +11,15 @@ import { type AddressInfo, setDefaultAutoSelectFamily } from "node:net";
 import { join } from "node:path";
 import { brotliCompressSync, deflateSync, gzipSync } from "node:zlib";
 
+// stuck.example is a name whose lookup never finishes.
+const stuck = new Promise<never>(() => {});
 // flips.example answers a public address the first time (one kept for documentation: nothing is there), then this computer.
 const PUBLIC = "192.0.2.1";
 let lookups = 0;
 const flip = () => [{ address: ++lookups === 1 ? PUBLIC : "127.0.0.1", family: 4 }];
 const real = { lookup: dns.lookup, promise: dns.promises.lookup };
 dns.lookup = ((name: string, o: never, cb: (e: null, a: unknown) => void) => (name === "flips.example" ? cb(null, flip()) : real.lookup(name, o, cb as never))) as typeof dns.lookup;
-dns.promises.lookup = ((name: string, o: never) => (name === "flips.example" ? Promise.resolve(flip()) : real.promise(name, o))) as typeof dns.promises.lookup;
+dns.promises.lookup = ((name: string, o: never) => (name === "stuck.example" ? stuck : name === "flips.example" ? Promise.resolve(flip()) : real.promise(name, o))) as typeof dns.promises.lookup;
 syncBuiltinESMExports();
 const { publicFetch } = await import("../src/public-fetch.ts");
 
@@ -34,6 +36,7 @@ const site: RequestListener = (req, res) => {
   const redirect = (to: string) => res.writeHead(302, { location: to }).end();
   if (path === "/to-landed") return redirect(`https://good.example:${good}/landed`);
   if (path === "/to-refused") return redirect(`http://private.example:${privateServer}/`);
+  if (path === "/to-stuck") return redirect("http://stuck.example/");
   if (path === "/to-flipped") return redirect(`http://localhost:${privateServer}/`);
   if (path === "/gzip") return res.writeHead(200, { "content-encoding": "gzip" }).end(gzipSync("squeezed"));
   if (path === "/br") return res.writeHead(200, { "content-encoding": "br" }).end(brotliCompressSync("squeezed"));
@@ -69,7 +72,7 @@ const NAMES: Record<string, string[]> = {
   "127.0.0.1": ["127.0.0.1"],
   localhost: [PUBLIC],
 };
-const get = (url: string, init: RequestInit = {}) => publicFetch(url, { signal: AbortSignal.timeout(5000), ...init }, async (u) => NAMES[new URL(u).hostname] ?? []);
+const get = (url: string, init: RequestInit = {}) => publicFetch(url, { signal: AbortSignal.timeout(5000), ...init }, async (u) => (new URL(u).hostname === "stuck.example" ? stuck : (NAMES[new URL(u).hostname] ?? [])));
 const text = (r: Response) => r.text();
 const failed = (e: Error & { code?: string }) => `failed: ${e.code && typeof e.code === "string" ? e.code : e.name}`;
 const brief = () => AbortSignal.timeout(300);
@@ -120,6 +123,12 @@ const stop = new AbortController();
 setTimeout(() => stop.abort(), 100);
 out.abort = await get(`${G}/hang`, { signal: stop.signal }).then(text, (e: Error) => e.name);
 out.abortedBefore = await get(`${G}/`, { signal: AbortSignal.abort() }).then(text, (e: Error) => e.name);
+const orHung = (p: Promise<Response>) => Promise.race([p.then(text, (e: Error) => e.name), new Promise((done) => setTimeout(done, 2000, "hung"))]);
+out.stuckLookup = await orHung(publicFetch("http://stuck.example/", { signal: brief() }));
+const stopLookup = new AbortController();
+setTimeout(() => stopLookup.abort(), 100);
+out.stuckLookupAbort = await orHung(publicFetch("http://stuck.example/", { signal: stopLookup.signal }));
+out.stuckRedirect = await orHung(get(`${G}/to-stuck`, { signal: brief() }));
 out.timeoutInBody = await get(`${G}/stall`, { signal: brief() }).then((r) => r.text()).catch(() => "failed");
 // Never read: its timeout must not take the process down.
 out.leftUnread = await get(`${G}/stall`, { signal: brief() }).then((r) => r.status, failed);

@@ -76,7 +76,7 @@ export async function publicFetch(url: string, init: RequestInit = {}, addresses
   let at = url;
   let req = init;
   for (let hop = 0; ; hop++) {
-    const addresses = await addressesOf(at);
+    const addresses = await orAbort(addressesOf(at), init.signal);
     if (!addresses.length) throw new PrivateAddressError(`refused: ${URL.parse(at)?.host ?? "that link"} is not a public address`);
     const r = await fetchFrom(addresses, at, req);
     const to = r.status >= 300 && r.status < 400 ? r.headers.get("location") : null;
@@ -91,6 +91,17 @@ export async function publicFetch(url: string, init: RequestInit = {}, addresses
       req = { ...req, method: "GET", body: undefined, headers };
     }
   }
+}
+
+/** Stops waiting when the signal aborts: a name's lookup can't be cancelled, and may never finish. */
+function orAbort<T>(work: Promise<T>, signal: AbortSignal | null | undefined): Promise<T> {
+  if (!signal) return work;
+  return new Promise((done, fail) => {
+    const stop = () => fail(signal.reason);
+    if (signal.aborted) stop();
+    signal.addEventListener("abort", stop, { once: true });
+    work.then(done, fail).finally(() => signal.removeEventListener("abort", stop));
+  });
 }
 
 // Set to pass on what a decoder has at the end: some sites mark an empty body as gzip.
@@ -111,7 +122,7 @@ async function fetchFrom(addresses: string[], url: string, init: RequestInit): P
   const host = hostOf(u);
   const asked = new Request(url, init); // fetch's own reading of the method, headers and body
   const body = asked.body ? Buffer.from(await asked.arrayBuffer()) : undefined;
-  init.signal?.throwIfAborted(); // the name's lookup may have used up the time
+  init.signal?.throwIfAborted(); // reading the body may have used up the time
   const res = await new Promise<IncomingMessage>((done, fail) => {
     const secure = u.protocol === "https:";
     const failed = (e: Error) => fail(init.signal?.aborted ? init.signal.reason : e);
