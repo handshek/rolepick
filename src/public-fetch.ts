@@ -127,7 +127,9 @@ async function fetchFrom(addresses: string[], url: string, init: RequestInit): P
       method: asked.method,
       headers: { accept: "*/*", "accept-encoding": "gzip, br", ...Object.fromEntries(asked.headers), host: u.host },
       maxHeaderSize: 256 * 1024, // some sites send more than the default 16 KB of cookies and policies
-      ...{ autoSelectFamilyAttemptTimeout: 1000 }, // ms before the next address: the default gives up on a far away one. Spread, as the types leave it out
+      // The first: take the lookup's list, whatever this process's default is. The second: ms before the next address,
+      // as the default gives up on a far away one. Spread, as the types leave them out.
+      ...{ autoSelectFamily: true, autoSelectFamilyAttemptTimeout: 1000 },
       agent: false, // a connection of its own, never one opened for another name
       signal: init.signal ?? undefined,
     })

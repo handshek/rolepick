@@ -68,6 +68,9 @@ for (const runtime of ["bun", "node"]) {
         timeoutInBody: "failed",
         leftUnread: 200,
         cancel: "closed",
+
+        oneAddress: "GET good.example:PORT/ ",
+        twoAddresses: "GET refused-first.example:PORT/ ",
       });
     },
     30_000,

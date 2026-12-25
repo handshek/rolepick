@@ -7,7 +7,7 @@ import { readFileSync } from "node:fs";
 import { createServer, type RequestListener, type Server } from "node:http";
 import { createServer as createTlsServer } from "node:https";
 import { syncBuiltinESMExports } from "node:module";
-import type { AddressInfo } from "node:net";
+import { type AddressInfo, setDefaultAutoSelectFamily } from "node:net";
 import { join } from "node:path";
 import { brotliCompressSync, deflateSync, gzipSync } from "node:zlib";
 
@@ -127,6 +127,11 @@ await new Promise((done) => setTimeout(done, 500));
 const gone = new Promise<string>((done) => (closed = () => done("closed")));
 await get(`${G}/stall`).then((r) => r.body!.cancel(), () => {});
 out.cancel = await Promise.race([gone, new Promise((done) => setTimeout(done, 1000, "still open"))]);
+
+// Set by a program or by Node's --no-network-family-autoselection: then a connection asks its lookup for one address.
+setDefaultAutoSelectFamily(false);
+out.oneAddress = await get(`${G}/`).then(text, failed);
+out.twoAddresses = await get(`http://refused-first.example:${plain}/`).then(text, failed);
 
 console.log(JSON.stringify(out));
 process.exit(0);
