@@ -3,7 +3,7 @@
 // OpenRouter model: OpenRouter takes the same Anthropic-style requests at its own address, so no other SDK.
 
 import { createAnthropic } from "@ai-sdk/anthropic";
-import { wrapLanguageModel, type LanguageModel, type LanguageModelUsage } from "ai";
+import { wrapLanguageModel, type APICallError, type LanguageModel, type LanguageModelUsage } from "ai";
 import { existsSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
@@ -104,14 +104,32 @@ export function isBusy(e: unknown): boolean {
   return status === 429 || status === 529 || /concurrent requests|rate.?limit|overloaded/i.test(String((e as Error)?.message ?? e));
 }
 
-/** Runs a call through the gate; when the API says it's busy, waits (1s, 2s, 4s… up to ~1 minute) and tries again. */
+/**
+ * The account's spending cap for the month: a 429 like any rate limit, but no wait clears it. Only the code tells them
+ * apart (platform.claude.com/docs/en/api/rate-limits#reaching-your-spend-cap).
+ */
+const isSpendCap = (e: unknown) =>
+  (e as { data?: { error?: { details?: { error_code?: string } } } })?.data?.error?.details?.error_code === "enforced_spend_limit_reached";
+
+/** The longest one wait the API may ask for. */
+const MAX_WAIT_MS = 60_000;
+
+/** The wait the API asks for in its retry-after header, in ms; 0 when it doesn't say. */
+const askedWait = (e: unknown) => Math.min((Number((e as APICallError)?.responseHeaders?.["retry-after"]) || 0) * 1000, MAX_WAIT_MS);
+
+/**
+ * Runs a call through the gate; when the API says it's busy, waits (1s, 2s, 4s… or longer if it asks) and tries again,
+ * 7 times in all. generateText then retries a 429 or 5xx twice more, each time through here.
+ */
 export async function gated<T>(gate: Gate, f: () => PromiseLike<T>, sleep = (ms: number) => pause(ms)): Promise<T> {
   for (let wait = 1000; ; wait *= 2) {
     try {
       return await gate.run(f);
     } catch (e) {
+      // A plain Error, because the AI SDK retries every 429 that reaches it as its own APICallError.
+      if (isSpendCap(e)) throw new Error((e as Error).message, { cause: e });
       if (!isBusy(e) || wait > 32_000) throw e;
-      await sleep(wait + Math.random() * 500);
+      await sleep(Math.max(wait, askedWait(e)) + Math.random() * 500);
     }
   }
 }

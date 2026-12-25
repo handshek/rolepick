@@ -2,7 +2,8 @@ import { test, expect } from "bun:test";
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { Gate, gated, isBusy, openRouterKey, Usage, viaOpenRouter } from "../src/llm.ts";
+import { APICallError, generateText } from "ai";
+import { Gate, gated, isBusy, makeModel, openRouterKey, Usage, viaOpenRouter } from "../src/llm.ts";
 
 test("the gate never runs more calls at once than its limit", async () => {
   const gate = new Gate(3);
@@ -32,6 +33,51 @@ test("a busy API is waited out; any other error is not", async () => {
   expect(other).toBe(1);
   expect(isBusy({ statusCode: 529 })).toBe(true);
   expect(isBusy(new Error("invalid schema"))).toBe(false);
+});
+
+test("a busy API that says how long to wait gets that long, up to a minute", async () => {
+  const waitFor = async (statusCode: number, retryAfter: string) => {
+    const waits: number[] = [];
+    let tries = 0;
+    const busy = new APICallError({ message: "", url: "", requestBodyValues: {}, statusCode, responseHeaders: { "retry-after": retryAfter } });
+    await gated(new Gate(1), async () => (++tries < 2 ? Promise.reject(busy) : "ok"), async (ms) => void waits.push(ms));
+    expect(waits).toHaveLength(1);
+    return Math.floor(waits[0]! / 1000);
+  };
+  expect(await waitFor(429, "7")).toBe(7);
+  expect(await waitFor(529, "7")).toBe(7);
+  expect(await waitFor(429, "3600")).toBe(60);
+  expect(await waitFor(429, "0")).toBe(1);
+  expect(await waitFor(429, "soon")).toBe(1);
+});
+
+/** One generateText through the real model and SDK. The API answers `first` once, then with an answer. */
+async function callsAfter(first: Response) {
+  const real = { fetch: globalThis.fetch, key: process.env.ANTHROPIC_API_KEY };
+  let calls = 0;
+  const answer = { type: "message", id: "m", model: "claude-haiku-5-5", role: "assistant", content: [{ type: "text", text: "hi" }], stop_reason: "end_turn", usage: { input_tokens: 1, output_tokens: 1 } };
+  globalThis.fetch = (async () => (++calls === 1 ? first : Response.json(answer))) as unknown as typeof fetch;
+  process.env.ANTHROPIC_API_KEY = "test";
+  try {
+    const said = await generateText({ model: makeModel("claude-haiku-5-5"), prompt: "hi" }).then((r) => r.text, (e: Error) => e.message);
+    return { calls, said };
+  } finally {
+    globalThis.fetch = real.fetch;
+    if (real.key === undefined) delete process.env.ANTHROPIC_API_KEY;
+    else process.env.ANTHROPIC_API_KEY = real.key;
+  }
+}
+
+// Both bodies: platform.claude.com/docs/en/api/rate-limits and /errors.
+test("the monthly spending cap is asked once: no wait, and no retry from the AI SDK", async () => {
+  const message = "You have reached your API usage limits: your organization has crossed its monthly API usage threshold, set based on your organization's API tier. You will regain access on 2026-09-01 at 00:00 UTC.";
+  const cap = Response.json({ type: "error", error: { type: "rate_limit_error", message, details: { error_code: "enforced_spend_limit_reached" } } }, { status: 429 });
+  expect(await callsAfter(cap)).toEqual({ calls: 1, said: message });
+});
+
+test("an ordinary 429 is still retried, a ramp limit's code included", async () => {
+  const ramp = Response.json({ type: "error", error: { type: "rate_limit_error", message: "Too fast.", details: { error_code: "ramp_limit_exceeded" } } }, { status: 429, headers: { "retry-after": "1" } });
+  expect(await callsAfter(ramp)).toEqual({ calls: 2, said: "hi" });
 });
 
 test("a model id with a slash runs on OpenRouter; a bare one on Anthropic", () => {
