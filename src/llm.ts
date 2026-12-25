@@ -105,11 +105,12 @@ export function isBusy(e: unknown): boolean {
 }
 
 /**
- * The account's spending cap for the month: a 429 like any rate limit, but no wait clears it. Only the code tells them
- * apart (platform.claude.com/docs/en/api/rate-limits#reaching-your-spend-cap).
+ * The account's spending limit: no wait clears it. The month's cap is a 429 like any rate limit, told apart by its code
+ * (platform.claude.com/docs/en/api/rate-limits#reaching-your-spend-cap). A limit you set yourself is a 400 with only words.
  */
-const isSpendCap = (e: unknown) =>
-  (e as { data?: { error?: { details?: { error_code?: string } } } })?.data?.error?.details?.error_code === "enforced_spend_limit_reached";
+export const isSpendLimit = (e: unknown): boolean =>
+  (e as { data?: { error?: { details?: { error_code?: string } } } })?.data?.error?.details?.error_code === "enforced_spend_limit_reached" ||
+  /reached your (specified (workspace )?)?API usage limits/i.test(String((e as Error)?.message ?? e));
 
 /** The longest one wait the API may ask for, and the waiting in all after which a call gives up. */
 const MAX_WAIT_MS = 60_000;
@@ -119,7 +120,8 @@ const askedWait = (e: unknown) => Math.min((Number((e as APICallError)?.response
 
 /**
  * Runs a call through the gate; when the API says it's busy, waits (1s, 2s, 4s… or longer if it asks) and tries again,
- * until it has waited over a minute. generateText then retries a 429 or 5xx twice more, each time through here.
+ * until it has waited over a minute. A spending limit isn't tried again. Either way it gives up with a plain Error,
+ * because generateText retries every 429 and 529 that reaches it as the AI SDK's own APICallError.
  */
 export async function gated<T>(gate: Gate, f: () => PromiseLike<T>, sleep = (ms: number) => pause(ms)): Promise<T> {
   let waited = 0;
@@ -127,9 +129,8 @@ export async function gated<T>(gate: Gate, f: () => PromiseLike<T>, sleep = (ms:
     try {
       return await gate.run(f);
     } catch (e) {
-      // A plain Error, because the AI SDK retries every 429 that reaches it as its own APICallError.
-      if (isSpendCap(e)) throw new Error((e as Error).message, { cause: e });
-      if (!isBusy(e) || waited > MAX_WAIT_MS) throw e;
+      if (isSpendLimit(e) || (isBusy(e) && waited > MAX_WAIT_MS)) throw new Error((e as Error).message, { cause: e });
+      if (!isBusy(e)) throw e;
       const ms = Math.max(wait, askedWait(e));
       waited += ms;
       await sleep(ms + Math.random() * 500);
