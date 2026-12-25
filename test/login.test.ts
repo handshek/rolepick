@@ -55,6 +55,14 @@ describe("the public address without its cookie", () => {
     }
   });
 
+  // The runtime logs an error the server throws, with the address it was asked for: the key would be in the log.
+  test("a broken host name is refused, not an error that logs the address", async () => {
+    for (const host of ["[", "a b", ""]) {
+      const r = await ask(`/login?key=${key}`, { host });
+      expect([host, r.status, await r.text()]).toEqual([host, 403, "Forbidden"]);
+    }
+  });
+
   test("with no key made yet, or a damaged key file, nothing opens it", async () => {
     app.loginKey = () => loginKey(mkdtempSync(join(tmpdir(), "rolepick-login-none-")));
     try {
@@ -102,6 +110,9 @@ describe("the access link", () => {
     const cookie = cookieOf(await open(key));
     const reader = (await ask("/api/run/events", { cookie })).body!.getReader();
     await reader.read();
+    // With the cookie still good, the stream goes on.
+    app.newBuild("before-the-new-link");
+    expect(new TextDecoder().decode((await reader.read()).value)).toContain("before-the-new-link");
     const old = key;
     key = newLoginKey(home);
     expect((await open(old)).status).toBe(401);

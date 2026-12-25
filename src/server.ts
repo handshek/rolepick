@@ -175,8 +175,9 @@ export class App {
   }
 
   private async route(req: Request, dist: string, port: number): Promise<Response> {
-    const url = new URL(req.url);
+    // First: a broken Host makes a broken req.url, and the runtime logs what new URL throws, access link and all.
     if (!fromThisPage(req, port, this.publicHost)) return new Response("Forbidden", { status: 403 });
+    const url = new URL(req.url);
     if (!isLocal(req, port)) {
       const key = this.loginKey();
       if (req.method === "GET" && url.pathname === "/login") return login(url.searchParams.get("key") ?? "", key);
