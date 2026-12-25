@@ -9,7 +9,7 @@ import { createServer as createTlsServer } from "node:https";
 import { syncBuiltinESMExports } from "node:module";
 import type { AddressInfo } from "node:net";
 import { join } from "node:path";
-import { brotliCompressSync, gzipSync } from "node:zlib";
+import { brotliCompressSync, deflateSync, gzipSync } from "node:zlib";
 
 // flips.example answers a public address the first time (one kept for documentation: nothing is there), then this computer.
 const PUBLIC = "192.0.2.1";
@@ -38,8 +38,11 @@ const site: RequestListener = (req, res) => {
   if (path === "/gzip") return res.writeHead(200, { "content-encoding": "gzip" }).end(gzipSync("squeezed"));
   if (path === "/br") return res.writeHead(200, { "content-encoding": "br" }).end(brotliCompressSync("squeezed"));
   if (path === "/gzip-empty") return res.writeHead(200, { "content-encoding": "gzip" }).end();
+  if (path === "/deflate") return res.writeHead(200, { "content-encoding": "deflate" }).end(deflateSync("squeezed"));
   if (path === "/none") return res.writeHead(204).end();
+  if (path === "/reset") return res.writeHead(205).end();
   if (path === "/upgrade") return req.socket.end("HTTP/1.1 101 Switching Protocols\r\nConnection: Upgrade\r\nUpgrade: websocket\r\n\r\n");
+  if (path === "/long-headers") return res.writeHead(200, { "x-long": "x".repeat(100_000) }).end("long");
   if (path === "/odd-status") return res.writeHead(999).end();
   if (path === "/hang") return;
   if (path === "/stall") return res.on("close", () => closed()).writeHead(200).write("the start");
@@ -97,7 +100,10 @@ out.allRefused = await get("http://all-refused.example:1/").then(text, () => "fa
 out.gzip = await get(`${G}/gzip`).then(text, failed);
 out.br = await get(`${G}/br`).then(text, failed);
 out.gzipEmpty = await get(`${G}/gzip-empty`).then(text, failed);
+out.deflate = await get(`${G}/deflate`).then(text, failed);
 out.none = await get(`${G}/none`).then(async (r) => [r.status, await r.text()], failed);
+out.reset = await get(`${G}/reset`).then(async (r) => [r.status, await r.text()], failed);
+out.longHeaders = await get(`${G}/long-headers`).then(text, failed);
 out.upgrade = await Promise.race([get(`${G}/upgrade`).then(text, (e: Error) => e.message), new Promise((done) => setTimeout(done, 6000, "hung"))]);
 out.oddStatus = await get(`${G}/odd-status`).then(text, (e: Error) => e.message);
 

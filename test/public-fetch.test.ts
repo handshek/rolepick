@@ -52,7 +52,10 @@ for (const runtime of ["bun", "node"]) {
         gzip: "squeezed",
         br: "squeezed",
         gzipEmpty: "",
+        deflate: "squeezed",
         none: [204, ""],
+        reset: [205, ""],
+        longHeaders: "long",
         upgrade: "the site gave no answer",
         oddStatus: "the site answered 999",
 

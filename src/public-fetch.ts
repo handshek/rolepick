@@ -8,7 +8,7 @@ import { type IncomingMessage, request as httpRequest } from "node:http";
 import { request as httpsRequest } from "node:https";
 import { isIP } from "node:net";
 import { pipeline, Readable } from "node:stream";
-import { constants, createBrotliDecompress, createGunzip } from "node:zlib";
+import { constants, createBrotliDecompress, createUnzip } from "node:zlib";
 
 type Lookup = (host: string) => Promise<string[]>;
 
@@ -94,8 +94,11 @@ export async function publicFetch(url: string, init: RequestInit = {}, addresses
 }
 
 // Set to pass on what a decoder has at the end: some sites mark an empty body as gzip.
+const unzip = () => createUnzip({ finishFlush: constants.Z_SYNC_FLUSH });
 const DECODERS = {
-  gzip: () => createGunzip({ finishFlush: constants.Z_SYNC_FLUSH }),
+  gzip: unzip,
+  "x-gzip": unzip, // these two aren't asked for, but a site can send them anyway
+  deflate: unzip,
   br: () => createBrotliDecompress({ finishFlush: constants.BROTLI_OPERATION_FLUSH }),
 };
 
@@ -121,6 +124,7 @@ async function fetchFrom(addresses: string[], url: string, init: RequestInit): P
       path: u.pathname + u.search,
       method: asked.method,
       headers: { accept: "*/*", "accept-encoding": "gzip, br", ...Object.fromEntries(asked.headers), host: u.host },
+      maxHeaderSize: 256 * 1024, // some sites send more than the default 16 KB of cookies and policies
       agent: false, // a connection of its own, never one opened for another name
       signal: init.signal ?? undefined,
     })
@@ -139,7 +143,7 @@ async function fetchFrom(addresses: string[], url: string, init: RequestInit): P
   for (let i = 0; i < res.rawHeaders.length; i += 2) headers.append(res.rawHeaders[i]!, res.rawHeaders[i + 1]!);
   const decoder = DECODERS[headers.get("content-encoding")?.toLowerCase() as keyof typeof DECODERS];
   const stream = decoder ? pipeline(res, decoder(), () => {}) : res; // an error also reaches whoever reads the stream
-  const empty = status === 204 || status === 304;
+  const empty = [204, 205, 304].includes(status);
   if (empty) res.resume();
   const r = new Response(empty ? null : (Readable.toWeb(stream) as unknown as ReadableStream), { status, statusText: res.statusMessage, headers });
   return Object.defineProperty(r, "url", { value: u.href });
