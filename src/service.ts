@@ -26,6 +26,7 @@ export const SERVICE_USAGE = `Usage: rolepick service install [--port 4317] [web
 
 --public-host rolepick.example.com lets the page answer at that name too, over https,
 for a tunnel (like Cloudflare Tunnel) that forwards it here under that same host name.
+A plain TCP forward (ssh -R, ngrok tcp) can't be told from localhost, so don't use one.
 It opens only with its access link: anyone who has the link can start runs on your keys.
 service link --new makes another link and cancels the old one everywhere it was opened.
 Web options are the ones rolepick web takes, like --model anthropic/claude-haiku-5.5.
@@ -303,6 +304,8 @@ const COMMANDS: { [K in ServiceCommand["kind"]]: (p: Paths, c: Extract<ServiceCo
     mkdirSync(dirname(p.log), { recursive: true });
     mkdirSync(dirname(p.plist), { recursive: true });
     writeFileSync(p.plist, text);
+    // Before the server starts, or its log would say there's no link yet.
+    if (command.publicHost && !loginKey()) newLoginKey();
     // Right after a bootout launchd can refuse the label for a moment.
     let loaded = launchctl("bootstrap", p.domain, p.plist);
     for (let i = 0; !loaded.ok && i < 10; i++) {
