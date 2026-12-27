@@ -1,7 +1,7 @@
 # job-screener verification map
 
 The maintained source for verifying what the owner sees in job-screener. Read this index, then use the matching file
-as the recipe. `S=.claude/skills/verify-job-screener/scripts`, run from the worktree root.
+as the recipe. `S=.agents/skills/verify-job-screener/scripts`, run from the worktree root.
 
 ## Baseline preconditions
 
@@ -33,8 +33,8 @@ Each file: an H1, one paragraph of what the owner sees, then `Sub-features`, `Ho
 
 ## Features
 
-- [Terminal board run](./terminal-run.md): `job-screener <board> --cache-only`, its live view and summary.
-- [Board checklist](./board-checklist.md): `job-screener` with no link: reuse prompt, checklist, quit or start.
+- [Terminal board run](./terminal-run.md): `rolepick <board> --cache-only`, its live view and summary.
+- [Board checklist](./board-checklist.md): `rolepick` with no link: reuse prompt, checklist, quit or start.
 - [Search and run on the page](./web-search-and-run.md): home, the boards, Find jobs, the running and end screens.
 - [Results and the job drawer](./web-results.md): a run's results, Findings, Save, Apply.
 - [Top-bar menus and pages](./web-menus-and-pages.md): saved jobs and past runs menus, /saved, /runs, /runs/<time>, theme.

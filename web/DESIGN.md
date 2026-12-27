@@ -1,7 +1,7 @@
 # Design
 
 The page is built on [Quartz](https://design.how/systems/quartz) with the Pine palette. The full rules
-are in `.claude/skills/quartz/SKILL.md` and Quartz's foundations
+are in `.agents/skills/quartz/SKILL.md` and Quartz's foundations
 (https://design.how/systems/quartz/foundations/anti-slop.md). This file holds what that skill leaves open
 and what this project adds on top. When the two disagree, Quartz wins, except where a rule here says so.
 

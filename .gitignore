@@ -10,6 +10,8 @@ data/.restart-run.json
 .web-dist/
 data/icons/
 dist/
+eval/results/
+docs/build-notes.md
 /profile.json
 .env.*
 !.env.example

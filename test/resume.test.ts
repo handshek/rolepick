@@ -239,7 +239,7 @@ describe("who owns a run, and what Resume keeps", () => {
   });
 });
 
-describe("job-screener resume: which run it picks up", () => {
+describe("rolepick resume: which run it picks up", () => {
   const { resumable } = require("../src/past-runs.ts") as typeof import("../src/past-runs.ts");
   const ask = { boards: [], where: { workplaces: [], regions: [] }, fresh: false, model: o.model, creditCap: 5, cacheOnly: false };
   const make = (root: string, dir: string, state: "interrupted" | "finished") => {

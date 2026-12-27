@@ -10,7 +10,7 @@ Scripts in `scripts/` launch the real app from a linked worktree, drive it as th
 credit is spent. Model calls (Claude Haiku) still happen when a run starts; they cost cents, and a run is opt-in in
 the web drive.
 
-Run every command from the worktree root. `S=.claude/skills/verify-job-screener/scripts` below.
+Run every command from the worktree root. `S=.agents/skills/verify-job-screener/scripts` below.
 
 ## Rules
 
@@ -60,12 +60,12 @@ Exit codes for `terminal.sh`, `checklist.sh --start` and `web.sh`: `0` pass; `1`
 passed but the model refused the run (no balance, bad key). On 3 the app did its part (cache, pages, the failure
 shown as the owner would see it), but the run's results were not seen. Report it as that, never as a pass.
 
-The handles the web driver relies on, for when a screen changes: boards `ul[aria-label="Boards"]`, board checkbox
+The handles the web driver relies on, for when a screen changes: boards `section[aria-labelledby="boards-title"] li`, board checkbox
 `[role=checkbox][aria-label="<board name>"]`, search `form[aria-label="Search"]` and its submit button (Find jobs),
 top-bar menus `header [aria-haspopup=menu]` (first saved jobs, second past runs), menu links `a[href="/saved"]` and
-`a[href="/runs"]`, run list `[aria-label="Past runs"] a[href^="/runs/"]`, results stats `[aria-label="This run"]`,
-running stats `[aria-label="Progress"]`, job cards `[aria-label="<role> at <company>"]`, the Findings button, the drawer
-`[role=dialog]` with its Save `button[aria-pressed]`, theme radios named Light and Dark. Each feature file in
+`a[href="/runs"]`, run list `[aria-label="Past runs"] a[href^="/runs/"]`, results footer `[aria-label="This run"]`,
+running stats `[aria-label="Progress"]`, job rows `tr[aria-label="<role> at <company>"]` (a click opens the drawer; the
+open row has `aria-current`), saved job cards `[aria-label="<role> at <company>"]`, the drawer `[role=dialog]` with its Save `button[aria-pressed]`, the theme button (last in the header). Each feature file in
 `features/` has the full recipe.
 
 ## Evidence
@@ -103,7 +103,7 @@ All in `scripts/`, all executable, all derive paths from the checkout they run i
 - `prepare.sh` copies runs/, data/, .cache/ from the main checkout when missing, removes `data/.restart-run.json`
   (a run the owner's server kept would be restored into ours), runs `bun install --frozen-lockfile` if needed.
 - `puppeteer.sh [--install]` prints a node_modules holding puppeteer-core. It looks in `$PUPPETEER_NODE_MODULES`, the
-  repo, `~/.cache/job-screener-verify`, and a scratch folder on the owner's machine. `--install` adds
+  repo and `~/.cache/job-screener-verify`. `--install` adds
   `puppeteer-core@24.43.1` to `~/.cache/job-screener-verify`. The repo's package.json is never changed.
 - `drive-web.mjs` is the browser driver (Node, puppeteer-core). `web.sh` calls it with the right arguments; its
   header shows how to call it by hand.
@@ -123,6 +123,5 @@ All in `scripts/`, all executable, all derive paths from the checkout they run i
 
 ## Keeping it honest
 
-When a screen, route or command changes, update its file in `features/` and the handles above in the same PR. The
-two copies of this skill (`.claude/skills/` and `.agents/skills/`) must stay identical:
-`diff -r .claude/skills/verify-job-screener .agents/skills/verify-job-screener`.
+When a screen, route or command changes, update its file in `features/` and the handles above in the same PR.
+`.claude/skills` is a link to `.agents/skills`: edit the files here.

@@ -5,10 +5,11 @@ Finds jobs worth applying to. Pick job boards from a checklist (or paste one lin
 ## Quick start
 
 ```sh
-npx rolepick        # or: bunx rolepick
+npx rolepick          # or: bunx rolepick
+npx rolepick forget   # when you're done: delete your keys and runs
 ```
 
-It needs [Node](https://nodejs.org) 22 or later, or [Bun](https://bun.sh). There's nothing else to install. The first run asks for two keys, then where to run: in the terminal, or in the browser on this computer.
+Nothing is installed. npx downloads RolePick (about 0.5 MB, no dependencies) and runs it. The first run asks for two keys, then where to run: in the terminal, or in the browser on this computer. When you're done, `npx rolepick forget` deletes the keys, profile and runs it saved, and npx's copy. It needs [Node](https://nodejs.org) 22 or later, or [Bun](https://bun.sh).
 
 ## How it works
 
@@ -37,16 +38,17 @@ Each key is checked with a free call to its own provider, saved only on this com
 | `npx rolepick keys` | change the saved keys (enter keeps one) |
 | `npx rolepick profile` | change the roles and countries the terminal looks for |
 | `npx rolepick resume` | pick up a run cut off by a closed terminal or a crash |
+| `npx rolepick forget` | delete the keys, profile and runs saved on this computer |
 | `npx rolepick --help` | examples, and where results and keys go |
 
-The page runs on this computer only. `job-screener` is the same command.
+The page runs on this computer only.
 
 ## Where your data lives
 
-Your profile, runs, the page cache and your boards are in `~/.rolepick`. `ROLEPICK_HOME` puts them somewhere else. Each run writes `runs/<time>/report.md`, with every quote and link.
+Your profile, runs, the page cache and your boards are in `~/.rolepick`. `ROLEPICK_HOME` puts them somewhere else. Each run writes `runs/<time>/report.md`, with every quote and link. `npx rolepick forget` lists all of it, keys included, and deletes it once you say yes.
 
 ## More
 
-Screenshots, the full guide, how it works and what it can't do are on [GitHub](https://github.com/handshek/job-screener).
+Screenshots, the full guide, how it works and what it can't do are on [GitHub](https://github.com/handshek/rolepick).
 
 MIT license.

@@ -8,8 +8,6 @@ candidates=(
   "${PUPPETEER_NODE_MODULES:-}"
   "$ROOT/node_modules"
   "$CACHE/node_modules"
-  # Installed by an earlier session on the owner's machine.
-  "./node_modules"
 )
 for c in "${candidates[@]}"; do
   [[ -n "$c" && -f "$c/puppeteer-core/package.json" ]] && { echo "$c"; exit 0; }

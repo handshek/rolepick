@@ -23,7 +23,7 @@ Preconditions:
 
 - Server up from `web-start.sh` (it passes `--max-jobs 2`). No run going on it.
 
-- **Home.** `$S/web.sh` checks `ul[aria-label="Boards"] li` count and `form[aria-label="Search"]`, takes
+- **Home.** `$S/web.sh` checks `section[aria-labelledby="boards-title"] li` count and `form[aria-label="Search"]`, takes
   `shots/<w>-<theme>-home.png` (full page), and checks no sideways scroll.
 - **Start a run.** `$S/web.sh --run --widths 1440 --themes light` (the run step always uses 1440 light). It presses
   Tick all if needed, then Clear all, clicks `[role=checkbox][aria-label="We Work Remotely · Front-end"]`, checks the
