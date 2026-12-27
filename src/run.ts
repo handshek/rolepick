@@ -19,6 +19,7 @@ import type { LevelId } from "./levels.ts";
 import { pagesPerBoard } from "./estimate.ts";
 import { DEFAULT_WHERE, type Region, type Where, type Workplace } from "./search.ts";
 import { whyOf } from "./summary.ts";
+import { reasonText } from "./reasons.ts";
 import { explainError } from "./explain.ts";
 import type { CheckedJob, Drawn } from "./run-record.ts";
 
@@ -255,7 +256,7 @@ async function closeDeadLinks(results: CheckedJob[], web: Web, trace: Ctx["trace
       r.job.applyUrl = applyLink(r.job.url, r.pages);
       const s = await web.linkStatus?.(r.job.applyUrl ?? r.job.url);
       if (s?.state !== "dead") return;
-      r.reasons = [`closed: the posting's link is dead (HTTP ${s.status})`, ...r.reasons];
+      r.reasons = [reasonText({ code: "dead-link", status: s.status! }), ...r.reasons];
       r.bucket = "skip";
       r.toCheck = undefined;
       trace({ job: r.job.url, kind: "dead_link", status: s.status });

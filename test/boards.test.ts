@@ -10,6 +10,7 @@ import type { LevelId } from "../src/levels.ts";
 import type { Region, Workplace } from "../src/search.ts";
 import { screenBoards, type RunReport } from "../src/run.ts";
 import { terminal } from "../src/report.ts";
+import { readReason } from "../src/reasons.ts";
 import { Seen } from "../src/seen.ts";
 import { Budget } from "../src/web.ts";
 import { REPO } from "../src/options.ts";
@@ -295,7 +296,7 @@ describe("the results: what to do, first (live: 'an extremely overwhelming amoun
   const cellsRe = (...cells: string[]) => new RegExp("│\\s*" + cells.map((x) => x.replace(/[.*+?^${}()|[\]\\$]/g, "\\$&")).join("\\s*│\\s*") + "\\s*│");
 
   test("one line of what's ready, then a boxed table: numbered rows to act on, dim skips, links by number", () => {
-    const out = terminal({ ...base, results: [result("apply", "FE", { claims: [claim("Open to candidates from all countries.")] }), result("maybe", "PE", { reasons: ["location not confirmed"], toCheck: "The posting never says where you can work from. Ask whether they hire in India." }), result("skip", "BE"), result("skip", "BE"), result("skip", "QA", { reasons: ['closed: "no longer accepting"'] })] });
+    const out = terminal({ ...base, results: [result("apply", "FE", { claims: [claim("Open to candidates from all countries.")] }), result("maybe", "PE", { reasons: ["location not confirmed: remote from India"], toCheck: "The posting never says where you can work from. Ask whether they hire in India." }), result("skip", "BE"), result("skip", "BE"), result("skip", "QA", { reasons: ['closed: "no longer accepting"'] })] });
     const lines = out.split("\n").filter(Boolean);
     expect(lines[0]).toMatch(/1 to apply to\s+·\s+1 to ask about\s+·\s+2 skipped/); // the BE listed twice counts once
     expect(lines[1]).toMatch(/^ ┌─+┬/);
@@ -406,6 +407,8 @@ test("a posting whose link is dead (404) is a Skip, never an Apply or Maybe (liv
   expect(r.results).toHaveLength(1);
   expect(r.results[0]!.bucket).toBe("skip");
   expect(r.results[0]!.reasons[0]).toBe("closed: the posting's link is dead (HTTP 404)");
+  // run.ts writes this text itself; it must stay the named reason the page reads (src/reasons.ts).
+  expect(readReason(r.results[0]!.reasons[0]!)).toEqual({ code: "dead-link", status: 404 });
   expect(events.some((e) => e.kind === "dead_link")).toBe(true);
   expect(terminal(r)).toMatch(/skip\s*│.*│\s*Dead link\s*│/);
 });

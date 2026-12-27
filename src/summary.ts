@@ -8,6 +8,7 @@ import type { Bucket, CheckId, JobResult, VerifiedClaim } from "./types.ts";
 import { cleanTitle, plainQuote, shortReason } from "./format.ts";
 import { cleanUrl } from "./verify.ts";
 import { isLabel } from "./verdict.ts";
+import { readReason, type DoubtedCheck, type Reason } from "./reasons.ts";
 import { DEFAULT_WHERE, phrases, type Where } from "./search.ts";
 
 export type SummaryRow = {
@@ -158,29 +159,43 @@ export function shownSkips<T extends { bucket?: string; job?: { company?: string
 /** The run's search place. Runs saved before it was recorded were remote from India. */
 export const whereOf = (r: Pick<RunReport, "workplaces" | "regions">): Where => (r.workplaces || r.regions ? { workplaces: r.workplaces ?? [], regions: r.regions ?? [] } : DEFAULT_WHERE);
 
-/** Reasons the verdict writes when the location check is unsure (verdict.ts REASON, the second look, disagreements). */
-const LOCATION_UNSURE = /^(location( not confirmed|: quote doesn't|: sources disagree)|only a board tag says|only another site's label)/;
-const OPEN_UNSURE = /^(still-open not confirmed|live: (quote doesn't|sources disagree))/;
+/**
+ * The check the second look doubted first, when the job was an Apply. Only the first is read, as the text match this
+ * replaced did: when both quotes fail, the live one goes unnoticed here.
+ */
+const firstDoubt = (r?: Reason) => (r?.code === "apply-quote-failed" ? r.doubts[0]?.check : undefined);
+const disagree = (r: Reason | undefined, check: DoubtedCheck) => r?.code === "sources-disagree" && r.check === check;
+
+/** A reason that leaves where you can work from unsure, so the next step asks about it. */
+function locationUnsure(r?: Reason): boolean {
+  return r?.code === "location-unconfirmed" || r?.code === "only-board-tag" || r?.code === "other-site-label" || disagree(r, "location") || firstDoubt(r) === "location";
+}
+
+/** A reason that leaves "still open" unsure. */
+function openUnsure(r?: Reason): boolean {
+  return r?.code === "open-unconfirmed" || disagree(r, "live") || firstDoubt(r) === "live";
+}
 
 /** What to do about a job, in a few words, naming the search ("Not remote from the US", "Ask if they hire in Europe"). */
 export function nextStep(x: Pick<JobResult, "bucket" | "toCheck" | "reasons">, cacheOnly = false, where: Where = DEFAULT_WHERE): string {
   const p = phrases(where);
   if (x.bucket === "apply") return "Apply";
+  const reasons = x.reasons.map(readReason);
   if (x.bucket === "skip") {
     // The quote behind it is in report.md; cut to fit here it read as noise.
     const r = x.reasons[0] ?? "";
-    if (/link is dead/.test(r)) return "Dead link";
-    if (/^closed/.test(r)) return "Closed";
+    if (reasons[0]?.code === "dead-link") return "Dead link";
+    if (reasons[0]?.code === "closed") return "Closed";
     // Any other Skip was on location (verdict.ts), said in the words of the search.
     if (!p.off) return p.skip;
     return shortReason(r).replace(/ · ".*$/, "");
   }
-  const t = `${x.toCheck ?? ""} ${x.reasons.join(" ")}`.toLowerCase();
+  const t = (x.toCheck ?? "").toLowerCase();
   if (/couldn't be opened/.test(t)) return cacheOnly ? "Not in cache; run live" : "Open the link, check it";
   if (/doesn't clearly rule you out/.test(t)) return "Read its location, decide";
   // From the reasons; a Maybe's toCheck sentence ends in the same ask (verdict.ts), so it's read too.
-  const ask = !p.off && (x.reasons.some((r) => LOCATION_UNSURE.test(r)) || t.includes(p.ask.toLowerCase()));
-  const open = x.reasons.some((r) => OPEN_UNSURE.test(r)) || /also check it's still open|not that the job is still open|sources disagree on whether it's still open/.test(t);
+  const ask = !p.off && (reasons.some(locationUnsure) || t.includes(p.ask.toLowerCase()));
+  const open = reasons.some(openUnsure) || /also check it's still open|not that the job is still open|sources disagree on whether it's still open/.test(t);
   if (ask && open) return `${p.askAbout} + if open`;
   if (ask) return p.ask;
   if (open) return "Check it's still open";
@@ -234,7 +249,12 @@ export function checksOf(x: Pick<JobResult, "bucket" | "reasons" | "claims">, wh
   const p = phrases(where);
   const of = (id: CheckId) => x.claims.filter((c) => c.check === id);
   const first = (cs: VerifiedClaim[], ...tests: ((c: VerifiedClaim) => boolean)[]) => tests.map((t) => cs.find(t)).find(Boolean) ?? cs[0];
-  const said = (r: RegExp) => x.reasons.some((s) => r.test(s));
+  const reasons = x.reasons.map(readReason);
+  const closed = reasons.some((r) => r?.code === "closed" || r?.code === "dead-link");
+  // Only these turn a quoted place back to "unclear"; nextStep's locationUnsure reads more of them.
+  const locationDoubted = reasons.some((r) => disagree(r, "location") || firstDoubt(r) === "location");
+  // Any reason about the live check, even a settled one ("live: the posting's own words overrule a board tag").
+  const openDoubted = reasons.some((r) => r?.code === "open-unconfirmed" || (!!r && "check" in r && r.check === "live") || firstDoubt(r) === "live");
   const sentence = (c: VerifiedClaim) => c.status === "meets" && c.kind !== "tag" && !isLabel(c.quote);
   const out: Check[] = [];
   const label = (id: CheckId, status: Check["status"]) => (id === "location" ? { yes: p.yes, no: p.no, unclear: p.unclear }[status] : LABELS[id][status]);
@@ -244,20 +264,20 @@ export function checksOf(x: Pick<JobResult, "bucket" | "reasons" | "claims">, wh
   // The location check, in the words of the search ("Open to India", "Hybrid in the US"). A Skip that
   // isn't "closed" was skipped on location (verdict.ts). With nothing ticked, any place is a yes.
   const remote = of("location");
-  const locationSkip = x.bucket === "skip" && !said(/^closed/) && x.reasons.length > 0;
+  const locationSkip = x.bucket === "skip" && !closed && x.reasons.length > 0;
   if (p.off) push("location", "yes", first(remote, (c) => c.status === "meets"));
   else if (locationSkip) push("location", "no", first(remote, (c) => c.status === "conflicts" && c.kind !== "tag", (c) => c.status === "conflicts"));
-  else if (x.bucket === "apply" || (remote.some(sentence) && !remote.some((c) => c.status === "conflicts") && !said(/^location: (quote doesn't|sources disagree)/)))
+  else if (x.bucket === "apply" || (remote.some(sentence) && !remote.some((c) => c.status === "conflicts") && !locationDoubted))
     push("location", "yes", first(remote, sentence, (c) => c.status === "meets"));
   else push("location", "unclear", first(remote, (c) => c.status === "unknown" && c.kind !== "tag", (c) => c.status === "meets", (c) => c.status === "unknown"));
 
   const live = of("live");
-  if (x.bucket === "skip" && said(/^closed/)) push("live", "no", first(live, (c) => c.status === "conflicts"));
-  else if (x.bucket === "apply" || (live.some((c) => c.status === "meets") && !said(/^live: |still-open not confirmed/))) push("live", "yes", first(live, (c) => c.status === "meets"));
+  if (x.bucket === "skip" && closed) push("live", "no", first(live, (c) => c.status === "conflicts"));
+  else if (x.bucket === "apply" || (live.some((c) => c.status === "meets") && !openDoubted)) push("live", "yes", first(live, (c) => c.status === "meets"));
   else push("live", "unclear", first(live, (c) => c.status === "unknown", (c) => c.status === "meets"));
 
   const fit = of("role_fit");
-  if (fit.some((c) => c.status === "conflicts") || said(/role looks like a mismatch/)) push("role_fit", "no", first(fit, (c) => c.status === "conflicts"));
+  if (fit.some((c) => c.status === "conflicts") || reasons.some((r) => r?.code === "role-mismatch")) push("role_fit", "no", first(fit, (c) => c.status === "conflicts"));
   else if (fit.some((c) => c.status === "meets")) push("role_fit", "yes", first(fit, (c) => c.status === "meets"));
   else push("role_fit", "unclear", fit[0]);
 

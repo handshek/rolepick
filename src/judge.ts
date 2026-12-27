@@ -7,6 +7,7 @@ import type { AgentOutput } from "./agent.ts";
 import type { Usage } from "./llm.ts";
 import { decide, toResult } from "./verdict.ts";
 import { quotesSupport } from "./quotecheck.ts";
+import { doubtText } from "./reasons.ts";
 import { contextAround } from "./verify.ts";
 import { DEFAULT_WHERE, type Where } from "./search.ts";
 
@@ -17,16 +18,15 @@ export async function judge(c: Candidate, out: AgentOutput, model: LanguageModel
   if (bucket === "apply") {
     trace({ job: c.job.url, kind: "quote_check_start" });
     const qc = await quotesSupport(basis, model, usage, "meets", undefined, where);
-    trace({ job: c.job.url, kind: "quote_check", side: "meets", ...qc });
-    if (!qc.ok) return toResult(c, out, { bucket: "maybe", reason: qc.problems.join("; ") }, where);
+    trace({ job: c.job.url, kind: "quote_check", side: "meets", ok: qc.ok, problems: qc.doubts.map(doubtText), supported: qc.supported });
+    if (!qc.ok) return toResult(c, out, { bucket: "maybe", reason: { code: "apply-quote-failed", doubts: qc.doubts } }, where);
   }
 
   if (bucket === "skip") {
     trace({ job: c.job.url, kind: "quote_check_start" });
     const qc = await quotesSupport(basis, model, usage, "conflicts", (x) => contextAround(x.quote, out.pages), where);
-    trace({ job: c.job.url, kind: "quote_check", side: "conflicts", ok: qc.supported.some(Boolean), problems: qc.problems, supported: qc.supported });
-    if (!qc.supported.some(Boolean))
-      return toResult(c, out, { bucket: "maybe", reason: `the quote behind Skip doesn't hold up: ${qc.problems.join("; ")}` }, where);
+    trace({ job: c.job.url, kind: "quote_check", side: "conflicts", ok: qc.supported.some(Boolean), problems: qc.doubts.map(doubtText), supported: qc.supported });
+    if (!qc.supported.some(Boolean)) return toResult(c, out, { bucket: "maybe", reason: { code: "skip-quote-failed", doubts: qc.doubts } }, where);
   }
   return toResult(c, out, undefined, where);
 }
