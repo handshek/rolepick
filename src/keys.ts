@@ -107,7 +107,7 @@ export function saveProvider(p: ModelProvider, home = homedir()) {
   writePrivate(join(home, PROVIDER_FILE), p + "\n");
 }
 
-function writePrivate(file: string, text: string) {
+export function writePrivate(file: string, text: string) {
   mkdirSync(dirname(file), { recursive: true, mode: 0o700 });
   const tmp = `${file}.${process.pid}.tmp`;
   writeFileSync(tmp, text, { mode: 0o600 });

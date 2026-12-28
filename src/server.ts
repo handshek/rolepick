@@ -1,7 +1,8 @@
 // `rolepick web`: the same runs as the terminal, in a page on this computer. It serves the page
 // (built from web/ at start) and a small JSON API. It listens on 127.0.0.1 only and refuses
 // requests from other sites, since a run spends credits. The one exception is a public host name the
-// owner names for a tunnel (service install --public-host), served over https.
+// owner names for a tunnel (service install --public-host), served over https to whoever opened its access
+// link (login.ts).
 
 import { join } from "node:path";
 import { existsSync, readFileSync, watch } from "node:fs";
@@ -18,6 +19,7 @@ import { isRunDir, listRuns, pastRun } from "./past-runs.ts";
 import { LiveRun } from "./live-run.ts";
 import { buildIdOf, buildPage, DIST, PAGE_SOURCE, pageFile, PREBUILT } from "./page.ts";
 import { openBrowser } from "./open.ts";
+import { loggedIn, login, loginKey, refused } from "./login.ts";
 import { PUBLIC_HOST_ENV, publicHostProblem } from "./service.ts";
 import { serve as listen, sleep, type Server } from "./runtime.ts";
 
@@ -53,6 +55,7 @@ export async function serve(o: Options, deps: { session?: Session; build?: boole
   if (deps.watch && PAGE_SOURCE) watchSource(app, dist, server.port!);
   if (!deps.quiet) {
     process.stdout.write(startMessage(url));
+    if (app.publicHost && !loginKey()) process.stdout.write(noLinkMessage(app.publicHost));
     // `rolepick` asked for the browser (cli.ts): open the page once, not again after a restart.
     if (process.env.ROLEPICK_OPEN === "1" && process.env.JOB_SCREENER_RESTART !== "1") openBrowser(url);
     process.on("SIGINT", () => {
@@ -67,6 +70,9 @@ export async function serve(o: Options, deps: { session?: Session; build?: boole
 export function startMessage(url: string, env: Record<string, string | undefined> = process.env): string {
   return env.JOB_SCREENER_RESTART === "1" ? " Restarted with the new server code.\n" : `\n RolePick is open at ${url}\n Ctrl+C here to close it.\n\n`;
 }
+
+/** For a service installed before the public address had a login: it stays shut until a link is made. */
+export const noLinkMessage = (host: string) => ` https://${host} now needs an access link and refuses everyone until you make one: rolepick service link\n`;
 
 /**
  * Edits while the server runs. A change in web/ rebuilds the page and tells open pages to reload
@@ -115,13 +121,20 @@ export function publicHostOf(env: Record<string, string | undefined> = process.e
   return h && !publicHostProblem(h) ? h : undefined;
 }
 
+/** What tunnels and proxies add to a request they forward. The visitor can't take them off again. */
+const FORWARDED = ["cf-connecting-ip", "forwarded", "via", "x-forwarded-for", "x-forwarded-host", "x-forwarded-proto", "x-real-ip"];
+
+/** Asked for as localhost. */
+const isLocal = (req: Request, port: number) => [`localhost:${port}`, `127.0.0.1:${port}`].includes(req.headers.get("host") ?? "");
+
 /**
  * Only this page may call the API: another site, or a rebound DNS name, gets nothing. The page is
  * localhost on this port, or the public host a tunnel forwards, which a browser reaches over https.
+ * A tunnel connects from this computer too, so with a public host, localhost is only what came through none.
  */
 export function fromThisPage(req: Request, port: number, publicHost?: string): boolean {
   const host = req.headers.get("host") ?? "";
-  const local = host === `localhost:${port}` || host === `127.0.0.1:${port}`;
+  const local = isLocal(req, port) && !(publicHost && FORWARDED.some((h) => req.headers.has(h)));
   const tunnel = publicHost !== undefined && host === publicHost;
   if (!local && !tunnel) return false;
   if (req.method === "GET") return true;
@@ -131,6 +144,8 @@ export function fromThisPage(req: Request, port: number, publicHost?: string): b
 export class App {
   /** Set from the service's plist: see publicHostOf. */
   publicHost: string | undefined;
+  /** Read on each request, so a new link (rolepick service link --new) counts at once. */
+  loginKey: () => string | undefined = loginKey;
   private listeners = new Set<(data: string, event?: string) => void>();
   private icons = new Map<string, Promise<Icon | undefined>>();
 
@@ -154,16 +169,24 @@ export class App {
     // and that click comes from the page itself, so the Origin check below would let it through.
     res.headers.set("x-frame-options", "DENY");
     res.headers.append("content-security-policy", "frame-ancestors 'none'");
+    // Cloudflare keeps scripts and styles for everyone unless told not to.
+    if (!isLocal(req, port)) res.headers.append("cache-control", "private");
     return res;
   }
 
   private async route(req: Request, dist: string, port: number): Promise<Response> {
-    const url = new URL(req.url);
+    // First: a broken Host makes a broken req.url, and the runtime logs what new URL throws, access link and all.
     if (!fromThisPage(req, port, this.publicHost)) return new Response("Forbidden", { status: 403 });
+    const url = new URL(req.url);
+    if (!isLocal(req, port)) {
+      const key = this.loginKey();
+      if (req.method === "GET" && url.pathname === "/login") return login(url.searchParams.get("key") ?? "", key);
+      if (!loggedIn(req, key)) return refused(url.pathname);
+    }
     if (url.pathname === "/api/icon" && req.method === "GET") return this.icon(url.searchParams.get("host") ?? "");
     if (url.pathname.startsWith("/api/")) {
       try {
-        return await this.api(req, url.pathname);
+        return await this.api(req, url.pathname, port);
       } catch (e) {
         return json({ error: (e as Error).message }, 500);
       }
@@ -189,7 +212,7 @@ export class App {
     return { boards, roles: this.o.roles ?? this.o.profile.roles, search: saved.search, selectionByHand: saved.selectionByHand, ownRoles: saved.ownRoles, settings: { maxJobs, maxCredits, model, cacheOnly }, run: this.run.view() };
   }
 
-  private async api(req: Request, path: string): Promise<Response> {
+  private async api(req: Request, path: string, port: number): Promise<Response> {
     const body = req.method === "GET" ? {} : ((await req.json().catch(() => ({}))) as Record<string, unknown>);
     const route = `${req.method} ${path}`;
     if (req.method === "GET" && path.startsWith("/api/runs/")) {
@@ -276,7 +299,7 @@ export class App {
         return json(this.state());
 
       case "GET /api/run/events":
-        return this.events(req);
+        return this.events(req, port);
 
       case "GET /api/run/report": {
         const f = this.run.reportFile();
@@ -307,7 +330,7 @@ export class App {
   }
 
   /** Server-sent events: the run as it changes (at most every 200ms), and each new build of the page. */
-  private events(req: Request): Response {
+  private events(req: Request, port: number): Response {
     let send: (d: string, event?: string) => void = () => {};
     let unwatch = () => {};
     let beat: ReturnType<typeof setInterval>;
@@ -319,6 +342,12 @@ export class App {
       start: (ctrl) => {
         send = (d, event) => {
           try {
+            // A new access link ends the streams the old one opened.
+            if (!isLocal(req, port) && !loggedIn(req, this.loginKey())) {
+              clearInterval(beat);
+              drop();
+              return ctrl.close();
+            }
             ctrl.enqueue(`${event ? `event: ${event}\n` : ""}data: ${d}\n\n`);
           } catch {
             drop();
