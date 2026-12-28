@@ -3,7 +3,7 @@
 // OpenRouter model: OpenRouter takes the same Anthropic-style requests at its own address, so no other SDK.
 
 import { createAnthropic } from "@ai-sdk/anthropic";
-import { wrapLanguageModel, type LanguageModel, type LanguageModelUsage } from "ai";
+import { wrapLanguageModel, type APICallError, type LanguageModel, type LanguageModelUsage } from "ai";
 import { existsSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
@@ -104,14 +104,37 @@ export function isBusy(e: unknown): boolean {
   return status === 429 || status === 529 || /concurrent requests|rate.?limit|overloaded/i.test(String((e as Error)?.message ?? e));
 }
 
-/** Runs a call through the gate; when the API says it's busy, waits (1s, 2s, 4s… up to ~1 minute) and tries again. */
+/**
+ * The account's spending limit: no wait clears it. The month's cap is a 429 like any rate limit, told apart by its code
+ * (platform.claude.com/docs/en/api/rate-limits#reaching-your-spend-cap). A limit you set yourself is a 400 with only words.
+ */
+export const isSpendLimit = (e: unknown): boolean =>
+  (e as { data?: { error?: { details?: { error_code?: string } } } })?.data?.error?.details?.error_code === "enforced_spend_limit_reached" ||
+  /reached your (specified (workspace )?)?API usage limits/i.test(String((e as Error)?.message ?? e)) ||
+  (e instanceof Error && e.cause !== undefined && isSpendLimit(e.cause)); // as gated throws it
+
+/** The longest one wait the API may ask for, and the waiting in all after which a call gives up. */
+const MAX_WAIT_MS = 60_000;
+
+/** The wait the API asks for in its retry-after header, in ms; 0 when it doesn't say. */
+const askedWait = (e: unknown) => Math.min((Number((e as APICallError)?.responseHeaders?.["retry-after"]) || 0) * 1000, MAX_WAIT_MS);
+
+/**
+ * Runs a call through the gate; when the API says it's busy, waits (1s, 2s, 4s… or longer if it asks) and tries again,
+ * until it has waited over a minute. A spending limit isn't tried again. Either way it gives up with a plain Error,
+ * because generateText retries every 429 and 529 that reaches it as the AI SDK's own APICallError.
+ */
 export async function gated<T>(gate: Gate, f: () => PromiseLike<T>, sleep = (ms: number) => pause(ms)): Promise<T> {
+  let waited = 0;
   for (let wait = 1000; ; wait *= 2) {
     try {
       return await gate.run(f);
     } catch (e) {
-      if (!isBusy(e) || wait > 32_000) throw e;
-      await sleep(wait + Math.random() * 500);
+      if (isSpendLimit(e) || (isBusy(e) && waited > MAX_WAIT_MS)) throw new Error((e as Error).message, { cause: e });
+      if (!isBusy(e)) throw e;
+      const ms = Math.max(wait, askedWait(e));
+      waited += ms;
+      await sleep(ms + Math.random() * 500);
     }
   }
 }

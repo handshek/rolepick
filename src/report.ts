@@ -33,7 +33,7 @@ export function terminal(r: RunReport, extra: { balance?: number; reportPath?: s
   const lines: string[] = process.stdout.isTTY ? [] : [""]; // in a terminal the live view's header already left a blank line
 
   // 1. One line: what's ready.
-  if (s.lead?.tone === "error") lines.push(` ${c.red(`✖ ${s.lead.text}`)}`);
+  if (s.lead?.tone === "error") lines.push(` ${c.red(`✖ ${s.lead.text}`)}`, ...(r.paused ? [" To check the rest later: rolepick resume"] : []));
   else if (r.stopped) lines.push(` ${c.yellow(s.lead!.text.replace("Stopped early.", "Stopped with Ctrl+C."))}`);
   if (s.rows.length) {
     lines.push(` ${[c.bold(c.green(`${s.apply} to apply to`)), c.bold(c.yellow(`${s.maybe} to ask about`)), c.dim(`${s.skip} skipped`)].join(c.dim("  ·  "))}`);
@@ -203,5 +203,6 @@ export function writeOutputs(dir: string, r: RunReport) {
     .filter((x) => x.bucket !== "skip")
     .map((x) => ({ bucket: x.bucket, title: x.job.title, company: x.job.company, url: x.job.url, applyUrl: x.job.applyUrl, boards: x.job.boards, fit: x.fit, reasons: x.reasons, toCheck: x.toCheck, claims: x.claims.map(({ check, status, quote, url }) => ({ check, status, quote, url })) }));
   writeFileSync(join(dir, "shortlist.json"), JSON.stringify({ board: r.board, at: r.startedAt, jobs: shortlist }, null, 2));
-  writeFileSync(join(dir, "run.json"), JSON.stringify({ ...r, results: r.results.map(({ pages, ...x }) => ({ ...x, pagesRead: pages.map((p) => p.url) })) }, null, 2));
+  // run.json closes a run (run-record.ts); a paused one stays open for Resume.
+  if (!r.paused) writeFileSync(join(dir, "run.json"), JSON.stringify({ ...r, results: r.results.map(({ pages, ...x }) => ({ ...x, pagesRead: pages.map((p) => p.url) })) }, null, 2));
 }

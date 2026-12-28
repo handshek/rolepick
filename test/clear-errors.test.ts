@@ -44,6 +44,20 @@ describe("a run the model or Context.dev refuses says which and how to fix it, o
     expect(screen.split(said)).toHaveLength(2);
   });
 
+  test("a spending limit you set at Anthropic, for the account or a workspace, says when it resets", async () => {
+    for (const which of ["", "workspace "]) {
+      const { error } = await run({ modelId: "claude-haiku-5-5", fail: apiError(400, `You have reached your specified ${which}API usage limits. You will regain access on 2027-01-01 at 00:00 UTC.`, "https://api.anthropic.com/v1/messages") });
+      expect(error).toBe("You've reached the spending limit set in your Anthropic account. Raise it at platform.claude.com/spending/spend-limits, or wait until 2027-01-01 at 00:00 UTC");
+    }
+    const { error } = await run({ modelId: "claude-haiku-5-5", fail: apiError(400, "You have reached your specified API usage limits.", "https://api.anthropic.com/v1/messages") });
+    expect(error).toBe("You've reached the spending limit set in your Anthropic account. Raise it at platform.claude.com/spending/spend-limits, or wait until it resets");
+  });
+
+  test("Anthropic's monthly cap for the account's tier", async () => {
+    const { error } = await run({ modelId: "claude-haiku-5-5", fail: apiError(429, "You have reached your API usage limits: your organization has crossed its monthly API usage threshold, set based on your organization's API tier. You will regain access on 2026-09-01 at 00:00 UTC.", "https://api.anthropic.com/v1/messages") });
+    expect(error).toBe("Your Anthropic account has reached its monthly spending cap. Ask for a higher tier at platform.claude.com/spending/rate-limits, or wait until 2026-09-01 at 00:00 UTC");
+  });
+
   test("a wrong key, for each service", async () => {
     expect((await run({ modelId: "claude-haiku-5-5", fail: apiError(401, "invalid x-api-key", "https://api.anthropic.com/v1/messages") })).error).toBe(
       "Anthropic refused the API key. Check ANTHROPIC_API_KEY or ~/.config/job-screener/anthropic.key",

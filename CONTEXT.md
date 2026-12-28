@@ -38,7 +38,7 @@ The result of a check. Apply: both settled in your favour, with quotes. Maybe: s
 Why a check came out as it did, one of a fixed list in `src/reasons.ts` ("location not confirmed", "closed", "sources disagree"). A Maybe's reasons decide what it says to check.
 
 **Interrupted run**:
-A run whose server died before it finished (a crash, a kill, a reboot). Its finished checks are kept. **Resume** picks it up: the same shortlist, checking only the jobs whose check never finished. It never resumes on its own.
+A run whose server died before it finished (a crash, a kill, a reboot), or that the model account's spending limit ended. Its finished checks are kept. **Resume** picks it up: the same shortlist, checking only the jobs whose check never finished. It never resumes on its own.
 _Avoid_: crashed run, failed run (a failed run ended on an error)
 
 **Seen job**:

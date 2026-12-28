@@ -4,7 +4,8 @@
 //
 // The lifecycle is read from those files, never stored beside them, so the two can't disagree:
 //   running      record.json, no run.json, and the process that owns the record is alive (same pid, same start time)
-//   interrupted  record.json, no run.json, and that process is gone (a crash, a kill -9, a reboot)
+//   interrupted  record.json, no run.json, and that process is gone (a crash, a kill -9, a reboot) or let the run go
+//                (`paused`: the account's spending limit was reached)
 //   finished     run.json (done, or stopped with the checks that finished)
 // Resume moves an interrupted run back to running: it takes over the record and checks only the picks
 // with no line in checks.jsonl. A crash during a resume leaves it interrupted again, with more lines.
@@ -69,7 +70,7 @@ export type Check = { result: CheckedJob; error?: string; tally: Tally };
  */
 export type Owner = { pid: number; started?: string; id?: string };
 
-export type RunRecord = RunAsk & Owner & { drawn?: Drawn; tally?: Tally };
+export type RunRecord = RunAsk & Owner & { drawn?: Drawn; tally?: Tally; paused?: boolean };
 
 type Unfinished = { dir: string; record: RunRecord; checks: Check[]; spend?: Tally };
 export type RunOnDisk = ({ status: "running" } & Unfinished) | ({ status: "interrupted" } & Unfinished) | { status: "finished"; dir: string };
@@ -122,6 +123,12 @@ export function saveDrawn(dir: string, drawn: Drawn, tally: Tally) {
   if (record) writeAtomic(join(dir, RECORD), JSON.stringify({ ...record, drawn, tally } satisfies RunRecord));
 }
 
+/** Lets go of a run this process can't finish now, so it can be resumed, here too. */
+export function pauseRecord(dir: string) {
+  const record = readRecord(dir);
+  if (record) writeAtomic(join(dir, RECORD), JSON.stringify({ ...record, paused: true } satisfies RunRecord));
+}
+
 export function saveCheck(dir: string, check: Check) {
   appendFileSync(join(dir, CHECKS), JSON.stringify(check) + "\n");
 }
@@ -131,7 +138,7 @@ export function readRun(dir: string, isAlive: (owner: Owner) => boolean = alive)
   if (existsSync(join(dir, "run.json"))) return { status: "finished", dir };
   const record = readRecord(dir);
   if (!record) return undefined;
-  return { status: isAlive(record) ? "running" : "interrupted", dir, record, checks: readChecks(dir), spend: readSpend(dir) };
+  return { status: !record.paused && isAlive(record) ? "running" : "interrupted", dir, record, checks: readChecks(dir), spend: readSpend(dir) };
 }
 
 /**
@@ -147,7 +154,7 @@ export function takeOver(dir: string, isAlive: (owner: Owner) => boolean = alive
     if (run?.status !== "interrupted") return undefined;
     const file = join(dir, CHECKS);
     if (existsSync(file) && !endsWithNewline(file)) appendFileSync(file, "\n");
-    writeAtomic(join(dir, RECORD), JSON.stringify({ ...run.record, ...thisProcess() } satisfies RunRecord));
+    writeAtomic(join(dir, RECORD), JSON.stringify({ ...run.record, paused: undefined, ...thisProcess() } satisfies RunRecord));
     return run;
   } finally {
     unlock();

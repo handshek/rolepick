@@ -11,7 +11,7 @@ import { Budget, ContextWeb, loadContextKey, type Web } from "./web.ts";
 import { makeModel, Usage } from "./llm.ts";
 import { Seen } from "./seen.ts";
 import { screenBoards, type Resumed, type RunReport } from "./run.ts";
-import { lastTally, saveCheck, saveDrawn, saveSpend, startRecord, takeOver, type RunAsk, type Tally } from "./run-record.ts";
+import { lastTally, pauseRecord, saveCheck, saveDrawn, saveSpend, startRecord, takeOver, type RunAsk, type Tally } from "./run-record.ts";
 import { readBoard } from "./board.ts";
 import { loadSaved, saveSaved, type BoardRef } from "./boards.ts";
 import { urlKey } from "./verify.ts";
@@ -146,7 +146,7 @@ export class Session {
     );
     seen.save();
     // Each board's result, for the "last: …" note next to it in the list.
-    if (!o.cacheOnly && !report.stopped) {
+    if (!o.cacheOnly && !report.stopped && !report.paused) {
       const saved = loadSaved(SAVED);
       for (const b of report.boards ?? []) if (b.counts) saved.last[urlKey(b.url)] = { at: report.startedAt, ...b.counts };
       saveSaved(SAVED, saved);
@@ -154,6 +154,7 @@ export class Session {
     report.roles = profile.roles;
     if (ask.levels) report.levels = ask.levels;
     writeOutputs(dir, report);
+    if (report.paused) pauseRecord(dir);
     return { report, dir };
   }
 }
