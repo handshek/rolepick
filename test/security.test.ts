@@ -5,7 +5,7 @@ import { afterAll, describe, expect, test } from "bun:test";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { isPrivateIp, isPublicUrl, PrivateAddressError, publicFetch } from "../src/public-fetch.ts";
+import { isPrivateIp, PrivateAddressError, publicAddresses, publicFetch } from "../src/public-fetch.ts";
 import { Budget, ContextWeb } from "../src/web.ts";
 import { feedLinks } from "../src/feed.ts";
 
@@ -25,7 +25,7 @@ const outer = Bun.serve({
   },
 });
 const OUTER = `http://127.0.0.1:${outer.port}`;
-const onlyOuter = async (u: string) => new URL(u).port === String(outer.port);
+const onlyOuter = async (u: string) => (new URL(u).port === String(outer.port) ? ["127.0.0.1"] : []);
 afterAll(() => {
   inner.stop(true);
   outer.stop(true);
@@ -62,14 +62,14 @@ describe("direct fetches reach public addresses only", () => {
   test("which links count as public", async () => {
     const dns = (table: Record<string, string[]>) => async (h: string) => table[h] ?? [];
     const no = ["http://localhost/", "http://LOCALHOST./", "http://app.localhost/", "http://127.0.0.1/", "http://127.1/", "http://2130706433/", "http://0x7f.1/", "http://[::1]/", "http://[::ffff:127.0.0.1]/", "http://[::ffff:7f00:1]/", "http://10.0.0.8/", "http://172.20.1.1/", "http://192.168.1.1/", "http://169.254.169.254/latest", "http://100.100.1.1/", "http://0.0.0.0/", "http://[fe80::1]/", "http://[fd00::1]/", "file:///etc/passwd", "ftp://example.com/", "not a url"];
-    for (const u of no) expect([u, await isPublicUrl(u, dns({}))]).toEqual([u, false]);
-    expect(await isPublicUrl("https://93.184.216.34/", dns({}))).toBe(true);
-    expect(await isPublicUrl("https://[2606:4700::1]/", dns({}))).toBe(true);
-    expect(await isPublicUrl("https://jobs.example/", dns({ "jobs.example": ["93.184.216.34", "2606:4700::1"] }))).toBe(true);
+    for (const u of no) expect([u, await publicAddresses(u, dns({}))]).toEqual([u, []]);
+    expect(await publicAddresses("https://93.184.216.34/", dns({}))).toEqual(["93.184.216.34"]);
+    expect(await publicAddresses("https://[2606:4700::1]/", dns({}))).toEqual(["2606:4700::1"]);
+    expect(await publicAddresses("https://jobs.example/", dns({ "jobs.example": ["93.184.216.34", "2606:4700::1"] }))).toEqual(["93.184.216.34", "2606:4700::1"]);
     // A public-looking name that resolves to this computer or the home network (any one address is enough).
-    expect(await isPublicUrl("https://rebind.example/", dns({ "rebind.example": ["127.0.0.1"] }))).toBe(false);
-    expect(await isPublicUrl("https://mixed.example/", dns({ "mixed.example": ["93.184.216.34", "192.168.0.10"] }))).toBe(false);
-    expect(await isPublicUrl("https://nowhere.example/", dns({}))).toBe(false);
+    expect(await publicAddresses("https://rebind.example/", dns({ "rebind.example": ["127.0.0.1"] }))).toEqual([]);
+    expect(await publicAddresses("https://mixed.example/", dns({ "mixed.example": ["93.184.216.34", "192.168.0.10"] }))).toEqual([]);
+    expect(await publicAddresses("https://nowhere.example/", dns({}))).toEqual([]);
     expect(["8.8.8.8", "172.32.0.1", "100.128.0.1", "2001:4860:4860::8888"].map(isPrivateIp)).toEqual([false, false, false, false]);
   });
 });
