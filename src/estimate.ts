@@ -5,6 +5,10 @@ export function estimateCredits(boards: number, maxJobs: number, cap: number): n
   return Math.min(cap, boards * 2 + maxJobs * 3);
 }
 
+export function boardLimit(cap: number, maxJobs: number): number {
+  return Math.max(1, cap - maxJobs * 3);
+}
+
 /**
  * Extra listing pages each board may read when several are ticked. Reading boards first must not eat
  * the credits the checks need (about 3 each), so the pages left after that reserve are shared out.

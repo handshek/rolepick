@@ -1,5 +1,5 @@
 #!/usr/bin/env bun
-// rolepick: at a terminal, asks for the keys it's missing, then whether to run here or in the browser.
+// rolepick: at a terminal, asks for missing keys, search limits, then whether to run here or in the browser.
 // rolepick screen [board-url] [--max-jobs 10] [--max-credits 50] [--pages 5] (see --help): the terminal run.
 // rolepick web: the same, in a page on this computer.
 // rolepick resume [run folder]: pick up a run whose process died (its terminal closed, a crash).
@@ -15,6 +15,7 @@ import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { createColors } from "picocolors";
 import { allBoards, loadSaved, pickedBoards, saveSaved, type BoardRef } from "./boards.ts";
+import { askDepth, chooseDepth, depthFlags } from "./depth.ts";
 import { pickBoards } from "./picker.ts";
 import { urlKey } from "./verify.ts";
 import { writeAtomic } from "./write-atomic.ts";
@@ -75,6 +76,9 @@ const o = parsed.opts;
 useDataFolder();
 if (resumeMode) await resumeRun();
 if (!process.env.JOB_SCREENER_WORKER) await askForKeys(o);
+const promptForLimits = !process.env.JOB_SCREENER_WORKER && !runsAsService() && askDepth(tty, optArgs);
+const launchLimits = promptForLimits && (asks || (webMode && !o.board)) ? await limitsOrQuit() : undefined;
+if (launchLimits) Object.assign(o, launchLimits, { capSet: true });
 if (asks) webMode = (await chooseWhere()) === "browser";
 if (!webMode && o.needsProfile) await askForProfile(o);
 
@@ -98,13 +102,21 @@ if (webMode) {
     // outlives it and keeps the port.
     process.on("disconnect", () => process.exit(0));
     await serve(o, { session, watch: true });
-  } else await supervise(RESTART, ["web", ...optArgs]);
+  } else await supervise(RESTART, ["web", ...(launchLimits ? depthFlags(launchLimits) : []), ...optArgs]);
 } else {
   await terminalRun();
 }
 
+async function limitsOrQuit(boards?: number) {
+  const limits = await chooseDepth(io, boards, color);
+  if (limits) return limits;
+  process.stderr.write(" Nothing started.\n");
+  process.exit(0);
+}
+
 async function terminalRun() {
   // No link: the board checklist. It needs a person at a terminal; a script gets the help text.
+  const interactive = promptForLimits && !launchLimits;
   const saved = loadSaved(SAVED);
   let refs: BoardRef[];
   if (o.board) refs = [{ name: o.board, url: o.board }];
@@ -119,6 +131,7 @@ async function terminalRun() {
       maxJobs: o.maxJobs,
       maxCredits: o.maxCredits,
       capSet: o.capSet,
+      chooseLimits: interactive,
       tryBoard: async (url) => ({ jobs: await session.tryBoard(url) }),
     });
     const removed = new Set(done.removed.map(urlKey));
@@ -135,7 +148,12 @@ async function terminalRun() {
     refs = done.boards;
   }
 
-  if (refs.length > 1) session = new Session({ ...o, maxCredits: runCap(o.maxCredits, o.capSet, refs.length, o.maxJobs) });
+  if (interactive) {
+    const limits = await limitsOrQuit(refs.length);
+    session = new Session({ ...o, ...limits, capSet: true });
+  } else if (refs.length > 1 && !o.capSet) {
+    session = new Session({ ...o, maxCredits: runCap(o.maxCredits, o.capSet, refs.length, o.maxJobs) });
+  }
   const s = session;
   await follow(s, { boards: refs, roles: o.roles, where: o.profile.where ?? DEFAULT_WHERE }, (listen, signal) => s.run(refs, listen, { signal }));
 }
@@ -156,7 +174,7 @@ async function resumeRun(): Promise<never> {
     console.error(`✖ ${(e as Error).message}`);
     process.exit(2);
   }
-  return follow(s, { boards: r.boards, roles: r.roles, where: r.where, maxJobs: r.drawn?.picks.length }, (listen, signal) => s.resume(run.dir, listen, { signal }));
+  return follow(s, { boards: r.boards, roles: r.roles, where: r.where, maxJobs: r.drawn?.picks.length ?? r.limits?.maxJobs }, (listen, signal) => s.resume(run.dir, listen, { signal }));
 }
 
 /** The live view while a run goes, Ctrl+C, then the summary and the exit code. */

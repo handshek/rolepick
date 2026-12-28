@@ -74,6 +74,10 @@ Usage: rolepick                     choose the terminal or the browser
        rolepick service             keep that page running from login
                                     (rolepick service --help)
 
+Choose job and Context credit limits before choosing the terminal or browser.
+The limits apply to each search. Model usage is billed separately.
+Set --max-jobs, --max-credits, --pages or --cache-only to skip this question.
+
 Examples:
   rolepick screen
   rolepick https://himalayas.app/jobs/countries/india --max-jobs 5

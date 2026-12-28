@@ -81,6 +81,7 @@ export class Session {
       fresh: opts.fresh ?? o.fresh,
       model: o.model,
       creditCap: this.budget.max,
+      limits: { maxJobs: o.maxJobs, pages: o.pages },
       cacheOnly: o.cacheOnly,
     };
     startRecord(dir, ask);
@@ -141,7 +142,7 @@ export class Session {
           },
         },
       },
-      { maxJobs: o.maxJobs, maxPages: o.pages, maxToolsPerJob: o.toolsPerJob, maxStepsPerJob: o.stepsPerJob, concurrency: o.concurrency },
+      { maxJobs: ask.limits?.maxJobs ?? o.maxJobs, maxPages: ask.limits?.pages ?? o.pages, maxToolsPerJob: o.toolsPerJob, maxStepsPerJob: o.stepsPerJob, concurrency: o.concurrency },
       resumed,
     );
     seen.save();

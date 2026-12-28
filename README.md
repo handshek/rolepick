@@ -22,7 +22,9 @@ npx rolepick forget   # when you're done: delete your keys and runs
 
 Nothing is installed. npx downloads RolePick (about 0.5 MB, no dependencies) and runs it. When you're done, `npx rolepick forget` deletes the keys, profile and runs it saved, and npx's copy. Needs [Node](https://nodejs.org) 22+ or [Bun](https://bun.sh).
 
-The first run asks for two keys, your roles and your country. Then pick **Run in the terminal** or **Open in the browser**.
+On your first run, enter your two API keys. Choose how many jobs to check and how many Context credits to spend per search. Then pick **Run in the terminal** or **Open in the browser**.
+
+Quick checks up to 10 jobs, Standard up to 25 and Thorough up to 50. Choose Custom to set both limits yourself. The limits apply across your selected boards. Your model provider bills you separately.
 
 <p align="center">
   <img src="docs/readme/terminal.webp" width="760" alt="The first run in a terminal: npx rolepick asks for a Context.dev key and an Anthropic key, both masked and accepted, then where to run, the roles and the country, then shows the board checklist">
@@ -31,8 +33,8 @@ The first run asks for two keys, your roles and your country. Then pick **Run in
 ## How it works
 
 1. **Pick what you want.** Roles, level, workplace, country, and the boards to read. There are 73 tested boards, and you can add your own.
-2. **It reads every board** and pulls out the job list.
-3. **It shortlists by title.** The model picks the jobs that match your roles and keeps the top 10.
+2. **It collects listings** from the boards your budget covers.
+3. **It shortlists by title.** The model ranks titles that match your roles and keeps up to the number of jobs you chose.
 4. **An agent checks each job.** It reads the posting until it can quote where you can work from and whether the job is still open. Code, not the model, then sorts it into Apply, Maybe or Skip.
 
 <p align="center">
@@ -62,7 +64,7 @@ Every result shows its evidence: the quote, the page it came from, and a short n
 
 | Command | What it does |
 |---|---|
-| `npx rolepick` | asks: terminal or browser |
+| `npx rolepick` | choose search limits, then the terminal or browser |
 | `npx rolepick web` | opens the web page |
 | `npx rolepick screen` | board checklist in the terminal |
 | `npx rolepick <board-link>` | checks one board you paste |
@@ -82,7 +84,7 @@ Every result shows its evidence: the quote, the page it came from, and a short n
 |---|---|
 | Context.dev credits | 2–4 per job checked, plus 1–7 per board |
 | Model cost (Haiku) | a few cents per run |
-| Credit cap | 50 per run, plus 1 per board past 20 |
+| Credit cap for `npx rolepick` | Quick 50, Standard 200, Thorough 500, or your own limit |
 
 - Company job systems (Greenhouse, Lever, Ashby, Workday) are read for free.
 - Jobs checked in the last 14 days aren't checked again.
