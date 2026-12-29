@@ -61,6 +61,8 @@ test("Results shows the server's notes without a middle dot or a pointer to the 
     board: `${HIMALAYAS}, ${WWR}`,
     boards: [
       { name: HIMALAYAS, url: "https://himalayas.app/jobs/countries/india", jobs: 0, strategy: [], error: "HTTP 503" },
+      { name: "Older · Board", url: "https://example.org/older", jobs: 0, strategy: [], error: "not read: the credit cap (50) leaves room for 20 boards and the checks" },
+      { name: "Backup · Jobs", url: "https://example.org/jobs", jobs: 0, strategy: [], reserved: true },
       { name: WWR, url: "https://weworkremotely.com/categories/remote-front-end-programming-jobs", jobs: 90, strategy: [] },
     ],
     startedAt: "2026-12-04T10:00:00.000Z", model: "m", strategy: [], jobsOnBoard: 90, skippedNote: "",
@@ -74,8 +76,31 @@ test("Results shows the server's notes without a middle dot or a pointer to the 
   expect(summary.notes.map((n) => n.text).join(" ")).toMatch(/ · .*report|report.* · /); // the notes do carry both
 
   const text = pageText(renderToString(<Results run={view({ status: "done", summary })} onNew={() => {}} />));
-  expect(text).toContain("had trouble");
+  expect(text).toContain("1 board had trouble");
+  expect(text).toContain("2 boards held in reserve");
   expect(text).toContain("Worldwide, Remote Office"); // a board's location text, its dot and emoji dropped in summary.ts
   expect(text).toContain("₹30,000–₹80,000, No equity"); // pay's dot made a comma in summary.ts, as the location's is
   expect(banned(text)).toEqual([]);
+});
+
+test("reserve boards stay outside progress and failures until promoted", () => {
+  const p = newProgress();
+  onEvent(p, { kind: "stage", stage: "board", boards: [HIMALAYAS], reserve: [WWR] });
+  onEvent(p, { kind: "board", board: HIMALAYAS, jobs: 8 });
+  const html = renderToString(<Running run={view({ progress: p })} onResumed={() => {}} />);
+  expect(html).toContain('aria-expanded="false"');
+  expect(pageText(html)).toContain("1 board in reserve");
+  expect(pageText(html)).toContain("1 of 1 read");
+  expect(pageText(html)).not.toContain("Couldn't read");
+  expect(banned(pageText(html))).toEqual([]);
+  onEvent(p, { kind: "stage", stage: "filter", considered: 8 });
+  onEvent(p, { kind: "board_start", board: WWR });
+  expect(p.step).toBe("boards");
+  expect(p.reserve).toEqual([]);
+  expect(p.boards[1]).toEqual({ name: WWR, status: "reading" });
+  expect(p.warnings).toEqual([]);
+  onEvent(p, { kind: "board_error", board: WWR, error: "HTTP 503" });
+  const promoted = pageText(renderToString(<Running run={view({ progress: p })} onResumed={() => {}} />));
+  expect(promoted).toContain("HTTP 503");
+  expect(promoted).not.toContain("in reserve");
 });

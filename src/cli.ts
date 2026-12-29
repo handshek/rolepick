@@ -186,19 +186,39 @@ async function follow(s: Session, what: { boards: BoardRef[]; roles?: string[]; 
   // Ctrl+C once: start no new jobs and write the report with the finished ones. Twice: quit now, and the run is left
   // interrupted for rolepick resume.
   const stop = new AbortController();
-  process.on("SIGINT", () => {
+  const input = process.stdin;
+  const browsing = tty && n > 1 && process.env.TERM !== "dumb";
+  const interrupt = () => {
     if (stop.signal.aborted) {
+      if (browsing) input.setRawMode(false);
       view.stop();
       process.stderr.write("\n Quit. Jobs still running were dropped. To pick the run up again: rolepick resume\n");
       process.exit(130);
     }
     stop.abort();
     view.on({ kind: "warning", message: "stopping: writing the report with the jobs already finished (Ctrl+C again to quit now)" });
-  });
+  };
+  process.on("SIGINT", interrupt);
 
+  // Scroll long board lists and open the reserve. In raw mode Ctrl+C arrives as a byte.
+  const key = (data: Buffer | string) => {
+    if (String(data).includes("\x03")) interrupt();
+    else view.key(String(data));
+  };
+  if (browsing) {
+    input.setRawMode(true);
+    input.on("data", key);
+    input.resume();
+  }
   view.start();
-  const { report, dir } = await go((e) => view.on(e as { kind: string }), stop.signal);
-  view.stop();
+  const { report, dir } = await go((e) => view.on(e as { kind: string }), stop.signal).finally(() => {
+    if (browsing) {
+      input.off("data", key);
+      input.setRawMode(false);
+      input.pause();
+    }
+    view.stop();
+  });
   process.stdout.write(terminal(report, { balance: s.web.balance, reportPath: resolve(DATA, dir, "report.md"), cacheOnly: s.o.cacheOnly }));
   process.exit(report.stopped ? 130 : report.error || report.violations.length ? 1 : 0);
 }

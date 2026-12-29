@@ -3,7 +3,7 @@
 // same thing in the same words.
 
 import { MAX_AGE_DAYS } from "./posted.ts";
-import type { RunReport } from "./run.ts";
+import type { BoardRun, RunReport } from "./run.ts";
 import type { Bucket, CheckId, JobResult, VerifiedClaim } from "./types.ts";
 import { cleanTitle, plainQuote, shortReason } from "./format.ts";
 import { cleanUrl } from "./verify.ts";
@@ -52,6 +52,7 @@ export type Summary = {
   many: boolean;
   jobs: number;
   boards: number;
+  reserve?: string[];
   checked: number;
   credits: number;
   creditCap: number;
@@ -61,10 +62,16 @@ export type Summary = {
 
 const plural = (n: number, one: string, more = `${one}s`) => `${n} ${n === 1 ? one : more}`;
 
+/** Older saved runs recorded the cutoff as a read error. Only this exact message meant no request went out. */
+export function inReserve(b: BoardRun): boolean {
+  return !!b.reserved || /^not read: the credit cap \(\d+\) leaves room for \d+ boards and the checks$/.test(b.error ?? "");
+}
+
 /** `recheck` names how to check earlier jobs again: the flag in the terminal; null on the page, which can't. */
 export function summarize(r: RunReport, cacheOnly = false, recheck: { add: string; does: string } | null = { add: "Add --fresh to check them again.", does: "--fresh checks them again" }): Summary {
   const where = whereOf(r);
-  const boards = r.boards ?? [];
+  const boards = (r.boards ?? []).filter((b) => !inReserve(b));
+  const reserve = r.boards?.filter(inReserve).map((b) => b.name);
   const many = boards.length > 1;
   const applies = r.results.filter((x) => x.bucket === "apply");
   const maybes = r.results.filter((x) => x.bucket === "maybe");
@@ -81,6 +88,7 @@ export function summarize(r: RunReport, cacheOnly = false, recheck: { add: strin
     if (r.jobsOnBoard === 0 && !many) lead = { tone: "plain", text: "No jobs were found on this page. It may need a sign-in, build its list in the browser, or not be a job list. Paste a page that lists jobs, like a category or a search." };
     else if (!considered && old) lead = { tone: "plain", text: `Nothing new: every job ${here} not checked before was posted more than ${MAX_AGE_DAYS} days ago.` };
     else if (!considered && r.seenBefore.length) lead = { tone: "plain", text: `Nothing new: all ${r.jobsOnBoard} jobs ${here} were checked in an earlier run.${recheck ? ` ${recheck.add}` : ""}` };
+    else if (!considered) lead = { tone: "plain", text: "No jobs were found on these boards." };
     else lead = { tone: "plain", text: `Nothing to apply to. None of the ${considered} new jobs fit your roles. ${firstSentence(r.skippedNote)}`.trimEnd() };
   }
 
@@ -137,6 +145,7 @@ export function summarize(r: RunReport, cacheOnly = false, recheck: { add: strin
     many,
     jobs: r.jobsOnBoard,
     boards: boards.length,
+    reserve,
     checked: r.results.length,
     credits: r.creditsSpent,
     creditCap: r.creditCap,

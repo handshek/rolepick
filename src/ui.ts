@@ -40,6 +40,10 @@ export class LiveView {
   private jobs = new Map<string, JobView>();
   /** One line per board, when the run has more than one. */
   private boards = new Map<string, { status: Status; detail: string }>();
+  private reserve: string[] = [];
+  private expanded = false;
+  private offset = 0;
+  private boardOffset = 0;
   private misses = 0;
 
   constructor(private o: { board: string; model: string; maxJobs: number; budget: Budget; usage: Usage; cacheOnly?: boolean; roles?: string[]; where?: string; out?: Out }) {
@@ -73,6 +77,17 @@ export class LiveView {
     }
   }
 
+  /** The drawer never changes the search or the order of the boards. */
+  key(key: string) {
+    if (this.reserve.length && (key === "r" || key === "R")) this.expanded = !this.expanded;
+    else if (key === "\x1b") this.expanded = false;
+    else if (key === "\x1b[B" || key === "\x1b[A") {
+      const step = key === "\x1b[B" ? 1 : -1;
+      if (this.expanded && this.reserve.length) this.offset = Math.max(0, this.offset + step);
+      else this.boardOffset = Math.max(0, this.boardOffset + step);
+    }
+  }
+
   /** Every pipeline event comes through here. */
   on(e: Ev) {
     e = noControls(e); // titles, links and errors from the web
@@ -85,7 +100,9 @@ export class LiveView {
         if (e.stage === "board") {
           Object.assign(b, { status: "running", t0: now, detail: "reading" });
           const names = (e.boards as string[] | undefined) ?? [];
-          if (names.length > 1) {
+          this.reserve = (e.reserve as string[] | undefined) ?? [];
+          if (this.reserve.length) this.plain(`${this.reserve.length} boards in reserve`);
+          if (names.length > 1 || this.reserve.length) {
             b.label = "Boards";
             b.detail = `0 of ${names.length}`;
             for (const n of names) this.boards.set(n, { status: "pending", detail: "" });
@@ -114,6 +131,14 @@ export class LiveView {
         if (b.status === "running" && !this.boards.size) b.detail = "finding the jobs on the page";
         break;
       case "board_start": {
+        if (this.reserve.length && this.reserve[0] === e.board) {
+          this.reserve.shift();
+          this.boardOffset = this.boards.size;
+          this.boards.set(String(e.board), { status: "pending", detail: "" });
+          b.status = "running";
+          this.stages.filter.status = "pending";
+          this.updateBoards();
+        }
         const row = this.boards.get(String(e.board));
         if (row) Object.assign(row, { status: "running", detail: "reading" });
         break;
@@ -129,13 +154,13 @@ export class LiveView {
       case "boards":
         if (this.boards.size) {
           const failed = Number(e.failed) || 0;
-          Object.assign(b, { status: failed === this.boards.size ? "failed" : "done", t1: now, detail: `${e.jobs} jobs from ${this.boards.size - failed} of ${this.boards.size} boards` });
+          Object.assign(b, { status: failed === this.boards.size ? "failed" : "done", t1: now, detail: `${e.jobs} job${e.jobs === 1 ? "" : "s"} from ${this.boards.size - failed} of ${this.boards.size} board${this.boards.size === 1 ? "" : "s"}` });
         }
         break;
       case "board": {
         const row = e.board !== undefined ? this.boards.get(String(e.board)) : undefined;
         if (row) {
-          Object.assign(row, { status: "done", detail: `${e.jobs} jobs` });
+          Object.assign(row, { status: "done", detail: `${e.jobs} job${e.jobs === 1 ? "" : "s"}` });
           if (!e.jobs) this.warn(`${e.board}: no job listings found`);
           this.updateBoards();
           this.plain(`board ${e.board}: ${((e.strategy as string[]) ?? []).join(" → ")}`);
@@ -221,7 +246,7 @@ export class LiveView {
 
   private updateBoards() {
     const all = [...this.boards.values()];
-    const jobs = all.reduce((n, r) => n + (Number(r.detail.match(/^(\d+) jobs/)?.[1]) || 0), 0);
+    const jobs = all.reduce((n, r) => n + (Number(r.detail.match(/^(\d+) job/)?.[1]) || 0), 0);
     this.stages.board.detail = `${all.filter((r) => r.status === "done" || r.status === "failed").length} of ${all.length} · ${jobs} jobs`;
   }
 
@@ -275,22 +300,37 @@ export class LiveView {
     const icon = (s: Status) => (s === "running" ? spin : s === "done" ? c.green("✔") : s === "failed" ? c.red("✖") : c.dim("·"));
 
     const out: string[] = [];
+    const room = Math.max(1, (this.out.rows || 40) - 6); // stages, footer, blank and cursor
     for (const [key, s] of Object.entries(this.stages)) {
       const time = s.t0 && s.status !== "running" ? c.dim(`  ${secs((s.t1 ?? now) - s.t0)}`) : "";
       out.push(` ${icon(s.status)} ${pad(s.status === "pending" ? c.dim(s.label) : s.label, 10)} ${s.status === "pending" ? "" : c.dim(s.detail)}${time}`);
       if (key === "board" && this.boards.size) {
-        const w = Math.min(36, Math.max(...[...this.boards.keys()].map((n) => stringWidth(n))));
-        for (const [n, r] of this.boards) out.push(`     ${icon(r.status)} ${pad(cut(n, w), w)}  ${r.status === "failed" ? c.red(r.detail) : c.dim(r.detail)}`);
+        // The reserve folds separately. Even in a short terminal, keep the active list on screen.
+        const available = Math.max(1, room - Number(!!this.reserve.length));
+        const jobSlots = Math.min(this.jobs.size, Math.floor(available / 2));
+        const slots = available - jobSlots;
+        const rows = [...this.boards];
+        const extra = this.expanded ? Math.min(this.reserve.length, Math.max(slots - rows.length, Math.floor(slots / 2))) : 0;
+        const visible = Math.min(rows.length, slots - extra);
+        this.boardOffset = Math.min(this.boardOffset, rows.length - visible);
+        const w = Math.min(36, Math.max(...rows.map(([n]) => stringWidth(n))));
+        for (const [n, r] of rows.slice(this.boardOffset, this.boardOffset + visible)) out.push(`     ${icon(r.status)} ${pad(cut(n, w), w)}  ${r.status === "failed" ? c.red(r.detail) : c.dim(r.detail)}`);
+        if (visible < rows.length && !extra) out[0] += c.dim("  ↑↓ boards");
+        if (extra) {
+          this.offset = Math.min(this.offset, this.reserve.length - extra);
+          out.push(c.dim(`   ▾ ${this.reserve.length} in reserve   r close${this.reserve.length > extra ? "   ↑↓ scroll" : ""}`));
+          for (const n of this.reserve.slice(this.offset, this.offset + extra)) out.push(c.dim(`       ${n}`));
+        } else if (this.reserve.length) out.push(c.dim(`   ▸ ${this.reserve.length} in reserve   r show`));
       }
       if (key !== "checks") continue;
 
       const jobs = [...this.jobs.values()];
       // The whole block must fit on screen to be redrawn in place: 3 stages, the jobs, "+N more", a blank and the footer.
-      const room = Math.max(1, (this.out.rows || 40) - 7 - this.boards.size);
+      const jobRoom = Math.max(1, room - (out.length - 3));
       let shown = jobs;
-      if (jobs.length > room) {
+      if (jobs.length > jobRoom) {
         const rank = (j: JobView) => (j.status === "running" ? 0 : j.status === "waiting" ? 2 : 1);
-        const keep = new Set([...jobs].sort((a, b) => rank(a) - rank(b)).slice(0, room - 1));
+        const keep = new Set([...jobs].sort((a, b) => rank(a) - rank(b)).slice(0, jobRoom - 1));
         shown = jobs.filter((j) => keep.has(j));
       }
       // A narrow screen cuts the job's name before its step or reason ("reading boards.greenhouse.io", "Not remote…").

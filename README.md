@@ -33,7 +33,7 @@ Quick checks up to 10 jobs, Standard up to 25 and Thorough up to 50. Choose Cust
 ## How it works
 
 1. **Pick what you want.** Roles, level, workplace, country, and the boards to read. There are 73 tested boards, and you can add your own.
-2. **It collects listings** from the boards your budget covers.
+2. **It collects listings** from the boards your budget covers. If a board fails or the shortlist needs more jobs, RolePick tries boards held in reserve while credits allow. Expand the reserve list on the page or press **R** during a terminal run.
 3. **It shortlists by title.** The model ranks titles that match your roles and keeps up to the number of jobs you chose.
 4. **An agent checks each job.** It reads the posting until it can quote where you can work from and whether the job is still open. Code, not the model, then sorts it into Apply, Maybe or Skip.
 

@@ -11,6 +11,7 @@ import { PageHeader, PageHeaderActions, PageHeaderContent, PageHeaderRow, PageHe
 import { Add, Icon, WarningAlt } from "@/components/quartz/icon";
 import { Panel, PanelBody, PanelHeader, PanelTitle } from "@/components/quartz/ui/panel";
 import { Item } from "@/components/quartz/ui/item";
+import { ReserveBoards } from "./ReserveBoards.tsx";
 import { modelName, plainBoards } from "./words.ts";
 import type { Row } from "./results/shared.tsx";
 import { ResultsTable, type CheckColumn } from "./results/ResultsTable.tsx";
@@ -97,6 +98,7 @@ export function Results({ run, onNew }: { run: RunView; onNew: () => void }) {
               </ul>
             </PanelBody>
           )}
+          <ReserveBoards names={s.reserve} creditCap={s.creditCap} finished />
         </Panel>
       )}
     </>

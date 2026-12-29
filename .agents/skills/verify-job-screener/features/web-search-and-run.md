@@ -3,6 +3,9 @@
 Home is the search bar (roles, Level, Workplace, Region, Find jobs, Upload resume) and the boards (a card per board
 with a checkbox, `Boards N of M`, Tick all or Clear all, Add board). Find jobs starts a run: the running screen shows
 the stage strip (Boards, Shortlist, Checks), the Checks stream and the Boards panel, then the results or `The run failed` with the reason.
+For a selection larger than the initial board budget, expand the “boards in reserve” button with Enter.
+Only attempted boards count toward progress. A promoted board moves out of the reserve list.
+The results show the remaining boards under “held in reserve”, outside the trouble notes.
 
 ## Sub-features
 

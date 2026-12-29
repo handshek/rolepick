@@ -7,7 +7,7 @@ import { basename, join } from "node:path";
 import type { RunView } from "./api.ts";
 import type { RunReport } from "./run.ts";
 import { newProgress, onEvent, type Progress } from "./progress.ts";
-import { shownSkips, summarize, whyOf } from "./summary.ts";
+import { inReserve, shownSkips, summarize, whyOf } from "./summary.ts";
 import { Usage } from "./llm.ts";
 import { alive, lastTally, readRun, type RunOnDisk } from "./run-record.ts";
 import { cleanLevels, isLevel, type LevelId } from "./levels.ts";
@@ -106,10 +106,11 @@ export function unfinishedView(run: Unfinished): RunView {
 
 function progressOf({ record, checks }: Unfinished, now = Date.now()): Progress {
   const p = newProgress();
-  onEvent(p, { kind: "stage", stage: "board", boards: record.boards.map((b) => b.name) });
   const d = record.drawn;
-  if (!d) return p;
-  for (const b of d.boards) onEvent(p, b.error ? { kind: "board_error", board: b.name, error: b.error } : { kind: "board", board: b.name, jobs: b.jobs });
+  const active = d?.boards.filter((b) => !inReserve(b));
+  onEvent(p, { kind: "stage", stage: "board", boards: (active ?? record.boards).map(b => b.name), reserve: d?.boards.filter(inReserve).map((b) => b.name) });
+  if (!d || !active) return p;
+  for (const b of active) onEvent(p, b.error ? { kind: "board_error", board: b.name, error: b.error } : { kind: "board", board: b.name, jobs: b.jobs });
   onEvent(p, { kind: "boards", jobs: d.jobsOnBoard });
   onEvent(p, { kind: "stage", stage: "filter", considered: d.jobsOnBoard - d.seenBefore.length, seen: d.seenBefore.length });
   onEvent(p, { kind: "filter", picked: d.picks.map((c) => ({ url: c.job.url, title: c.job.title, company: c.job.company, board: c.job.boards?.[0] })) }, now);

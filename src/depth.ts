@@ -25,13 +25,13 @@ export async function chooseDepth(io: KeyIO, boards?: number, color = false): Pr
   const { out } = io;
   try {
     const options = presets.map(({ name, maxCredits, maxJobs, pages }) => {
-      const cap = boards === undefined ? maxCredits : runCap(maxCredits, false, boards, maxJobs);
-      const label = `${name.padEnd(9)} up to ${maxJobs} jobs   ${String(cap).padStart(3)} Context credits max`;
-      return { id: name, label, limits: { maxJobs, maxCredits: cap, pages } };
+      const reserve = Math.max(0, (boards ?? 0) - boardLimit(maxCredits, maxJobs));
+      const label = `${name.padEnd(9)} up to ${maxJobs} jobs   ${String(maxCredits).padStart(3)} Context credits max${reserve ? `   ${reserve} in reserve` : ""}`;
+      return { id: name, label, limits: { maxJobs, maxCredits, pages } };
     });
     const scope = boards === undefined ? "each search" : boards === 1 ? "this board" : `all ${boards} boards combined`;
     out.write(`\n I'll check whether jobs are open and fit your location.\n Limits apply to ${scope}. Model usage is billed separately.\n`);
-    if (boards === undefined) out.write(` Quick reads up to ${quickBoards} boards. Choose Standard for more.\n`);
+    if (boards === undefined) out.write(` Quick starts with up to ${quickBoards} boards. The rest stay in reserve.\n`);
     out.write("\n");
     const pick = await choose(keys, out, {
       question: "How many jobs should I check?",
@@ -44,13 +44,12 @@ export async function chooseDepth(io: KeyIO, boards?: number, color = false): Pr
 
     out.write(" Press q to cancel.\n");
     const maxJobs = await numberInput(keys, out, "Maximum jobs to check", 1);
-    const minimum = boards && boards > 1 ? runCap(0, false, boards, maxJobs) : 1;
-    const suggested = runCap(quick.maxCredits, false, boards ?? quickBoards, maxJobs);
+    const suggested = runCap(quick.maxCredits, false, Math.min(boards ?? quickBoards, quickBoards), maxJobs);
     if (boards === undefined) out.write(" Budget about 3 credits per job plus 1 per board.\n");
-    const maxCredits = await numberInput(keys, out, "Context credit limit", minimum, suggested);
+    const maxCredits = await numberInput(keys, out, "Context credit limit", 1, suggested);
     if (boards === undefined) {
       const count = boardLimit(maxCredits, maxJobs);
-      out.write(` This budget covers up to ${count} board${count === 1 ? "" : "s"} per search.\n`);
+      out.write(` Each search starts with up to ${count} board${count === 1 ? "" : "s"}.\n`);
     }
     return { maxJobs, maxCredits, pages: 20 };
   } catch (e) {

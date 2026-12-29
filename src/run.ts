@@ -1,4 +1,4 @@
-// The whole pipeline for a run: read every board → one shortlist across them → deep-check →
+// The whole pipeline for a run: read boards within budget → one shortlist across them → deep-check →
 // verdict → checks. Each step lives in its own file; this one only wires them together.
 
 import { tooOld } from "./posted.ts";
@@ -34,6 +34,8 @@ export type BoardRun = {
   shortfall?: string;
   movedTo?: string;
   unreadPages?: number;
+  /** Selected but never requested. */
+  reserved?: true;
   error?: string;
   /** How this board's jobs came out, counting ones checked in an earlier run at their earlier result. */
   counts?: { apply: number; maybe: number; skip: number };
@@ -90,8 +92,8 @@ export type Resumed = { startedAt: string; drawn?: Drawn; checks: { result: Chec
 type Ctx = Pick<Deps, "model" | "modelId" | "profile" | "trace"> & { web: Web; usage: Usage; where: Where; signal: AbortSignal };
 
 /**
- * Several boards, one run: each is read (at once), their jobs pooled, and one shortlist drawn
- * from all of them. A job two boards list is one job. A board that fails doesn't stop the others.
+ * Read the first group together and fill gaps from the reserve. One shortlist, one budget.
+ * A job two boards list is one job. A board that fails doesn't stop the others.
  */
 export async function screenBoards(refs: BoardRef[], deps: Deps, o: RunOptions, resumed?: Resumed): Promise<RunReport> {
   const t0 = Date.now();
@@ -143,36 +145,89 @@ export async function screenBoards(refs: BoardRef[], deps: Deps, o: RunOptions, 
   };
   // 1 + 2. Read the boards, then draw one shortlist from all of them. Undefined: ended before the shortlist.
   const draw = async (): Promise<Drawn | undefined> => {
-    const read = await readBoards(refs, ctx, o);
-    report.boards = read.map((r) => r.run);
-    if (read.every((r) => r.run.error)) throw new Error(`couldn't read any of the ${refs.length} boards: ${read[0]!.run.error}`);
-    const jobs = poolJobs(read.flatMap((r) => (r.b ? [{ name: r.ref.name, jobs: r.b.jobs }] : [])), single);
+    const initial = Math.min(refs.length, boardLimit(web.budget.left, o.maxJobs));
+    const pages = pagesPerBoard(refs.length, o.maxPages, o.maxJobs, web.budget.left);
+    const names = refs.map((r) => r.name);
+    trace({ kind: "stage", stage: "board", boards: names.slice(0, initial), reserve: names.slice(initial) });
+    const read: BoardRun[] = [];
+    const jobs: Job[] = [];
+    const byKey = new Map<string, Job>();
+    const picks: Candidate[] = [];
+    const seenBefore: SeenEntry[] = [];
+    let oldPosts = 0;
+    let skipped = "";
+    let filterPasses = 0;
+    const now = new Date();
+    const batch = async (count: number) => {
+      const next = refs.slice(read.length, read.length + count);
+      // On stop, keep only the boards still waiting in the reserve.
+      const remaining: BoardRun[] = refs.slice(read.length + next.length).map(({ name, url }) => ({ name, url, jobs: 0, strategy: [], reserved: true }));
+      report.boards = [...read, ...remaining];
+      const results = await Promise.all(next.map(ref => readOne(ref, ctx, o, pages, single)));
+      if (end.signal.aborted) return 0;
+      for (const { run, listings } of results) {
+        read.push(run);
+        if (single) jobs.push(...listings);
+        else addJobs(run.name, listings, jobs, byKey);
+      }
+      report.boards = [...read, ...remaining];
+      report.jobsOnBoard = jobs.length;
+      return results.filter(r => r.run.error).length;
+    };
+
+    // Checks typically cost 2 to 4 credits. Start with 3 (boardLimit) and use at most
+    // one of those for a replacement before we know how many checks we actually need.
+    const keepForChecks = (count: number) => 2 * count;
+    let failed = await batch(initial);
+    while (!end.signal.aborted && failed && read.length < refs.length) {
+      const spare = web.budget.left - keepForChecks(o.maxJobs);
+      if (spare <= 0) break;
+      failed = await batch(Math.min(failed, spare));
+    }
+
+    // Only send new titles to the model. Cross-board duplicates enrich the original job in place.
+    let considered = 0;
+    let from = 0;
+    while (!end.signal.aborted) {
+      trace({ kind: "boards", jobs: jobs.length, boards: read.length, failed: read.filter(b => b.error).length });
+      const fresh = jobs.slice(from).filter(j => {
+        const seen = deps.seen.get(j.url);
+        if (seen) seenBefore.push(seen);
+        else if (tooOld(j, now)) oldPosts++;
+        else return true;
+        return false;
+      });
+      considered += fresh.length;
+      trace({ kind: "stage", stage: "filter", considered, seen: seenBefore.length });
+      if (fresh.length) {
+        const slots = o.maxJobs - picks.length;
+        const available = web.budget.left - keepForChecks(picks.length);
+        const limit = read.length > initial ? Math.min(slots, available) : slots;
+        const more = await pickJobs(fresh, profile, ctx.model, usage, limit);
+        picks.push(...more.picks);
+        // A reason about one batch ("the only listing...") cannot describe the entire search.
+        skipped = ++filterPasses === 1 ? more.skipped : "";
+      }
+      if (end.signal.aborted) return;
+      const missing = o.maxJobs - picks.length;
+      // Keep two credits for each pick and one credit for a new posting.
+      const spare = web.budget.left - keepForChecks(picks.length) - 1;
+      if (!missing || spare <= 0 || read.length === refs.length) break;
+      from = jobs.length;
+      await batch(1);
+    }
+    if (end.signal.aborted) return;
+    if (read.every(b => b.error)) throw new Error(read.length === 1 ? read[0]!.error : `couldn't read any of the ${read.length} boards: ${read[0]!.error}`);
     const listed = new Map(jobs.map((j) => [urlKey(j.url), j.boards ?? [refs[0]!.name]]));
-    const one = read[0]!.run;
+    const one = read[0]!;
     const boards = {
-      boards: report.boards,
-      strategy: single ? one.strategy : report.boards.map((b) => `${b.name}: ${b.error ? `failed (${b.error})` : b.strategy.join(" → ")}`),
+      boards: report.boards!,
+      strategy: single ? one.strategy : read.map((b) => `${b.name}: ${b.error ? `failed (${b.error})` : b.strategy.join(" → ")}`),
       ...(single ? { unreadPages: one.unreadPages, shortfall: one.shortfall, movedTo: one.movedTo } : {}),
       jobsOnBoard: jobs.length,
     };
     Object.assign(report, boards);
-    trace({ kind: "boards", jobs: jobs.length, boards: refs.length, failed: report.boards.filter((b) => b.error).length });
-
-    if (end.signal.aborted) return; // ended while the boards were read: no shortlist
-    // Skip jobs checked recently and board postings too old to still be open (posted.ts), then the cheap filter on the rest.
-    const seenBefore: SeenEntry[] = [];
-    let oldPosts = 0;
-    const now = new Date();
-    const fresh = jobs.filter((j) => {
-      const s = deps.seen.get(j.url);
-      if (s) seenBefore.push(s);
-      else if (tooOld(j, now)) oldPosts++;
-      return !s && !tooOld(j, now);
-    });
-    trace({ kind: "stage", stage: "filter", considered: fresh.length, seen: seenBefore.length });
-    const { picks, skipped } = await pickJobs(fresh, profile, ctx.model, usage, o.maxJobs);
-    if (end.signal.aborted) return; // ended while it was drawn: maybe only one of its two passes answered
-    trace({ kind: "filter", considered: fresh.length, picked: picks.map((p) => ({ url: p.job.url, title: p.job.title, company: p.job.company, board: p.job.boards?.[0], fit: p.fit, why: p.why })) });
+    trace({ kind: "filter", considered, picked: picks.map((p) => ({ url: p.job.url, title: p.job.title, company: p.job.company, board: p.job.boards?.[0], fit: p.fit, why: p.why })) });
     const urls = [...picks.map((p) => p.job.url), ...seenBefore.map((s) => s.url)].map(urlKey);
     return { ...boards, seenBefore, ...(oldPosts ? { oldPosts } : {}), skippedNote: skipped, picks, listedOn: Object.fromEntries(urls.flatMap((k) => (listed.has(k) ? [[k, listed.get(k)!]] : []))) };
   };
@@ -209,7 +264,7 @@ export async function screenBoards(refs: BoardRef[], deps: Deps, o: RunOptions, 
     } else report.stopped = true;
     report.results = rank(finished) as RunReport["results"];
     for (const r of report.results) if (r.stats.finished) deps.seen.add(r);
-    for (const b of report.boards ?? []) if (!b.error) b.counts = countFor(b.name, report, listedOn);
+    for (const b of report.boards ?? []) if (!b.error && !b.reserved) b.counts = countFor(b.name, report, listedOn);
   } catch (e) {
     fail(e as Error);
   }
@@ -220,29 +275,20 @@ export async function screenBoards(refs: BoardRef[], deps: Deps, o: RunOptions, 
   return report;
 }
 
-/** 1. Every board, read at once. One board's failure (a 404, the credit cap) leaves the others; a run of one board fails. */
-async function readBoards(refs: BoardRef[], ctx: Ctx, o: RunOptions): Promise<{ ref: BoardRef; b?: BoardResult; run: BoardRun }[]> {
+/** Only attempted reads can fail. A failure on a single board ends the run. */
+async function readOne(ref: BoardRef, ctx: Ctx, o: RunOptions, pages: number, single: boolean): Promise<{ listings: Job[]; run: BoardRun }> {
   const { web, trace } = ctx;
-  trace({ kind: "stage", stage: "board", boards: refs.map((r) => r.name) });
-  const pages = pagesPerBoard(refs.length, o.maxPages, o.maxJobs, web.budget.max);
-  // A hard cap too small for every board: read the first ones and leave the rest the checks' credits.
-  const readable = boardLimit(web.budget.max, o.maxJobs);
-  return Promise.all(
-    refs.map(async (ref, i) => {
-      trace({ kind: "board_start", board: ref.name });
-      try {
-        if (i >= readable) throw new Error(`not read: the credit cap (${web.budget.max}) leaves room for ${readable} boards and the checks`);
-        const b = await readBoard(ref.url, { web, model: ctx.model, usage: ctx.usage, profile: ctx.profile, maxPages: pages, shared: pages < o.maxPages, trace });
-        trace({ kind: "board", board: ref.name, jobs: b.jobs.length, strategy: b.strategy, statedTotal: b.statedTotal, shortfall: b.shortfall });
-        return { ref, b, run: { name: ref.name, url: ref.url, jobs: b.jobs.length, strategy: b.strategy, shortfall: b.shortfall, movedTo: b.movedTo, unreadPages: b.unreadPages } };
-      } catch (e) {
-        if (refs.length === 1 || ctx.signal.aborted) throw e; // the run is over: it isn't this board's failure
-        const error = explainError((e as Error).message, ctx.modelId);
-        trace({ kind: "board_error", board: ref.name, error });
-        return { ref, run: { name: ref.name, url: ref.url, jobs: 0, strategy: [], error } };
-      }
-    }),
-  );
+  trace({ kind: "board_start", board: ref.name });
+  try {
+    const b = await readBoard(ref.url, { web, model: ctx.model, usage: ctx.usage, profile: ctx.profile, maxPages: pages, shared: pages < o.maxPages, trace });
+    trace({ kind: "board", board: ref.name, jobs: b.jobs.length, strategy: b.strategy, statedTotal: b.statedTotal, shortfall: b.shortfall });
+    return { listings: b.jobs, run: { name: ref.name, url: ref.url, jobs: b.jobs.length, strategy: b.strategy, shortfall: b.shortfall, movedTo: b.movedTo, unreadPages: b.unreadPages } };
+  } catch (e) {
+    if (single || ctx.signal.aborted) throw e; // the run is over: it isn't this board's failure
+    const error = explainError((e as Error).message, ctx.modelId);
+    trace({ kind: "board_error", board: ref.name, error });
+    return { listings: [], run: { name: ref.name, url: ref.url, jobs: 0, strategy: [], error } };
+  }
 }
 
 /** 3 + 4. One pick: the agent's check, then the verdict (code) and a second look at its quotes. A run that ended early hands in nothing more. */
@@ -328,28 +374,22 @@ export function applyLink(postingUrl: string, pages: Page[]): string | undefined
  * at the same company (boards link to their own copy of a posting). It keeps the first board's
  * copy, notes every board that listed it, and fills in a place or pay only another board showed.
  */
-function poolJobs(lists: { name: string; jobs: Job[] }[], single: boolean): Job[] {
-  if (single) return lists[0]?.jobs ?? [];
-  const out: Job[] = [];
-  const byKey = new Map<string, Job>();
+function addJobs(name: string, jobs: Job[], out: Job[], byKey: Map<string, Job>) {
   const norm = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
-  for (const { name, jobs } of lists) {
-    for (const j of jobs) {
-      const keys = [`u|${urlKey(j.url)}`, ...(j.company.trim() ? [`t|${norm(j.title)}|${norm(j.company)}`] : [])];
-      // Within one board the same title can be different jobs (three cities); only merge across boards.
-      const had = keys.map((k) => byKey.get(k)).find((x) => x && !x.boards!.includes(name));
-      if (had) {
-        had.boards!.push(name);
-        had.location ??= j.location;
-        had.pay ??= j.pay;
-        continue;
-      }
-      const job = { ...j, boards: [name] };
-      out.push(job);
-      for (const k of keys) if (!byKey.has(k)) byKey.set(k, job);
+  for (const j of jobs) {
+    const keys = [`u|${urlKey(j.url)}`, ...(j.company.trim() ? [`t|${norm(j.title)}|${norm(j.company)}`] : [])];
+    // Within one board the same title can be different jobs (three cities); only merge across boards.
+    const had = keys.map((k) => byKey.get(k)).find((x) => x && !x.boards!.includes(name));
+    if (had) {
+      had.boards!.push(name);
+      had.location ??= j.location;
+      had.pay ??= j.pay;
+      continue;
     }
+    const job = { ...j, boards: [name] };
+    out.push(job);
+    for (const k of keys) if (!byKey.has(k)) byKey.set(k, job);
   }
-  return out;
 }
 
 /**

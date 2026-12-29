@@ -96,6 +96,8 @@ export function terminal(r: RunReport, extra: { balance?: number; reportPath?: s
   // 4. The rest, one dim line each.
   if (s.notes.length) lines.push("", ...s.notes.map((n) => c.dim(` • ${wrap(n.bad ? c.red(n.text) : n.text, width, 3, 3)}`)));
 
+  if (s.reserve?.length) lines.push(c.dim(para(`${s.reserve.length} board${s.reserve.length === 1 ? "" : "s"} held in reserve`)));
+
   // 5. The report and the cost.
   const cost = s.dollars !== undefined ? `$${s.dollars.toFixed(2)}` : "?";
   const balance = extra.balance !== undefined ? ` (${extra.balance.toLocaleString()} left)` : "";
@@ -161,7 +163,7 @@ export function markdown(r: RunReport): string {
     "",
     ...(r.stopped ? [`**Stopped early (Ctrl+C).** Only the ${r.results.length} job${r.results.length === 1 ? "" : "s"} that finished ${r.results.length === 1 ? "is" : "are"} below.`, ""] : []),
     ...((r.boards?.length ?? 0) > 1
-      ? [`**Boards (${r.boards!.length}):**`, "", ...r.boards!.map((b) => `- [${b.name}](${b.url}): ${b.error ? `couldn't read it (${b.error.split("\n")[0]})` : `${b.jobs} jobs. ${b.strategy.join(" → ")}`}${b.shortfall ? ` Not every job was read: ${b.shortfall}` : ""}${b.movedTo ? ` The link opened ${b.movedTo} instead.` : ""}`)]
+      ? [`**Boards (${r.boards!.length}):**`, "", ...r.boards!.map((b) => `- [${b.name}](${b.url}): ${b.reserved ? "held in reserve" : b.error ? `couldn't read it (${b.error.split("\n")[0]})` : `${b.jobs} jobs. ${b.strategy.join(" → ")}`}${b.shortfall ? ` Not every job was read: ${b.shortfall}` : ""}${b.movedTo ? ` The link opened ${b.movedTo} instead.` : ""}`)]
       : [`**How the board was read:** ${r.strategy.join(" → ")}${r.unreadPages ? ` (${r.unreadPages} more pages not read)` : ""}`]),
     ...(r.movedTo ? ["", `**Your link opened ${r.movedTo} instead** (it may have moved, or be dead). The jobs below are from there.`] : []),
     ...(r.shortfall ? ["", `**Not every job was read:** ${r.shortfall}`] : []),
