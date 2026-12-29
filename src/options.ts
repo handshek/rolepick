@@ -9,6 +9,7 @@ import { homedir } from "node:os";
 import type { Profile } from "./types.ts";
 import { DEFAULT_MODEL, defaultModel } from "./llm.ts";
 import { cleanWhere, findRegion, type Region } from "./search.ts";
+import { boardLink } from "./board-link.ts";
 import { starterProfile } from "./profile.ts";
 
 export type Options = {
@@ -155,10 +156,14 @@ export function parseOptions(argv: string[], cwd = process.cwd(), defaultProfile
   }
   const { values: v, positionals } = parsed;
   if (v.help) return { ok: false, usage: true, exitCode: 0 };
-  const board = positionals[0];
+  let board = positionals[0];
   if (board === "help" && positionals.length === 1) return { ok: false, usage: true, exitCode: 0 };
   if (positionals.length > 1) return { ok: false, error: `one board link at a time, got ${positionals.length} ("${positionals.slice(1).join('", "')}"). To screen several, run rolepick screen with no link and tick them` };
-  if (board !== undefined && !/^https?:\/\/[^\s/]+/i.test(board)) return { ok: false, error: `the board must be a web link starting with http:// or https://, got "${board}"` };
+  if (board !== undefined) {
+    const parsedBoard = boardLink(board);
+    if ("error" in parsedBoard) return { ok: false, error: parsedBoard.error };
+    board = parsedBoard.url;
+  }
 
   const n: Record<string, number> = {};
   for (const k of Object.keys(COUNTS)) {

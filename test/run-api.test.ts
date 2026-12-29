@@ -9,7 +9,8 @@ import { MockLanguageModelV4 } from "ai/test";
 import { App } from "../src/server.ts";
 import { LiveRun, type RunSession } from "../src/live-run.ts";
 import { parseOptions } from "../src/options.ts";
-import type { Session } from "../src/session.ts";
+import { SAVED, type Session } from "../src/session.ts";
+import { loadSaved } from "../src/boards.ts";
 import type { RunView, State } from "../src/api.ts";
 
 const parsed = parseOptions(["--cache-only"]);
@@ -113,4 +114,31 @@ describe("a resume or a board that can't be read because of the model's account"
   test("trying a board says it in plain words", async () => {
     expect(await post("/api/boards/try", { url: "https://board.example.com/jobs" })).toBe(`Couldn't read that page: ${said}`);
   });
+});
+
+test("adding a board needs the server's recent check of that link, with at least one listing", async () => {
+  const tried: string[] = [];
+  const url = "https://hiring.example.org/open?role=design";
+  const empty = "https://example.org/blog";
+  const session = { tryBoard: async (link: string) => (tried.push(link), link === url ? 3 : 0) } as Session;
+  const page = new App(o, session, "", new LiveRun(o, standIn, "/nonexistent-runs"));
+  const submit = (path: string, link: string) =>
+    page.handle(new Request(`http://localhost:${port}/api/boards${path}`, {
+      method: "POST", headers: { host: `localhost:${port}`, origin: `http://localhost:${port}`, "content-type": "application/json" },
+      body: JSON.stringify({ url: link, jobs: 999 }),
+    }), "", port);
+
+  for (const bad of ["https://youtube.com/", "http://localhost/", "https://me:secret@example.org/"]) {
+    expect((await submit("/try", bad)).status).toBe(400);
+    expect((await submit("", bad)).status).toBe(400);
+  }
+  expect((await submit("", url)).status).toBe(409);
+  expect((await submit("/try", empty)).status).toBe(422);
+  expect((await submit("/try", url + "#intro")).status).toBe(200);
+  expect((await submit("", empty)).status).toBe(409);
+  expect((await submit("", url.replace("design", "engineering"))).status).toBe(409);
+  expect((await submit("", url)).status).toBe(200);
+  expect((await submit("", url)).status).toBe(409);
+  expect(tried).toEqual([empty, url]);
+  expect(loadSaved(SAVED).own).toMatchObject([{ url, jobsWhenAdded: 3 }]);
 });

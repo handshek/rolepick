@@ -12,6 +12,7 @@ import { makeModel, Usage } from "./llm.ts";
 import { Seen } from "./seen.ts";
 import { screenBoards, type Resumed, type RunReport } from "./run.ts";
 import { lastTally, pauseRecord, saveCheck, saveDrawn, saveSpend, startRecord, takeOver, type RunAsk, type Tally } from "./run-record.ts";
+import { checkBoardAddress } from "./public-fetch.ts";
 import { readBoard } from "./board.ts";
 import { loadSaved, saveSaved, type BoardRef } from "./boards.ts";
 import { urlKey } from "./verify.ts";
@@ -54,8 +55,9 @@ export class Session {
     });
   }
 
-  /** Reads a pasted board's first page once (0-1 credits, on its own small cap): how many jobs it lists. */
+  /** Check a pasted board on a separate budget before saving it. */
   async tryBoard(url: string): Promise<number> {
+    await checkBoardAddress(url, this.o.cacheOnly);
     const web = new ContextWeb(new Budget(5), { cacheOnly: this.o.cacheOnly });
     const b = await readBoard(url, { web, model: this.model, usage: this.usage, profile: this.o.profile, maxPages: 1, trace: () => {} });
     return b.jobs.length;

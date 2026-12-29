@@ -22,6 +22,7 @@ import { z } from "zod";
 import type { Job, Page, Profile, TraceEvent } from "./types.ts";
 import type { Web } from "./web.ts";
 import type { Usage } from "./llm.ts";
+import { publicWebLink } from "./board-link.ts";
 import { urlKey } from "./verify.ts";
 import { defang } from "./agent.ts";
 import { feedLinks, parseFeed } from "./feed.ts";
@@ -447,7 +448,7 @@ function chunk(s: string, size: number, overlap = 0): string[] {
 function absolute(u: string, base: string): string | null {
   try {
     const x = new URL(u, base);
-    return /^https?:$/.test(x.protocol) ? x.toString() : null;
+    return publicWebLink(x) ? x.toString() : null;
   } catch {
     return null;
   }
@@ -562,6 +563,8 @@ function jobFromSlug(u: string): Job {
 function dedupe(jobs: Job[]): Job[] {
   const seen = new Set<string>();
   return jobs.filter((j) => {
+    const url = URL.parse(j.url);
+    if (!j.title.trim() || !url || !publicWebLink(url)) return false;
     const k = `${urlKey(j.url)}|${j.title.toLowerCase()}`;
     if (seen.has(k)) return false;
     seen.add(k);

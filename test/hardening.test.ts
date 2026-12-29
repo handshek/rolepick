@@ -48,8 +48,8 @@ describe("command-line options", () => {
   });
 
   test("the board must be a web link", () => {
-    expect(parseOptions(["not-a-url", "--profile", good])).toEqual({ ok: false, error: "the board must be a web link starting with http:// or https://, got \"not-a-url\"" });
-    expect(parseOptions(["ftp://example.com/jobs", "--profile", good])).toEqual({ ok: false, error: "the board must be a web link starting with http:// or https://, got \"ftp://example.com/jobs\"" });
+    expect(parseOptions(["not-a-url", "--profile", good])).toEqual({ ok: false, error: "Paste a public board link starting with http:// or https://" });
+    expect(parseOptions(["ftp://example.com/jobs", "--profile", good])).toEqual({ ok: false, error: "Paste a public board link starting with http:// or https://" });
   });
 
   test("a missing or broken profile is a one-line error", () => {

@@ -7,6 +7,7 @@ import { writeAtomic } from "./write-atomic.ts";
 import { isLevel } from "./levels.ts";
 import { cleanRoles, cleanSearch, emptySearch, type Search } from "./search.ts";
 import type { BoardRegion } from "./recommend.ts";
+import { boardLink } from "./board-link.ts";
 import { urlKey } from "./verify.ts";
 
 /** `fits` and `regions` (picked boards only): the role groups and regions a board is for; none means any (recommend.ts). */
@@ -61,6 +62,7 @@ export function allBoards(picked: BoardRef[], s: Pick<Saved, "own">): (BoardRef 
   const seen = new Set<string>();
   const out: (BoardRef & { own: boolean })[] = [];
   for (const [b, own] of [...picked.map((b) => [b, false] as const), ...s.own.map((b) => [b, true] as const)]) {
+    if (own && "error" in boardLink(b?.url)) continue;
     const k = urlKey(b.url);
     if (seen.has(k)) continue;
     seen.add(k);

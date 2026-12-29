@@ -16,6 +16,7 @@ import { join, resolve } from "node:path";
 import { createColors } from "picocolors";
 import { allBoards, loadSaved, pickedBoards, saveSaved, type BoardRef } from "./boards.ts";
 import { askDepth, chooseDepth, depthFlags } from "./depth.ts";
+import { checkBoardAddress } from "./public-fetch.ts";
 import { pickBoards } from "./picker.ts";
 import { urlKey } from "./verify.ts";
 import { writeAtomic } from "./write-atomic.ts";
@@ -119,8 +120,15 @@ async function terminalRun() {
   const interactive = promptForLimits && !launchLimits;
   const saved = loadSaved(SAVED);
   let refs: BoardRef[];
-  if (o.board) refs = [{ name: o.board, url: o.board }];
-  else if (!process.stdin.isTTY || !process.stderr.isTTY) {
+  if (o.board) {
+    try {
+      await checkBoardAddress(o.board, o.cacheOnly);
+    } catch (e) {
+      console.error(`✖ ${(e as Error).message}`);
+      process.exit(2);
+    }
+    refs = [{ name: o.board, url: o.board }];
+  } else if (!process.stdin.isTTY || !process.stderr.isTTY) {
     console.error(USAGE);
     process.exit(1);
   } else {

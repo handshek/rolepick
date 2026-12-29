@@ -9,6 +9,7 @@ import { existsSync, readFileSync, watch } from "node:fs";
 import type { Options } from "./options.ts";
 import { DATA, REPO } from "./options.ts";
 import { allBoards, cleanOwnRoles, loadSaved, nameFor, pickedBoards, saveSaved, type BoardRef } from "./boards.ts";
+import { boardLink, NO_LISTINGS } from "./board-link.ts";
 import { urlKey } from "./verify.ts";
 import { SAVED, Session } from "./session.ts";
 import type { BoardRow, State, TryResult } from "./api.ts";
@@ -148,6 +149,8 @@ export class App {
   /** Read on each request, so a new link (rolepick service link --new) counts at once. */
   loginKey: () => string | undefined = loginKey;
   private listeners = new Set<(data: string, event?: string) => void>();
+  // Try and Add are separate clicks. Keep the last few successful reads for ten minutes.
+  private tried = new Map<string, { jobs: number; expires: number }>();
   private icons = new Map<string, Promise<Icon | undefined>>();
 
   constructor(
@@ -225,22 +228,31 @@ export class App {
         return json(this.state());
 
       case "POST /api/boards/try": {
-        const link = cleanLink(body.url);
-        if (!link) return json({ error: "Paste a web link starting with http:// or https://" }, 400);
+        const result = boardLink(body.url);
+        if ("error" in result) return json(result, 400);
+        const link = result.url;
+        this.tried.delete(link);
         const jobs = await this.session.tryBoard(link).catch((e: Error) => {
           throw new Error(`Couldn't read that page: ${explainError(e.message, this.o.model).split("\n")[0]}`);
         });
+        if (!jobs) return json({ error: NO_LISTINGS }, 422);
+        if (this.tried.size >= 32) this.tried.delete(this.tried.keys().next().value!);
+        this.tried.set(link, { jobs, expires: Date.now() + 10 * 60_000 });
         return json({ name: nameFor(link), url: link, jobs } satisfies TryResult);
       }
 
       case "POST /api/boards": {
-        const link = cleanLink(body.url);
-        if (!link) return json({ error: "Paste a web link starting with http:// or https://" }, 400);
+        const result = boardLink(body.url);
+        if ("error" in result) return json(result, 400);
+        const link = result.url;
+        const read = this.tried.get(link);
+        if (!read || read.expires <= Date.now()) return json({ error: "Try this board link again before adding it." }, 409);
         const saved = loadSaved(SAVED);
         if (!allBoards(pickedBoards(REPO), saved).some((b) => urlKey(b.url) === urlKey(link))) {
-          saved.own.push({ name: nameFor(link), url: link, addedAt: new Date().toISOString(), jobsWhenAdded: Number(body.jobs) || 0 });
+          saved.own.push({ name: nameFor(link), url: link, addedAt: new Date().toISOString(), jobsWhenAdded: read.jobs });
           saveSaved(SAVED, saved);
         }
+        this.tried.delete(link);
         return json(this.state());
       }
 
@@ -372,16 +384,6 @@ export class App {
       },
     });
     return new Response(stream, { headers: { "content-type": "text/event-stream", "cache-control": "no-cache" } });
-  }
-}
-
-function cleanLink(v: unknown): string | undefined {
-  const s = String(v ?? "").trim();
-  if (!/^https?:\/\/[^\s/]+/i.test(s)) return undefined;
-  try {
-    return new URL(s).toString();
-  } catch {
-    return undefined;
   }
 }
 

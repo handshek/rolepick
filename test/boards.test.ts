@@ -13,7 +13,9 @@ import { terminal } from "../src/report.ts";
 import { readReason } from "../src/reasons.ts";
 import { Seen } from "../src/seen.ts";
 import { Budget } from "../src/web.ts";
-import { REPO } from "../src/options.ts";
+import { boardLink } from "../src/board-link.ts";
+import { checkBoardAddress } from "../src/public-fetch.ts";
+import { parseOptions, REPO } from "../src/options.ts";
 import { FakeWeb, json, scriptedModel } from "./fakes.ts";
 
 const A = { name: "Board A", url: "https://a.example.com/jobs", note: "remote, worldwide", own: false };
@@ -84,18 +86,37 @@ describe("the board checklist", () => {
     expect(p.mode).toBe("list");
   });
 
-  test("a board with no jobs: warned, and Enter means don't save (live: Naukri)", async () => {
+  test("a page without listings cannot be saved, even with the old confirmation key", async () => {
     const p = picker({}, async () => ({ jobs: 0 }));
-    await keys(p, "a", "https://www.naukri.com/frontend-jobs\r");
-    expect(p.mode).toBe("confirm-empty");
-    expect(p.render().join("\n")).toContain("Found no jobs on this page");
-    await keys(p, "\r");
-    expect(p.rows).toHaveLength(2);
-    expect(p.render().join("\n")).toContain("Not saved.");
+    await keys(p, "a", "https://example.com/blog\r");
+    expect(p.mode).toBe("list");
+    expect(p.render().join("\n")).toContain("No jobs found");
+    await keys(p, "y", "q");
+    expect(p.done).toMatchObject({ quit: true, own: [] });
+  });
 
-    await keys(p, "a", "https://www.naukri.com/frontend-jobs\r", "y");
-    expect(p.rows).toHaveLength(3);
-    expect(p.rows[2]).toMatchObject({ own: true, ticked: true });
+  test("misplaced links stop before reading the page, in the checklist and as a CLI argument", async () => {
+    const tried: string[] = [];
+    for (const link of ["https://www.youtube.com/watch?v=abc", "https://youtu.be/abc", "http://localhost/jobs", "https://192.168.1.1/", "https://[::1]/", "https://me:secret@example.org/jobs", "https://jobs.example.org/?token=secret", "https://jobs.example.org:8000/", "https://a .example.org"]) {
+      const p = picker({}, async (url) => (tried.push(url), { jobs: 1 }));
+      await keys(p, "a", link + "\r");
+      expect(p.ticked()).toHaveLength(0);
+      expect(parseOptions([link]).ok).toBe(false);
+      expect(p.render().join("\n")).not.toContain("secret");
+    }
+    expect(tried).toEqual([]);
+    for (const b of pickedBoards(REPO)) expect(boardLink(b.url)).toHaveProperty("url");
+    expect(boardLink(" https://Hiring.Example.org/open?role=design#intro ")).toEqual({ url: "https://hiring.example.org/open?role=design" });
+  });
+
+  test("a pasted board needs public DNS answers before a live read, and replay stays offline", async () => {
+    const link = "https://jobs.example.org";
+    const mixed = async () => ["1.1.1.1", "192.168.0.1"];
+    await expect(checkBoardAddress(link, false, mixed)).rejects.toThrow("public address");
+    await checkBoardAddress(link, false, async () => ["1.1.1.1"]);
+    let looked = false;
+    await checkBoardAddress(link, true, async () => { looked = true; return []; });
+    expect(looked).toBe(false);
   });
 
   test("a link that can't be read, or isn't a link, isn't saved", async () => {
@@ -105,7 +126,7 @@ describe("the board checklist", () => {
     expect(p.render().join("\n")).toContain("Couldn't read that page (The page returned HTTP 404.)");
     await keys(p, "a", "berlin jobs\r");
     expect(p.mode).toBe("input");
-    expect(p.render().join("\n")).toContain("isn't a web link");
+    expect(p.render().join("\n")).toContain("Paste a public board link");
   });
 
   test("a link already on the list is ticked, not added twice", async () => {

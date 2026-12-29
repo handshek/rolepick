@@ -376,7 +376,7 @@ function AddBoard({ onAdded, onClose }: { onAdded: (s: State, url: string) => vo
   const add = async () => {
     if (!found) return;
     try {
-      onAdded(await api.addBoard(found.url, found.jobs), found.url);
+      onAdded(await api.addBoard(found.url), found.url);
     } catch (e) {
       setError((e as Error).message);
     }
@@ -396,6 +396,7 @@ function AddBoard({ onAdded, onClose }: { onAdded: (s: State, url: string) => vo
           <div className="flex gap-2">
             <Input
               value={url}
+              readOnly={busy}
               inputMode="url"
               autoComplete="off"
               spellCheck={false}
@@ -418,9 +419,9 @@ function AddBoard({ onAdded, onClose }: { onAdded: (s: State, url: string) => vo
         </Field>
         {found && (
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <p className="type-body-sm text-text-2">{found.jobs ? `Found ${found.jobs} jobs on ${found.name}.` : `No jobs found on ${found.name}. It may need a sign-in.`}</p>
+            <p className="type-body-sm text-text-2">Found {found.jobs} {found.jobs === 1 ? "job" : "jobs"} on {found.name}.</p>
             <Button size="sm" variant="secondary" onClick={add} type="button">
-              {found.jobs ? "Add board" : "Add it anyway"}
+              Add board
             </Button>
           </div>
         )}

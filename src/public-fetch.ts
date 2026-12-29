@@ -61,6 +61,13 @@ export async function publicAddresses(url: string, resolve: Lookup = dnsLookup):
   return addrs.every((a) => !isPrivateIp(a)) ? addrs : [];
 }
 
+/** Check a pasted board before sending its URL to Context.dev. A cache replay needs no DNS. */
+export async function checkBoardAddress(url: string, cacheOnly: boolean, resolve?: Lookup) {
+  if (cacheOnly) return;
+  const addresses = await orAbort(publicAddresses(url, resolve), AbortSignal.timeout(5000)).catch(() => []);
+  if (!addresses.length) throw new Error("Could not verify a public address for this board.");
+}
+
 /** A link's host, an IPv6 address without its brackets. */
 const hostOf = (u: URL) => u.hostname.replace(/^\[|\]$/g, "");
 

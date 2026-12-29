@@ -12,7 +12,7 @@ async function call<T>(method: string, path: string, body?: unknown): Promise<T>
 export const api = {
   state: () => call<State>("GET", "/api/state"),
   tryBoard: (url: string) => call<TryResult>("POST", "/api/boards/try", { url }),
-  addBoard: (url: string, jobs: number) => call<State>("POST", "/api/boards", { url, jobs }),
+  addBoard: (url: string) => call<State>("POST", "/api/boards", { url }),
   removeBoard: (url: string) => call<State>("DELETE", "/api/boards", { url }),
   /** Starts a run on these boards with this search; the server remembers the search for next time. */
   /** `byHand`: the boards were ticked by hand, so next time they stay as they are. */
