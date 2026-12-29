@@ -9,7 +9,7 @@
 import { createColors } from "picocolors";
 import type { BoardRef, LastResult, OwnBoard } from "./boards.ts";
 import { estimateCredits, lastLabel, nameFor } from "./boards.ts";
-import { runCap } from "./estimate.ts";
+import { boardLimit, runCap } from "./estimate.ts";
 import { cut } from "./format.ts";
 import { urlKey } from "./verify.ts";
 import { fit } from "./ui.ts";
@@ -26,6 +26,7 @@ export type PickerOptions = {
   maxJobs: number;
   maxCredits: number;
   capSet?: boolean;
+  chooseLimits?: boolean;
   /** Reads a pasted link's first page once, to see that it lists jobs. */
   tryBoard: (url: string) => Promise<TryResult>;
   color?: boolean;
@@ -188,7 +189,10 @@ export class Picker {
 
   private estimate() {
     const n = this.ticked().length;
+    if (this.o.chooseLimits) return `${n} board${n === 1 ? "" : "s"} selected · choose search limits next`;
     const cap = runCap(this.o.maxCredits, !!this.o.capSet, n, this.o.maxJobs);
+    const limit = boardLimit(cap, this.o.maxJobs);
+    if (n > limit) return `${n} boards selected · only the first ${limit} fit the ${cap}-credit limit`;
     return `${n} board${n === 1 ? "" : "s"} · up to ${this.o.maxJobs} checks · about ${estimateCredits(n, this.o.maxJobs, cap)} credits (cap ${cap})`;
   }
 
@@ -208,7 +212,7 @@ export class Picker {
         ...(shown.length < t.length ? [`   ${c.dim(`… and ${t.length - shown.length} more`)}`] : []),
         "",
         ` ${c.dim(this.estimate())}`,
-        ` ${c.bold("enter")} start   ${c.bold("e")} change boards   ${c.bold("q")} quit`,
+        ` ${c.bold("enter")} ${this.o.chooseLimits ? "next" : "start"}   ${c.bold("e")} change boards   ${c.bold("q")} quit`,
       ];
     }
     const nameW = Math.min(36, Math.max(10, ...this.rows.map((r) => r.name.length)));
@@ -237,13 +241,13 @@ export class Picker {
     body.push(` ${onAdd ? c.cyan("❯") : " "} ${c.cyan("＋")} ${onAdd ? c.bold("Add your own board link…") : "Add your own board link…"}`);
     const out = [` ${c.bold("Which boards should I look at?")}`, "", ...this.window(body, at, room - 5)];
     out.push("");
-    if (this.mode === "input") out.push(` Paste a board link: ${this.input}${c.inverse(" ")}`, ` ${this.message ? c.yellow(this.message) : c.dim("enter saves · esc cancels")}`);
+    if (this.mode === "input") out.push(` Paste a board link: ${this.input}${c.inverse(" ")}`, ` ${this.message ? c.yellow(this.message) : c.dim("enter tests the link (up to 5 credits) · esc cancels")}`);
     else if (this.mode === "trying") out.push(` Reading ${cut(this.input, 60)} …`, "");
     else if (this.mode === "confirm-empty")
       out.push(` ${c.yellow("Found no jobs on this page.")} It may need a sign-in or build its list in the browser.`, ` Save it anyway? ${c.bold("y")}/${c.bold("N")}`);
     else {
       out.push(this.message ? ` ${this.message}` : ` ${c.dim(this.estimate())}`);
-      out.push(` ${c.bold("↑↓")} move  ${c.bold("space")} tick  ${c.bold("enter")} start  ${c.bold("a")} add a board  ${c.bold("x")} remove yours  ${c.bold("q")} quit`);
+      out.push(` ${c.bold("↑↓")} move  ${c.bold("space")} tick  ${c.bold("enter")} ${this.o.chooseLimits ? "next" : "start"}  ${c.bold("a")} add a board  ${c.bold("x")} remove yours  ${c.bold("q")} quit`);
     }
     return out;
   }

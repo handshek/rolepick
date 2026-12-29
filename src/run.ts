@@ -16,7 +16,7 @@ import type { Seen, SeenEntry } from "./seen.ts";
 import type { BoardRef } from "./boards.ts";
 import { urlKey } from "./verify.ts";
 import type { LevelId } from "./levels.ts";
-import { pagesPerBoard } from "./estimate.ts";
+import { boardLimit, pagesPerBoard } from "./estimate.ts";
 import { DEFAULT_WHERE, type Region, type Where, type Workplace } from "./search.ts";
 import { whyOf } from "./summary.ts";
 import { reasonText } from "./reasons.ts";
@@ -226,7 +226,7 @@ async function readBoards(refs: BoardRef[], ctx: Ctx, o: RunOptions): Promise<{ 
   trace({ kind: "stage", stage: "board", boards: refs.map((r) => r.name) });
   const pages = pagesPerBoard(refs.length, o.maxPages, o.maxJobs, web.budget.max);
   // A hard cap too small for every board: read the first ones and leave the rest the checks' credits.
-  const readable = Math.max(1, web.budget.max - o.maxJobs * 3);
+  const readable = boardLimit(web.budget.max, o.maxJobs);
   return Promise.all(
     refs.map(async (ref, i) => {
       trace({ kind: "board_start", board: ref.name });

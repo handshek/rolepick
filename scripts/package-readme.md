@@ -9,12 +9,12 @@ npx rolepick          # or: bunx rolepick
 npx rolepick forget   # when you're done: delete your keys and runs
 ```
 
-Nothing is installed. npx downloads RolePick (about 0.5 MB, no dependencies) and runs it. The first run asks for two keys, then where to run: in the terminal, or in the browser on this computer. When you're done, `npx rolepick forget` deletes the keys, profile and runs it saved, and npx's copy. It needs [Node](https://nodejs.org) 22 or later, or [Bun](https://bun.sh).
+Nothing is installed. npx downloads RolePick (about 0.5 MB, no dependencies) and runs it. On the first run, enter your two API keys. Choose the job and Context credit limits for each search, then pick the terminal or browser. Your model provider bills you separately. When you're done, `npx rolepick forget` deletes the keys, profile and runs it saved, and npx's copy. It needs [Node](https://nodejs.org) 22 or later, or [Bun](https://bun.sh).
 
 ## How it works
 
 1. **Pick what you want:** roles, country and boards, from 73 tested boards or a link of your own.
-2. **It reads every board** and shortlists the jobs whose titles fit your roles.
+2. **It reads the boards your budget covers** and shortlists jobs whose titles fit your roles.
 3. **An agent checks each one,** reading the posting until it can quote where you can work from and whether it's still open.
 4. **Code sorts the jobs** into Apply, Maybe or Skip, with the quote behind each check. Dead links become Skip.
 
@@ -31,8 +31,8 @@ Each key is checked with a free call to its own provider, saved only on this com
 
 | Command | What it does |
 |---|---|
-| `npx rolepick` | choose the terminal or the browser |
-| `npx rolepick web` | straight to the page, at http://localhost:4317 |
+| `npx rolepick` | choose search limits, then the terminal or browser |
+| `npx rolepick web` | choose search limits for the local web page |
 | `npx rolepick screen` | straight to the board checklist in the terminal |
 | `npx rolepick <board-link>` | one board you paste |
 | `npx rolepick keys` | change the saved keys (enter keeps one) |

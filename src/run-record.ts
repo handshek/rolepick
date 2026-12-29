@@ -36,6 +36,7 @@ export type RunAsk = {
   fresh: boolean;
   model: string;
   creditCap: number;
+  limits?: { maxJobs: number; pages: number };
   /** Replayed from the page cache: a resume must replay too, never spend. */
   cacheOnly: boolean;
 };
