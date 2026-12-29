@@ -8,7 +8,7 @@ import { parseOptions } from "../src/options.ts";
 import { makeRunDir } from "../src/report.ts";
 import { Seen } from "../src/seen.ts";
 import { Budget, ContextWeb } from "../src/web.ts";
-import { LiveView } from "../src/ui.ts";
+import { terminalView } from "./terminal-view.ts";
 import { Usage } from "../src/llm.ts";
 
 const tmp = () => mkdtempSync(join(tmpdir(), "js-hard-"));
@@ -105,7 +105,7 @@ describe("live view in a small terminal", () => {
   function lastFrame(columns: number, rows: number, jobs: number) {
     let written = "";
     const out = { isTTY: true, columns, rows, write: (s: string) => ((written += s), true) };
-    const view = new LiveView({ board: "https://weworkremotely.com/categories/x", model: "m", maxJobs: jobs, budget: new Budget(50), usage: new Usage("m"), out });
+    const view = terminalView({ board: "https://weworkremotely.com/categories/x", model: "m", maxJobs: jobs, budget: new Budget(50), usage: new Usage("m"), out });
     view.start();
     const picked = Array.from({ length: jobs }, (_, i) => ({ url: `https://x.test/${i}`, title: `Senior Frontend Engineer, Growth Platform ${i}`, company: "Cambridge Information Group Inc" }));
     view.on({ kind: "stage", stage: "board" });
