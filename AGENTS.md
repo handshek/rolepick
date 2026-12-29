@@ -20,6 +20,7 @@ or a test whose message names the fix. A rule with nothing in the second column 
 | The model never decides the verdict; the second look only moves a job to Maybe | `decide()` in `src/verdict.ts` is the one place a bucket is chosen; `toResult`'s override type is `"maybe"`; the repro tests from each fix in `test/verify.test.ts` and `test/agent.test.ts` | `test/verify.test.ts`, `test/agent.test.ts` |
 | Only untouched boards belong in reserve. Keep every attempted board in progress, including failures | `test/boards.test.ts` and `web/test/server-text.test.tsx` check the reserve, fallback order and real errors | this change |
 | The results table never scrolls sideways, and switching its views doesn't move the page | `web/test/results-table.test.tsx`: fixed layout with a width on every column but Job, columns folded at no width (not hidden) below xl and md, and hidden copies of the tallest views holding the height | this change |
+| Terminal role and country prompts start with search. Show at most five matches and put browsing behind Down | `test/profile.test.ts` checks both empty prompts, suggestions and group navigation | this change |
 | An exception has a reason and an end date | `test/lint-rules.test.ts` fails on an `eslint-disable` for a `job-screener/` rule, or an `allow-focus-off`, without a reason and a future `until YYYY-MM-DD` | |
 
 Not enforced, so judgment: a new kind of explainer line the lint doesn't know, writing style in comments and docs

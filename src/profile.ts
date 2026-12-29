@@ -5,11 +5,13 @@
 
 import { createColors } from "picocolors";
 import type { Profile } from "./types.ts";
-import { ROLE_GROUPS } from "./role-list.ts";
-import { AREAS, cleanWhere, REGIONS, type Region, type Where } from "./search.ts";
+import { COUNTRY_ITEMS, ROLE_ITEMS, suggestions, type PickItem } from "./profile-search.ts";
+import { cleanWhere, type Region, type Where } from "./search.ts";
 import { KeyReader, Quit, type KeyIO } from "./keys.ts";
 import { writeAtomic } from "./write-atomic.ts";
 import { fit } from "./ui.ts";
+
+export { COUNTRY_ITEMS, ROLE_ITEMS, type PickItem };
 
 /** A profile that says nothing about the person: their roles, any level, remote from their countries. */
 export function starterProfile(roles: string[] = [], regions: Region[] = []): Profile {
@@ -34,133 +36,138 @@ export function saveProfile(file: string, p: Profile) {
   writeAtomic(file, JSON.stringify(p, null, 2) + "\n");
 }
 
-// ——— A list to tick, with a search row ———
+type Row = { item: PickItem } | { group: string } | { add: string };
+type Browse = "groups" | { group: string; index: number };
 
-export type PickItem = { id: string; label: string; group?: string; aka?: readonly string[] };
-type Row = { add?: false; item: PickItem } | { add: true; text: string };
-
-const norm = (s: string) => s.toLowerCase().replace(/[\s-]+/g, " ").trim();
-/**
- * How well an item fits the search, lower is better, or undefined when it doesn't: a name that is the search ("uk"
- * is the United Kingdom), then every typed word starting a word ("ger" finds Germany), then words found anywhere
- * ("end" finds Frontend engineer).
- */
-const score = (it: PickItem, q: string): number | undefined => {
-  const words = norm(q).split(" ").filter(Boolean);
-  const names = [it.label, ...(it.aka ?? [])].map(norm);
-  if (names.includes(norm(q))) return 0;
-  if (words.every((w) => names.some((n) => n.split(" ").some((x) => x.startsWith(w))))) return 1;
-  if (words.every((w) => names.some((n) => n.includes(w)))) return 2;
-  return undefined;
-};
-
-/**
- * The screen as plain state (keys in, lines out), so tests drive it without a terminal. Typing searches. With no
- * search, space ticks the row and enter finishes; while searching, enter ticks the row (or adds what was typed, when
- * `add` is set) and clears the search.
- */
+/** Typing always searches the whole list. Down on an empty prompt opens the groups. */
 export class MultiPick {
   query = "";
   cursor = 0;
   ticked: string[];
   message = "";
   done?: string[];
-  private extra: PickItem[] = [];
+  private browse?: Browse;
+  private items: PickItem[];
   private c;
 
   constructor(private o: { title: string; items: PickItem[]; ticked?: string[]; add?: boolean; min?: number; noneLabel?: string; color?: boolean }) {
-    // Ticked values the list doesn't have (a role added before) are kept, as rows of their own.
     this.ticked = [...(o.ticked ?? [])];
-    for (const t of this.ticked) if (!o.items.some((i) => i.id === t)) this.extra.push({ id: t, label: t });
+    this.items = [...o.items];
+    for (const id of this.ticked) {
+      if (!this.items.some((i) => i.id === id)) this.items.push({ id, label: id, group: "Yours" });
+    }
     this.c = createColors(o.color ?? false);
   }
 
-  private get all(): PickItem[] {
-    return [...this.extra, ...this.o.items];
-  }
-
   rows(): Row[] {
-    if (!this.query.trim()) {
-      const on = this.all.filter((i) => this.ticked.includes(i.id));
-      return [...on, ...this.all.filter((i) => !this.ticked.includes(i.id))].map((item) => ({ item }));
+    if (this.browse) {
+      if (this.browse !== "groups") {
+        const { group } = this.browse;
+        return this.items.filter((i) => i.group === group).map((item) => ({ item }));
+      }
+      const groups = new Set(this.items.map((i) => i.group).filter((g) => g !== undefined));
+      return [...Array.from(groups, (group) => ({ group })), ...this.items.filter((i) => !i.group).map((item) => ({ item }))];
     }
-    const found: Row[] = this.all
-      .map((item) => ({ item, s: score(item, this.query) }))
-      .filter((x) => x.s !== undefined)
-      .sort((a, b) => a.s! - b.s!) // stable: the list's own order within each
-      .map(({ item }) => ({ item }));
-    const typed = this.query.replace(/\s+/g, " ").trim().slice(0, 60);
-    if (this.o.add && !this.all.some((i) => norm(i.label) === norm(typed))) found.push({ add: true, text: typed });
-    return found;
+    const text = this.query.trim().replace(/\s+/g, " ");
+    if (!text) return [];
+    const found = suggestions(this.items, text);
+    const rows: Row[] = found.items.map((item) => ({ item }));
+    if (this.o.add && !found.exact) rows.push({ add: text });
+    return rows;
   }
 
   key(k: string) {
     if (this.done) return;
     if (k === "\x03") throw new Quit();
     this.message = "";
-    const rows = this.rows();
-    if (k === "\x1b[A") this.cursor = rows.length ? (this.cursor + rows.length - 1) % rows.length : 0;
-    else if (k === "\x1b[B" || k === "\t") this.cursor = rows.length ? (this.cursor + 1) % rows.length : 0;
-    else if (k === "\x1b") this.search("");
-    else if (k.startsWith("\x1b")) return;
-    else if (k === "\x7f" || k === "\b") this.search(this.query.slice(0, -1));
-    else if (k === "\x15") this.search("");
-    else if (k === "\r" || k === "\n") {
-      if (this.query.trim()) {
-        const row = rows[this.cursor];
-        if (row) this.toggle(row);
-        this.search("");
-      } else if (this.ticked.length < (this.o.min ?? 0)) this.message = `Tick at least ${this.o.min === 1 ? "one" : this.o.min}.`;
+    if (k === "\x1b[A" || k === "\x1b[B" || k === "\t") {
+      const up = k === "\x1b[A";
+      if (!this.query && !this.browse) {
+        this.browse = "groups";
+        this.cursor = up ? this.rows().length - 1 : 0;
+      } else {
+        const n = this.rows().length;
+        if (n) this.cursor = (this.cursor + (up ? -1 : 1) + n) % n;
+      }
+    } else if (k === "\x1b" || k === "\x15") {
+      if (this.browse && this.browse !== "groups" && k === "\x1b") {
+        this.cursor = this.browse.index;
+        this.browse = "groups";
+      } else this.search("");
+    } else if (k.startsWith("\x1b")) return;
+    else if (k === "\x7f" || k === "\b") {
+      if (this.query) this.search([...this.query].slice(0, -1).join(""));
+      else if (this.browse) this.key("\x1b");
+      else this.ticked.pop();
+    } else if (k === "\r" || k === "\n" || (k === " " && this.browse)) {
+      this.select(k === " ");
+    } else if (k >= " ") {
+      const text = (this.query + k).trimStart();
+      this.search([...text].slice(0, 60).join(""));
+    }
+  }
+
+  private select(stay: boolean) {
+    if (!this.query && !this.browse) {
+      if (this.ticked.length < (this.o.min ?? 0)) this.message = "Select at least one role.";
       else this.done = [...this.ticked];
-    } else if (k === " " && !this.query) {
-      const row = rows[this.cursor];
-      if (row) this.toggle(row);
-    } else if (k >= " ") this.search(this.query + k);
+      return;
+    }
+    const row = this.rows()[this.cursor];
+    if (!row) return;
+    if ("group" in row) {
+      this.browse = { group: row.group, index: this.cursor };
+      this.cursor = 0;
+      return;
+    }
+    if ("add" in row) this.items.push({ id: row.add, label: row.add, group: "Yours" });
+    const id = "add" in row ? row.add : row.item.id;
+    this.ticked = this.ticked.includes(id) ? this.ticked.filter((t) => t !== id) : [...this.ticked, id];
+    if (!stay) this.search("");
   }
 
   private search(q: string) {
     this.query = q;
     this.cursor = 0;
-  }
-
-  private toggle(row: Row) {
-    if (row.add) {
-      if (!row.text) return;
-      this.extra.unshift({ id: row.text, label: row.text });
-      this.ticked.push(row.text);
-      return;
-    }
-    const id = row.item.id;
-    this.ticked = this.ticked.includes(id) ? this.ticked.filter((t) => t !== id) : [...this.ticked, id];
+    this.browse = undefined;
   }
 
   labelOf(id: string) {
-    return this.all.find((i) => i.id === id)?.label ?? id;
+    return this.items.find((i) => i.id === id)?.label ?? id;
   }
 
-  /** At most `room` lines. */
   render(room = 24): string[] {
     const c = this.c;
     const rows = this.rows();
-    const size = Math.max(3, Math.min(10, room - 7));
+    const count = this.ticked.length;
+    const noun = this.o.add ? "role" : "country";
+    const placeholder = `Type ${count ? "another" : "a"} ${noun}…`;
+    const category = this.browse && this.browse !== "groups" ? this.browse.group : undefined;
+    const input = this.browse ? c.bold(category ?? (this.o.add ? "Categories" : "Regions"))
+      : this.query ? `  ${c.bold(this.query)}${c.inverse(" ")}` : `${c.cyan("❯")} ${c.dim(placeholder)}`;
+    const idle = !this.browse && !this.query;
+    const keys = idle
+      ? [count ? "enter continue" : this.o.noneLabel && `enter ${this.o.noneLabel}`, "↓ browse", count && "backspace remove last"].filter(Boolean).join("  ")
+      : this.browse ? `↑↓ move  enter select  ${category ? "space toggle  " : ""}esc back`
+      : rows.length ? "↑↓ move  enter select  esc clear" : "esc clear";
+
+    // Leave a line for the terminal cursor and keep the highlighted row visible in short windows.
+    const available = Math.max(1, room - 4);
+    const size = Math.min(this.browse ? 5 : rows.length, available);
     const start = Math.max(0, Math.min(this.cursor - Math.floor(size / 2), rows.length - size));
-    const shown = rows.slice(start, start + size).map((r, j) => {
-      const at = start + j === this.cursor;
-      const mark = at ? c.cyan("❯") : " ";
-      if (r.add) return ` ${mark} ${c.cyan("＋")} ${at ? c.bold(`Add "${r.text}"`) : `Add "${r.text}"`}`;
-      const on = this.ticked.includes(r.item.id);
-      const box = on ? c.green("◉") : c.dim("◯");
-      return ` ${mark} ${box} ${at ? c.bold(r.item.label) : r.item.label}${r.item.group ? `  ${c.dim(r.item.group)}` : ""}`;
+    const shown = rows.slice(start, start + size).map((row, i) => {
+      const active = start + i === this.cursor;
+      const label = "group" in row ? row.group + "  ›" : "add" in row ? `Add "${row.add}"` : row.item.label;
+      const checked = "item" in row && this.ticked.includes(row.item.id);
+      return ` ${active ? c.cyan("❯") : " "} ${checked ? c.green("✓ ") : ""}${active ? c.bold(label) : label}`;
     });
-    if (start > 0) shown[0] = `   ${c.dim(`↑ ${start + 1} more`)}`;
-    const below = rows.length - start - size;
-    if (below > 0) shown[shown.length - 1] = `   ${c.dim(`↓ ${below + 1} more`)}`;
-    if (!rows.length) shown.push(`   ${c.dim("Nothing matches.")}`);
-    const picked = this.ticked.length ? this.ticked.map((t) => this.labelOf(t)).join(", ") : (this.o.noneLabel ?? "none");
-    const keys = this.query
-      ? `${c.bold("↑↓")} move  ${c.bold("enter")} tick  ${c.bold("esc")} clear`
-      : `${c.bold("↑↓")} move  ${c.bold("space")} tick  ${c.bold("enter")} done  type to search`;
-    return [` ${c.bold(this.o.title)}`, ` ${c.dim("Search:")} ${this.query}${c.inverse(" ")}`, ...shown, "", ` ${c.dim("Ticked:")} ${picked}`, this.message ? ` ${c.yellow(this.message)}` : ` ${keys}`];
+    if (!idle && !rows.length) shown.push(c.dim("   No matches"));
+    const slots = Math.min(5, available - shown.length);
+    const visible = count > slots ? Math.max(0, slots - 1) : count;
+    const selected = this.ticked.slice(count - visible).map((id) => `   ${c.green("✓")} ${this.labelOf(id)}`);
+    if (count > visible && slots > 0) selected.unshift(c.dim(`   +${count - visible} selected`));
+    const position = this.browse && rows.length > size ? c.dim(`  ${this.cursor + 1}/${rows.length}`) : "";
+    return [` ${c.bold(this.o.title)}`, ...selected, ` ${input}${position}`, ...shown, " " + (this.message ? c.yellow(this.message) : c.dim(keys))];
   }
 }
 
@@ -169,7 +176,7 @@ export async function pickMany(keys: KeyReader, out: KeyIO["out"] & { columns?: 
   const p = new MultiPick(o);
   let drawn = 0;
   const draw = (lines: string[]) => {
-    const width = Math.max(20, (out.columns || 100) - 1);
+    const width = Math.max(1, (out.columns || 100) - 1);
     out.write((drawn ? `\x1b[${drawn}A\r` : "") + "\x1b[J" + lines.map((l) => fit(l, width)).join("\n") + "\n");
     drawn = lines.length;
   };
@@ -179,7 +186,8 @@ export async function pickMany(keys: KeyReader, out: KeyIO["out"] & { columns?: 
     while (!p.done) {
       const chunk = await keys.next();
       // An arrow is one escape sequence; a paste is text to search for.
-      const pressed = chunk.startsWith("\x1b") ? [chunk] : [...chunk];
+      const text = chunk.replace(/\x1b\[200~(.*?)\x1b\[201~/gs, (_, paste: string) => paste.replace(/\s+/g, " "));
+      const pressed = text.replace(/\r\n/g, "\r").match(/\x1b\[[0-?]*[ -/]*[@-~]|./gsu) ?? [];
       for (const [i, k] of pressed.entries()) {
         p.key(k);
         if (p.done) {
@@ -196,11 +204,6 @@ export async function pickMany(keys: KeyReader, out: KeyIO["out"] & { columns?: 
     out.write("\x1b[?25h");
   }
 }
-
-/** Every role on the web page's Role list, with its group. */
-export const ROLE_ITEMS: PickItem[] = ROLE_GROUPS.flatMap((g) => g.roles.map((r) => ({ id: r, label: r, group: g.group })));
-/** Every place on the web page's Country list: Anywhere, then each area's. */
-export const COUNTRY_ITEMS: PickItem[] = REGIONS.map((r) => ({ id: r.id, label: r.label, group: r.area ? AREAS.find((a) => a.id === r.area)?.label : undefined, aka: r.aka }));
 
 /** Asks for roles, then countries. Throws Quit on Ctrl+C. */
 export async function askProfile(io: KeyIO & { out: { columns?: number; rows?: number } }, now: { roles: string[]; regions: Region[] } = { roles: [], regions: [] }, color = false): Promise<{ roles: string[]; regions: Region[] }> {
