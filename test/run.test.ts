@@ -2,7 +2,7 @@
 
 import { describe, expect, test } from "bun:test";
 import { rmSync } from "node:fs";
-import { extract } from "../src/board.ts";
+import { extract, readBoard } from "../src/board.ts";
 import { checkRun } from "../src/invariants.ts";
 import { Usage } from "../src/llm.ts";
 import { Seen } from "../src/seen.ts";
@@ -430,4 +430,13 @@ describe("after a stop, nothing more is spent", () => {
     expect(r.stopped).toBe(true);
     expect(web.calls).toEqual([`scrape ${BOARD}`]);
   });
+});
+
+test("a listing must have a title and a public web link on the page", async () => {
+  const urls = [A, "http://localhost/role", "https://me:secret@example.org/job", B];
+  const web = new FakeWeb({ [BOARD]: urls.map((url) => `[Apply](${url})`).join("\n") });
+  const jobs = [...urls, C].map((url) => ({ title: url === B ? " " : "Engineer", company: "Acme", url, location: null, pay: null, posted: null }));
+  const { model } = scriptedModel(() => [json({ jobs, filterUrl: null, nextPages: [], lastPage: null })]);
+  const board = await readBoard(BOARD, { web, model, usage: new Usage("x"), profile, maxPages: 1, trace: () => {} });
+  expect(board.jobs.map((job) => job.url)).toEqual([A]);
 });

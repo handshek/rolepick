@@ -9,13 +9,14 @@
 import { createColors } from "picocolors";
 import type { BoardRef, LastResult, OwnBoard } from "./boards.ts";
 import { estimateCredits, lastLabel, nameFor } from "./boards.ts";
+import { boardLink, NO_LISTINGS } from "./board-link.ts";
 import { boardLimit, runCap } from "./estimate.ts";
 import { cut } from "./format.ts";
 import { urlKey } from "./verify.ts";
 import { fit } from "./ui.ts";
 
 type Row = BoardRef & { own: boolean; ticked: boolean };
-type Mode = "reuse" | "list" | "input" | "trying" | "confirm-empty";
+type Mode = "reuse" | "list" | "input" | "trying";
 /** What adding a board found: its job count (0 means it found none), or why it couldn't be read. */
 export type TryResult = { jobs: number } | { error: string };
 
@@ -42,7 +43,6 @@ export class Picker {
   input = "";
   message = "";
   done?: PickerDone;
-  private pending?: { url: string; jobs: number };
   private added: OwnBoard[] = [];
   private removed: string[] = [];
   private c;
@@ -89,15 +89,6 @@ export class Picker {
       return;
     }
 
-    if (this.mode === "confirm-empty") {
-      const p = this.pending!;
-      this.pending = undefined;
-      this.mode = "list";
-      if (k === "y" || k === "Y") this.add(p.url, p.jobs);
-      else this.message = "Not saved.";
-      return;
-    }
-
     if (this.mode === "trying") return; // keys wait while the link is read
 
     // the checklist
@@ -131,12 +122,14 @@ export class Picker {
   }
 
   private async submit() {
-    const url = this.input.trim();
-    if (!/^https?:\/\/[^\s/]+\.[^\s/]+/i.test(url)) {
-      this.message = url ? `"${cut(url, 40)}" isn't a web link. Paste one starting with https://` : "";
-      if (!url) this.mode = "list";
+    const link = boardLink(this.input);
+    if ("error" in link) {
+      if (!this.input.trim()) this.mode = "list";
+      else this.message = link.error;
+      this.input = "";
       return;
     }
+    const { url } = link;
     const dup = this.rows.find((r) => urlKey(r.url) === urlKey(url));
     if (dup) {
       dup.ticked = true;
@@ -149,24 +142,19 @@ export class Picker {
     this.input = url;
     const r = await this.o.tryBoard(url).catch((e) => ({ error: (e as Error).message }));
     this.input = "";
-    if ("error" in r) {
-      this.mode = "list";
-      this.message = `Couldn't read that page (${cut(r.error.split("\n")[0]!, 70)}). Not saved.`;
-    } else if (r.jobs === 0) {
-      this.pending = { url, jobs: 0 };
-      this.mode = "confirm-empty";
-    } else {
-      this.mode = "list";
-      this.add(url, r.jobs);
-    }
+    this.mode = "list";
+    if ("error" in r) this.message = `Couldn't read that page (${cut(r.error.split("\n")[0]!, 70)}). Not saved.`;
+    else if (!r.jobs) this.message = NO_LISTINGS;
+    else this.add(url, r.jobs);
   }
 
   private add(url: string, jobs: number) {
     const b: OwnBoard = { name: nameFor(url), url, addedAt: new Date().toISOString(), jobsWhenAdded: jobs };
+    const count = `${jobs} ${jobs === 1 ? "job" : "jobs"}`;
     this.added.push(b);
-    this.rows.push({ ...b, own: true, ticked: true, note: jobs ? `${jobs} jobs when added` : "no jobs found when added" });
+    this.rows.push({ ...b, own: true, ticked: true, note: `${count} when added` });
     this.cursor = this.rows.length - 1;
-    this.message = jobs ? `Found ${jobs} jobs ✔  Saved as ${b.name}.` : `Saved ${b.name}.`;
+    this.message = `Found ${count} ✔  Saved as ${b.name}.`;
   }
 
   private start() {
@@ -243,8 +231,6 @@ export class Picker {
     out.push("");
     if (this.mode === "input") out.push(` Paste a board link: ${this.input}${c.inverse(" ")}`, ` ${this.message ? c.yellow(this.message) : c.dim("enter tests the link (up to 5 credits) · esc cancels")}`);
     else if (this.mode === "trying") out.push(` Reading ${cut(this.input, 60)} …`, "");
-    else if (this.mode === "confirm-empty")
-      out.push(` ${c.yellow("Found no jobs on this page.")} It may need a sign-in or build its list in the browser.`, ` Save it anyway? ${c.bold("y")}/${c.bold("N")}`);
     else {
       out.push(this.message ? ` ${this.message}` : ` ${c.dim(this.estimate())}`);
       out.push(` ${c.bold("↑↓")} move  ${c.bold("space")} tick  ${c.bold("enter")} ${this.o.chooseLimits ? "next" : "start"}  ${c.bold("a")} add a board  ${c.bold("x")} remove yours  ${c.bold("q")} quit`);
