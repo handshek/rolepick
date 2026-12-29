@@ -10,6 +10,8 @@ import type { LevelId } from "../src/levels.ts";
 import type { Region, Workplace } from "../src/search.ts";
 import { screenBoards, type RunReport } from "../src/run.ts";
 import { terminal } from "../src/report.ts";
+import { LiveView } from "../src/ui.ts";
+import { Usage } from "../src/llm.ts";
 import { readReason } from "../src/reasons.ts";
 import { Seen } from "../src/seen.ts";
 import { Budget } from "../src/web.ts";
@@ -265,6 +267,96 @@ describe("several boards in one run", () => {
     [PA]: "# A\n- [Frontend Engineer](https://a.example.com/job/1)\n- [Designer](https://a.example.com/job/2)",
     [PB]: "# B\n- [Frontend Engineer](https://b.example.com/acme-fe)\n- [Product Engineer](https://b.example.com/job/3)",
   };
+
+  // One credit per list in FakeWeb. No agent steps, so the ledger shows exactly which boards were requested.
+  async function limited(titles: (string | null)[], cap: number, maxJobs: number, stop?: AbortController) {
+    const refs = titles.map((_, i) => ({ name: `Board ${i}`, url: `https://b${i}.example.com/jobs` }));
+    const pages = Object.fromEntries(refs.flatMap(({ url }, i) => titles[i] === null ? [] : [[url, `[${titles[i]}](${url}/1)`]]));
+    const web = new FakeWeb(pages, {}, new Budget(cap));
+    const events: Record<string, unknown>[] = [];
+    const { model } = scriptedModel((system, all) => {
+      if (system.includes("You read job-board pages")) {
+        const i = refs.findIndex(r => all.includes(r.url));
+        return [extracted(titles[i] ? [job(titles[i]!, "Acme", refs[i]!.url + "/1")] : [])];
+      }
+      const picks = [...all.matchAll(/#(\d+) \| Engineer/g)].map(m => ({ i: Number(m[1]), fit: "strong", why: "fits" }));
+      return [json({ picks, skipped: "other roles" })];
+    });
+    const seen = new Seen(join(mkdtempSync(join(tmpdir(), "js-reserve-")), "seen.json"));
+    const r = await screenBoards(refs, { web, model, modelId: "x", profile, seen, signal: stop?.signal, trace: e => {
+      events.push(e);
+      if (e.kind === "board") stop?.abort();
+    } }, { maxJobs, maxPages: 5, maxToolsPerJob: 0, maxStepsPerJob: 0, concurrency: 1 });
+    return { r, events, web };
+  }
+
+  test("R toggles the reserve without overflowing a small terminal", () => {
+    const frame = (...keys: string[]) => {
+      const out = { isTTY: true, columns: 62, rows: 12, write: (s: string) => { text += s; } };
+      let text = "";
+      const term = process.env.TERM;
+      process.env.TERM = "xterm-256color";
+      const view = new LiveView({ board: "37 boards", model: "test", maxJobs: 10, budget: new Budget(50), usage: new Usage("x"), out });
+      if (term === undefined) delete process.env.TERM;
+      else process.env.TERM = term;
+      view.start();
+      view.on({ kind: "stage", stage: "board", boards: Array.from({ length: 20 }, (_, i) => `Active ${i}`), reserve: Array.from({ length: 17 }, (_, i) => `Backup ${i}`) });
+      for (const key of keys) view.key(key);
+      view.stop();
+      return text.split("\x1b[J").at(-2)!;
+    };
+    expect(frame()).toContain("17 in reserve");
+    expect(frame()).not.toContain("Backup");
+    expect(frame("r")).toContain("Active 0");
+    expect(frame("r")).toContain("Backup 0");
+    expect(frame("\x1b[B")).toContain("Active 5");
+    expect(frame("R", "\x1b[B")).not.toContain("Backup 0");
+    expect(frame("r", "r")).not.toContain("Backup");
+    for (const shown of [frame(), frame("r")]) expect(shown.split("\n").length).toBeLessThanOrEqual(12);
+  });
+
+  test("Quick keeps 17 of 37 boards in reserve when ten matches are ready", async () => {
+    const { r, events, web } = await limited(Array.from({ length: 37 }, (_, i) => `Engineer ${i}`), 50, 10);
+    expect(r.results).toHaveLength(10);
+    expect(web.calls).toHaveLength(20);
+    expect(events.filter(e => e.kind === "board_error")).toHaveLength(0);
+    expect(r.boards!.slice(20).every(b => b.reserved && !b.counts && !b.error)).toBe(true);
+    expect(terminal(r)).toContain("17 boards held in reserve");
+    expect(terminal(r)).not.toContain("had trouble");
+  });
+
+  test("a genuine failure promotes the next board even when the other board has a match", async () => {
+    const { r, events } = await limited([null, "Engineer A", "Engineer B", "Engineer C"], 5, 1);
+    expect(events.filter(e => e.kind === "board_start").map(e => e.board)).toEqual(["Board 0", "Board 1", "Board 2"]);
+    expect(events.filter(e => e.kind === "board_error").map(e => e.board)).toEqual(["Board 0"]);
+    expect(r.boards![3]!.reserved).toBe(true);
+    expect(r.creditsSpent).toBe(3);
+    expect(r.results).toHaveLength(1);
+  });
+
+  test("a short list draws more boards in order, keeps duplicates together and stops once full", async () => {
+    const { r, web } = await limited(["Engineer A", "Designer", "Engineer A", "Engineer B", "Engineer C"], 7, 2);
+    expect(web.calls).toHaveLength(4);
+    expect(r.results.map(j => j.job.title).sort()).toEqual(["Engineer A", "Engineer B"]);
+    expect(r.results.find(j => j.job.title === "Engineer A")?.job.boards).toEqual(["Board 0", "Board 2"]);
+    expect(r.boards![4]!.reserved).toBe(true);
+    expect(r.jobsOnBoard).toBe(3);
+  });
+
+  test("an empty board can be replaced, without spending the last posting credit", async () => {
+    const { r, web } = await limited(["", "Designer", "Engineer A"], 3, 1);
+    expect(web.calls).toHaveLength(2);
+    expect(r.creditsSpent).toBe(2);
+    expect(r.boards![2]!.reserved).toBe(true);
+    expect(r.error).toBeUndefined();
+  });
+
+  test("stop never starts another board", async () => {
+    const { r, web } = await limited(["", "Engineer B"], 4, 1, new AbortController());
+    expect(r.stopped).toBe(true);
+    expect(web.calls).toHaveLength(1);
+    expect(r.boards?.filter(b => b.reserved).map(b => b.name)).toEqual(["Board 1"]);
+  });
 
   test("one shortlist from every board; the same job on two boards is one job with both names", async () => {
     const { r, shortlisted } = await run(pages);

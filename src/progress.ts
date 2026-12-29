@@ -18,6 +18,7 @@ export type JobProgress = { url: string; company: string; role: string; board?: 
 export type Progress = {
   step: "boards" | "shortlist" | "checks" | "finished";
   boards: BoardProgress[];
+  reserve?: string[];
   /** Jobs found across the boards, once all are read. */
   found?: number;
   /** The shortlist: how many titles it read, how many it picked, how many were checked before. */
@@ -55,11 +56,18 @@ export function onEvent(p: Progress, e: Ev, now = Date.now()): Progress {
   const doing = (activity: string) => base && (job.status === "waiting" || job.status === "checking") && setJob({ ...base, status: "checking", activity });
   switch (e.kind) {
     case "stage":
-      if (e.stage === "board") p.boards = ((e.boards as string[] | undefined) ?? []).map((name) => ({ name, status: "waiting" }));
+      if (e.stage === "board") {
+        p.step = "boards";
+        p.boards = ((e.boards as string[] | undefined) ?? []).map((name) => ({ name, status: "waiting" }));
+        p.reserve = [...((e.reserve as string[] | undefined) ?? [])];
+      }
       if (e.stage === "filter") Object.assign(p, { step: "shortlist", shortlist: { considered: Number(e.considered) || 0, seen: Number(e.seen) || 0 } });
       break;
     case "board_start":
-      setBoard({ name: String(e.board), status: "reading" });
+      if (p.reserve?.length && p.reserve[0] === e.board && b < 0) {
+        p.step = "boards";
+        p.boards.push({ name: p.reserve.shift()!, status: "reading" });
+      } else setBoard({ name: String(e.board), status: "reading" });
       break;
     case "board":
       setBoard({ name: String(e.board), status: "done", jobs: Number(e.jobs) || 0 });

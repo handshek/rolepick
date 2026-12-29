@@ -119,6 +119,9 @@ export async function readBoard(boardUrl: string, d: BoardDeps): Promise<BoardRe
   const movedTo = page.url && moved(boardUrl, page.url) ? page.url : undefined;
   if (movedTo) strategy.push(`the link opened ${movedTo} instead`);
 
+  // With one paid page per board, a second scrape would use another board's or a job's credit.
+  if (d.shared && d.maxPages === 0) ex.filterUrl = null;
+
   // b) the board's own filter, but only when you pasted the board's front page. If you pasted a
   //    category or a search, that IS your filter, and a "front-end" link must not become "full-stack".
   const canFilter = front && (d.profile !== undefined || ex.jobs.length === 0);

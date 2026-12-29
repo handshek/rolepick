@@ -1,5 +1,8 @@
 # Terminal board run
 
+For a selection larger than the initial board budget, press R during the run to show or hide
+the reserve list. Arrow keys scroll it. Unused boards have no failure message or last result.
+
 The owner pastes one board link. The terminal shows a live view (Board, Shortlist, Checks, a spend line), then the
 Apply / Maybe / Skip lists and a summary line such as `3 jobs · 2 checked · cache only, 0 credits · $0.01 · 0:40`, and
 writes `runs/<time>/report.md`.

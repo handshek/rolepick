@@ -180,7 +180,7 @@ export class Picker {
     if (this.o.chooseLimits) return `${n} board${n === 1 ? "" : "s"} selected · choose search limits next`;
     const cap = runCap(this.o.maxCredits, !!this.o.capSet, n, this.o.maxJobs);
     const limit = boardLimit(cap, this.o.maxJobs);
-    if (n > limit) return `${n} boards selected · only the first ${limit} fit the ${cap}-credit limit`;
+    if (n > limit) return `${n} boards selected · ${limit} first · ${n - limit} in reserve`;
     return `${n} board${n === 1 ? "" : "s"} · up to ${this.o.maxJobs} checks · about ${estimateCredits(n, this.o.maxJobs, cap)} credits (cap ${cap})`;
   }
 

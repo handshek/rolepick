@@ -12,6 +12,7 @@ import { Status } from "@/components/quartz/ui/status";
 import { Progress } from "@/components/quartz/ui/progress";
 import { Alert, AlertAction, AlertDescription, AlertTitle } from "@/components/quartz/ui/alert";
 import { PageHeader, PageHeaderActions, PageHeaderContent, PageHeaderRow, PageHeaderTitle } from "@/components/quartz/ui/page-header";
+import { ReserveBoards } from "./ReserveBoards.tsx";
 import { boardParts, plainBoards, RESULT } from "./words.ts";
 import { BoardIcon, ResultIcon } from "./marks.tsx";
 import { useHost } from "./results/shared.tsx";
@@ -65,8 +66,8 @@ export function feedOf(jobs: JobProgress[]) {
 function title(run: RunView): string {
   const p = run.progress;
   if (run.status === "interrupted")
-    return p.step === "checks" ? `${count(p.jobs.filter(finished).length)} of ${plural(p.jobs.length, "job")} checked` : `${count(p.boards.filter(read).length)} of ${plural(run.boards.length, "board")} read`;
-  if (p.step === "boards") return `Reading ${plural(run.boards.length, "board")}`;
+    return p.step === "checks" ? `${count(p.jobs.filter(finished).length)} of ${plural(p.jobs.length, "job")} checked` : `${count(p.boards.filter(read).length)} of ${plural(p.boards.length || run.boards.length, "board")} read`;
+  if (p.step === "boards") return `Reading ${plural(p.boards.length || run.boards.length, "board")}`;
   if (p.step === "shortlist") return `Reading ${plural(p.shortlist?.considered ?? 0, "title")}`;
   return `Checking ${plural(p.jobs.length, "job")}`;
 }
@@ -120,7 +121,7 @@ export function Running({ run, onResumed }: { run: RunView; onResumed: (s: State
       )}
 
       {p.jobs.length > 0 && <Checks jobs={p.jobs} boards={run.boards} />}
-      <Boards boards={p.boards} />
+      <Boards boards={p.boards} reserve={p.reserve} creditCap={run.creditCap} />
     </div>
   );
 }
@@ -272,7 +273,7 @@ function JobMark({ job }: { job: JobProgress }) {
   return null;
 }
 
-function Boards({ boards }: { boards: BoardProgress[] }) {
+function Boards({ boards, reserve, creditCap }: { boards: BoardProgress[]; reserve?: string[]; creditCap: number }) {
   if (!boards.length) return null;
   return (
     <Panel aria-label="Boards">
@@ -291,6 +292,7 @@ function Boards({ boards }: { boards: BoardProgress[] }) {
           ))}
           {boards.length % 2 === 1 && <li aria-hidden className="bg-page max-sm:hidden" />}
         </ul>
+        <ReserveBoards names={reserve} creditCap={creditCap} />
       </PanelBody>
     </Panel>
   );

@@ -34,12 +34,12 @@ test("the checklist offers a next step without quoting a price before the choice
   }
 });
 
-test("Quick shows its real cap even for a large selection", async () => {
+test("Quick keeps its cap and shows the reserve for a large selection", async () => {
   const { limits, screen } = await answer(41, "\r");
   expect(screen).toContain("all 41 boards combined");
-  expect(screen).toMatch(/Quick +up to 10 jobs +71 Context credits max/);
+  expect(screen).toMatch(/Quick +up to 10 jobs +50 Context credits max +21 in reserve/);
   expect(screen).toContain("billed separately");
-  expect(limits).toEqual({ maxJobs: 10, maxCredits: 71, pages: 5 });
+  expect(limits).toEqual({ maxJobs: 10, maxCredits: 50, pages: 5 });
 });
 
 test("a single link can check more jobs and read deeper into the board", async () => {
@@ -47,11 +47,10 @@ test("a single link can check more jobs and read deeper into the board", async (
   expect((await answer(1, "3\r")).limits).toEqual({ maxJobs: 50, maxCredits: 500, pages: 20 });
 });
 
-test("Custom rejects invalid numbers and budgets that would silently skip boards", async () => {
-  const { limits, screen } = await answer(4, "4\r0\r3.5\r20\r50\r95\r");
+test("Custom rejects invalid numbers and accepts a budget with boards in reserve", async () => {
+  const { limits, screen } = await answer(4, "4\r0\r3.5\r20\r50\r");
   expect(screen).toContain("positive whole number");
-  expect(screen).toContain("at least 64 credits");
-  expect(limits).toEqual({ maxJobs: 20, maxCredits: 95, pages: 20 });
+  expect(limits).toEqual({ maxJobs: 20, maxCredits: 50, pages: 20 });
   expect((await answer(1, "4\r18\r\r")).limits).toEqual({ maxJobs: 18, maxCredits: 55, pages: 20 });
 });
 
@@ -87,7 +86,7 @@ test("Standard checks beyond the first ten when enough roles match", async () =>
 test("limits chosen before selecting boards reach the browser worker unchanged", async () => {
   const { limits, screen } = await answer(undefined, "2\r");
   expect(screen).toContain("each search");
-  expect(screen).toContain("Quick reads up to 20 boards");
+  expect(screen).toContain("Quick starts with up to 20 boards");
   const args = depthFlags(limits!);
   const parsed = parseOptions(args);
   if (!parsed.ok) throw new Error("browser rejected the chosen limits");
@@ -107,5 +106,5 @@ test("choosing more boards in the browser cannot raise a preset or custom ceilin
 
 test("a custom budget chosen at launch tells you how many boards fit", async () => {
   const { screen } = await answer(undefined, "4\r12\r65\r");
-  expect(screen).toContain("up to 29 boards per search");
+  expect(screen).toContain("starts with up to 29 boards");
 });
