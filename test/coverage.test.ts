@@ -30,6 +30,47 @@ function boardModel(extra: (pageUrl: string) => { statedTotal?: number | null; n
 const md = (urls: string[]) => `# Remote jobs\n${urls.map((u) => `- [Frontend Engineer, Remote](${u})`).join("\n")}`;
 const rss = (urls: string[]) => `<?xml version="1.0"?><rss><channel><title>Jobs</title>${urls.map((u, i) => `<item><title>Co${i}: Frontend Engineer</title><region>Anywhere in the World</region><link>${u}?utm_source=rss</link><description>&lt;p&gt;Remote role&lt;/p&gt;</description></item>`).join("")}</channel></rss>`;
 
+describe("counting openings before matching them to a profile", () => {
+  const root = "https://hiring.example.org/jobs";
+  const category = "https://hiring.example.org/categories/web";
+  const jobs = ["Designer", "Developer"].map((title, i) => ({
+    title, company: "Acme", url: `https://hiring.example.org/job/${i}`, location: null, pay: null, posted: null,
+  }));
+  const links = jobs.map(j => `[${j.title}](${j.url})`);
+  function board(landing = false) {
+    const web = new FakeWeb({
+      [root]: `[Openings](${category})\n${landing ? "" : links.join("\n")}`,
+      [category]: links[1]!,
+    });
+    const { model, seen } = scriptedModel((_s, all) => [json({
+      jobs: jobs.filter(j => all.includes(j.url)), filterUrl: category, nextPages: [], lastPage: null,
+    })]);
+    return { deps: { web, model, usage: new Usage("x"), maxPages: 1, trace: () => {} }, seen };
+  }
+
+  test("a preview keeps the full list even if the model suggests a narrower category", async () => {
+    const { deps } = board();
+    const result = await readBoard(root, deps);
+    expect(result.jobs.map(j => j.title)).toEqual(["Designer", "Developer"]);
+    expect(deps.web.calls).toEqual([`scrape ${root}`]);
+  });
+
+  test("a preview can still reach listings from an empty landing page", async () => {
+    const { deps } = board(true);
+    expect((await readBoard(root, deps)).jobs).toHaveLength(1);
+  });
+
+  test("only choosing a category needs the profile, even when the user pastes the category directly", async () => {
+    const { deps, seen } = board();
+    await readBoard(root, { ...deps, profile });
+    await readBoard(category, { ...deps, profile });
+    expect(seen).toHaveLength(3);
+    expect(seen[0]).toContain(profile.roles[0]!);
+    expect(seen[1]).not.toContain(profile.roles[0]!);
+    expect(seen[2]).not.toContain(profile.roles[0]!);
+  });
+});
+
 describe("a board that shows only part of its list", () => {
   const P = "https://c.example.com/remote-jobs";
   const J = (n: number) => `https://c.example.com/job/fe-${n}`;

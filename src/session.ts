@@ -59,7 +59,7 @@ export class Session {
   async tryBoard(url: string): Promise<number> {
     await checkBoardAddress(url, this.o.cacheOnly);
     const web = new ContextWeb(new Budget(5), { cacheOnly: this.o.cacheOnly });
-    const b = await readBoard(url, { web, model: this.model, usage: this.usage, profile: this.o.profile, maxPages: 1, trace: () => {} });
+    const b = await readBoard(url, { web, model: this.model, usage: this.usage, maxPages: 1, trace: () => {} });
     return b.jobs.length;
   }
 
