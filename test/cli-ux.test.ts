@@ -5,6 +5,7 @@ import type { RunReport } from "../src/run.ts";
 import { terminal } from "../src/report.ts";
 import { plainQuote, wrap } from "../src/format.ts";
 import { LiveView } from "../src/ui.ts";
+import { terminalView } from "./terminal-view.ts";
 import { Budget } from "../src/web.ts";
 import { Usage } from "../src/llm.ts";
 import { parseOptions, USAGE } from "../src/options.ts";
@@ -47,7 +48,7 @@ describe("long text", () => {
 test("a terminal that reports 0 columns still gets readable lines (live: every line drawn as '…')", () => {
   let text = "";
   const out = { isTTY: true, columns: 0, rows: 0, write: (s: string) => ((text += s), true) };
-  const v = new LiveView({ board: "https://b.example.com/jobs", model: "m", maxJobs: 4, budget: new Budget(5), usage: new Usage("m"), out });
+  const v = terminalView({ board: "https://b.example.com/jobs", model: "m", maxJobs: 4, budget: new Budget(5), usage: new Usage("m"), out });
   v.start();
   v.on({ kind: "stage", stage: "board" });
   v.on({ kind: "board", jobs: 12, strategy: [] });
@@ -160,7 +161,7 @@ describe("the terminal, Dec 12", () => {
 
   test("at 60 columns a running job still shows what it's doing, and a warning wraps instead of losing its end", () => {
     const s = screen(60);
-    const v = new LiveView({ board: "https://b.example.com/jobs", model: "m", maxJobs: 1, budget: new Budget(50), usage: new Usage("m"), out: s.out });
+    const v = terminalView({ board: "https://b.example.com/jobs", model: "m", maxJobs: 1, budget: new Budget(50), usage: new Usage("m"), out: s.out });
     v.start();
     v.on({ kind: "stage", stage: "board" });
     v.on({ kind: "board", jobs: 1, strategy: [] });
